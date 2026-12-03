@@ -135,6 +135,18 @@ namespace FSO.LotView.Utils.Camera
             else return _ExternalTransition.Percent > 0;
         }
 
+        public bool TryGetActiveExternalTransition(out CameraTransition transition)
+        {
+            if (ExternalTransitionActive())
+            {
+                transition = _ExternalTransition;
+                return true;
+            }
+
+            transition = null;
+            return false;
+        }
+
         public CameraTransition GetExternalTransition()
         {
             if (_ExternalTransition == null)
@@ -259,7 +271,7 @@ namespace FSO.LotView.Utils.Camera
                 {
                     trans.Percent -= (1 / trans.Duration) * FSOEnvironment.DeltaTime;
                 }
-                if (trans.Percent <= 0f)
+                if (trans.Percent <= 0f || DisableTransitions)
                 {
                     if (trans == _ExternalTransition) _ExternalTransition = null;
                     TransitionWeights.RemoveAt(i);

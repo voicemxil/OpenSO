@@ -16,8 +16,10 @@ namespace FSO.Client.Controllers.Panels
         private Network.Network Network;
         private uint LotId;
 
-        // TODO: also allow if admin/mod
-        public bool CanOpenAnyLot => Network.Mode == Regulators.CityConnectionMode.ARCHIVE && Network.ArchiveConfig.HasFlag(ArchiveConfigFlags.AllOpenable);
+        // Note: maybe should indicate if mod powers are causing the lot to be openable.
+        public bool CanOpenAnyLot =>
+            (Network.Mode == Regulators.CityConnectionMode.ARCHIVE && Network.ArchiveConfig.HasFlag(ArchiveConfigFlags.AllOpenable))
+            || Network.SpectatorMode || Network.ModerationLevel > 0;
 
         public LotPageController(UILotPage view, IClientDataService dataService, Network.Network network)
         {
@@ -48,7 +50,13 @@ namespace FSO.Client.Controllers.Panels
                 DataService.Request(MaskedStruct.AdmitInfo_Lot, lotId);
             });
             View.Parent.Add(View);
-            View.Visible = true;
+            
+            if (!View.Visible)
+            {
+                View.AutoPlace((int)lotId);
+                View.Visible = true;
+            }
+
             View.AsyncAPIThumb(lotId);
             ChangeTopic();
             FSOFacade.Hints.TriggerHint("ui:lot_page");

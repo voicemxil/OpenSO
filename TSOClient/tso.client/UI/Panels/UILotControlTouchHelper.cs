@@ -22,6 +22,7 @@ namespace FSO.Client.UI.Panels
         I3DRotate Rotate { get; }
         bool TVisible { get; }
         bool UserModZoom { get; set; }
+        bool MouseIsOn { get; }
         void ClearCenter();
     }
 
@@ -77,18 +78,19 @@ namespace FSO.Client.UI.Panels
         public float MinZoom = -0.75f;
         public float MaxZoom = 2f;
         public bool _3D;
+        public bool DisableScroll;
+
+        private bool MouseIsOn => Master.MouseIsOn;
 
         public override void Update(UpdateState state)
         {
             var _3d = _3D;
-            MinZoom = _3d ? -0.75f : 0.25f;
             base.Update(state);
-            bool rotated = false;
 
-            var invalidNow = !Master.TVisible || !UIScreen.Current.Visible || !state.ProcessMouseEvents || state.MouseState.ScrollWheelValue == 0;
+            var invalidNow = DisableScroll || !Master.TVisible || !UIScreen.Current.Visible || !state.ProcessMouseEvents || state.MouseState.ScrollWheelValue == 0;
             if (invalidNow) ScrollWheelInvalid = invalidNow;
 
-            if (!FSOEnvironment.SoftwareKeyboard)
+            if (!FSOEnvironment.SoftwareKeyboard && !DisableScroll)
             {
                 //if (!state.WindowFocused) ScrollWheelInvalid = true;
                 if (ScrollWheelInvalid)
@@ -99,12 +101,24 @@ namespace FSO.Client.UI.Panels
                 else if (state.WindowFocused && state.MouseState.ScrollWheelValue != LastMouseWheel)
                 {
                     var diff = state.MouseState.ScrollWheelValue - LastMouseWheel;
-                    Master.TargetZoom = Master.TargetZoom + diff / 1600f;
                     LastMouseWheel = state.MouseState.ScrollWheelValue;
-                    Master.TargetZoom = Math.Max(MinZoom, Math.Min(Master.TargetZoom, MaxZoom));
-                    Master.UserModZoom = true;
-                    ZoomFreezeTime = (10 * FSOEnvironment.RefreshRate) / 60;
-                    Master.ClearCenter();
+
+                    if (MouseIsOn)
+                    {
+                        if (_3d)
+                        {
+                            Master.TargetZoom = Master.TargetZoom + diff / 1600f;
+                        }
+                        else
+                        {
+                            Master.TargetZoom = FromZoomSpace(ToZoomSpace(Master.TargetZoom) + diff / 600f);
+                        }
+
+                        Master.TargetZoom = Math.Max(MinZoom, Math.Min(Master.TargetZoom, MaxZoom));
+                        Master.UserModZoom = true;
+                        ZoomFreezeTime = (10 * FSOEnvironment.RefreshRate) / 60;
+                        Master.ClearCenter();
+                    }
                 }
                 ScrollWheelInvalid = invalidNow;
             }
@@ -286,7 +300,6 @@ namespace FSO.Client.UI.Panels
                     }
 
                     HITVM.Get().PlaySoundEvent(UISounds.ObjectRotate);
-                    rotated = true;
                 }
                 RotateAngle = 0;
             }
@@ -342,6 +355,16 @@ namespace FSO.Client.UI.Panels
             if (ScrollVelocity.Length() > 0.001f) Master.Scroll(-ScrollVelocity / (Master.TargetZoom * 128));
 
             UpdatesSinceDraw++;
+        }
+
+        public static float ToZoomSpace(float zoom)
+        {
+            return MathF.Log2(zoom * 4);
+        }
+
+        public static float FromZoomSpace(float zoom)
+        {
+            return MathF.Pow(2, zoom) / 4f;
         }
 
         public override void Draw(UISpriteBatch batch)

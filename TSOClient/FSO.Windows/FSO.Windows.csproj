@@ -15,6 +15,8 @@
     <TrimMode>partial</TrimMode>
     <ApplicationIcon>openso.ico</ApplicationIcon>
     <PublishReadyToRun>true</PublishReadyToRun>
+    <TieredPGO>true</TieredPGO>
+    <Deterministic>true</Deterministic>
   </PropertyGroup>
 
   <ItemGroup>
@@ -55,6 +57,10 @@
     <NuGetGlobalPackages Condition=" '$(OS)' != 'Windows_NT' ">$(HOME)/.nuget/packages</NuGetGlobalPackages>
   </PropertyGroup>
 
+  <PropertyGroup Condition="'$(GITHUB_ACTIONS)' == 'true'">
+    <ContinuousIntegrationBuild>true</ContinuousIntegrationBuild>
+  </PropertyGroup>
+
   <Target Name="CopyMonoGameDLLs" AfterTargets="Build">
     <!-- Remove root MonoGame.Framework.dll if it exists -->
     <Delete Files="$(OutputPath)MonoGame.Framework.dll" ContinueOnError="true" />
@@ -89,6 +95,9 @@
     <None Update="Properties\Settings.settings">
       <Generator>SettingsSingleFileGenerator</Generator>
       <LastGenOutput>Settings.Designer.cs</LastGenOutput>
+    </None>
+    <None Update="xinput1_4.dll">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </None>
   </ItemGroup>
 

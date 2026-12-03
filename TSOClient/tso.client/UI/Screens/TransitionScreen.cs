@@ -1,12 +1,14 @@
-﻿using FSO.Client.UI.Framework;
+﻿using FSO.Client.UI.Archive;
 using FSO.Client.UI.Controls;
+using FSO.Client.UI.Framework;
 using FSO.Client.UI.Panels;
 
 namespace FSO.Client.UI.Screens
 {
     public class TransitionScreen : GameScreen
     {
-        private UISetupBackground m_Background;
+        protected UISetupBackground m_Background;
+        protected UILabel VersionLabel;
         private UILoginProgress m_LoginProgress;
         private UIButton SandboxModeButton;
 
@@ -23,11 +25,13 @@ namespace FSO.Client.UI.Screens
             GameFacade.Cursor.SetCursor(Common.Rendering.Framework.CursorType.Hourglass);
             m_Background = new UISetupBackground();
 
-            var lbl = new UILabel();
-            lbl.Caption = "Version " + GlobalSettings.Default.ClientVersion;
-            lbl.X = 20;
-            lbl.Y = 558;
-            m_Background.BackgroundCtnr.Add(lbl);
+            VersionLabel = new UILabel
+            {
+                Caption = "Version " + GlobalSettings.Default.ClientVersion,
+                X = 20,
+                Y = 558
+            };
+            m_Background.BackgroundCtnr.Add(VersionLabel);
             this.Add(m_Background);
 
             m_LoginProgress = new UILoginProgress();
@@ -35,6 +39,9 @@ namespace FSO.Client.UI.Screens
             m_LoginProgress.Y = (ScreenHeight - (m_LoginProgress.Height + 20));
             m_LoginProgress.Opacity = 0.9f;
             this.Add(m_LoginProgress);
+
+            var status = new UINetStatusTray();
+            Add(status);
         }
 
         public override void GameResized()
@@ -56,9 +63,9 @@ namespace FSO.Client.UI.Screens
             }
         }
 
-        public void SetProgress(float progress, int stringIndex)
+        public void SetProgress(float progress, int stringIndex, string source = "251")
         {
-            m_LoginProgress.ProgressCaption = GameFacade.Strings.GetString("251", (stringIndex).ToString());
+            m_LoginProgress.ProgressCaption = GameFacade.Strings.GetString(source, (stringIndex).ToString());
             m_LoginProgress.Progress = progress;
         }
 
@@ -71,11 +78,13 @@ namespace FSO.Client.UI.Screens
 
         public void ShowSandboxMode()
         {
-            SandboxModeButton = new UIButton()
+            var ui = Content.Content.Get().CustomUI;
+            var gd = GameFacade.GraphicsDevice;
+
+            SandboxModeButton = new UIButton(ui.Get("mode_sandboxbtn.png").Get(gd))
             {
-                Caption = "Sandbox Mode",
+                Tooltip = GameFacade.Strings.GetString("f133", "1"),
                 Y = 10,
-                Width = 125,
                 X = 10
             };
             this.Add(SandboxModeButton);
@@ -94,6 +103,15 @@ namespace FSO.Client.UI.Screens
             {
                 SandboxModeButton.Visible = visible;
             }
+        }
+    }
+
+    public class TransitionScreenWithUpdate : TransitionScreen
+    {
+        // Upstream FreeSO hosts its in-client auto updater here. OpenSO updates through the
+        // launcher instead, so this is just the plain transition screen.
+        public TransitionScreenWithUpdate() : base()
+        {
         }
     }
 }

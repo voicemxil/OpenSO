@@ -42,17 +42,6 @@ namespace FSO.Client.UI.Screens
 
         public LoginScreen(LoginRegulator regulator)
         {
-            try
-            {
-                if (File.Exists("update2.exe"))
-                {
-                    File.Delete("update.exe");
-                    File.Move("update2.exe", "update.exe");
-                }
-            } catch (Exception) { 
-                //maybe signal to user that the updater update failed
-            }
-
             this.Regulator = regulator;
             regulator.Logout();
             
@@ -121,11 +110,13 @@ namespace FSO.Client.UI.Screens
                 }
             }
 
-            var gameplayButton = new UIButton()
+            var ui = Content.Content.Get().CustomUI;
+            var gd = GameFacade.GraphicsDevice;
+
+            var gameplayButton = new UIButton(ui.Get("mode_sandboxbtn.png").Get(gd))
             {
-                Caption = "Sandbox Mode",
+                Tooltip = GameFacade.Strings.GetString("f133", "1"),
                 Y = 10,
-                Width = 125,
                 X = 10
             };
             this.Add(gameplayButton);
@@ -205,6 +196,9 @@ namespace FSO.Client.UI.Screens
                 //UIScreen.GlobalShowDialog(new Panels.Neighborhoods.UIBulletinDialog(), false);
                 //Content.Content.Get().UIGraphics.ExportAll(GameFacade.GraphicsDevice);
             });
+
+            var status = new UINetStatusTray();
+            Add(status);
         }
 
         public override void Update(UpdateState state)

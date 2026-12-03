@@ -25,9 +25,12 @@ namespace FSO.Client.Utils.GameLocator
 
             // Legacy cwd-relative layout (FreeSO put TSO next to the working dir).
             string localDir = @"../The Sims Online/TSOClient/";
-            if (File.Exists(Path.Combine(localDir, "tuning.dat"))) return localDir;
+            if (ILocator.ValidPath(localDir)) return localDir;
 
-            return string.Format("{0}/The Sims Online/TSOClient/", Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments));
+            string docsPath = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "The Sims Online", "TSOClient");
+            if (ILocator.ValidPath(docsPath)) return docsPath;
+
+            return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "The Sims Online", "TSOClient");
         }
     }
 }

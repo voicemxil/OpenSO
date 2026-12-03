@@ -59,6 +59,10 @@ namespace FSO.Content
                     if (dCategory < 0) continue;
                     catalogEnrich.TryGetValue(dguid, out var enrich);
 
+                    string flagString = objectInfo.Attributes["f"]?.Value;
+                    uint flags = flagString != null ? Convert.ToUInt32(flagString) : 0;
+                    string biasString = objectInfo.Attributes["b"]?.Value;
+
                     var ditem = new ObjectCatalogItem()
                     {
                         GUID = dguid,
@@ -66,8 +70,10 @@ namespace FSO.Content
                         Price = Convert.ToUInt32(objectInfo.Attributes["p"].Value),
                         Name = objectInfo.Attributes["n"].Value,
                         Tags = objectInfo.Attributes["t"]?.Value,
+                        Flags = flags,
                         CatalogName = enrich?.CatalogName,
-                        DisableLevel = Convert.ToByte(objectInfo.Attributes["r"]?.Value ?? "0")
+                        DisableLevel = Convert.ToByte(objectInfo.Attributes["r"]?.Value ?? "0"),
+                        Bias = biasString == null ? (byte)0 : Convert.ToByte(biasString)
                     };
 
                     if (ditem.DisableLevel > 1)

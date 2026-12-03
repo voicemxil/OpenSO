@@ -54,7 +54,7 @@ Remember that you should only install updates and content packs from servers you
 26 ^(current) ^
 
 27 ^Obtaining Update Info...^
-28 ^The file %s could not be downloaded or was empty/corrupted. You will now return to the login screen.^
+28 ^The file %s could not be downloaded or was empty/corrupted.^
 29 ^ Manifest^
 
 30 ^Updater failed!^

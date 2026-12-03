@@ -8,12 +8,16 @@ using FSO.Client.UI.Controls;
 using FSO.Client.UI.Framework;
 using FSO.Client.UI.Model;
 using FSO.Client.UI.Panels;
+using FSO.Client.UI.Panels.CityPainter;
 using FSO.Client.UI.Panels.Neighborhoods;
 using FSO.Client.UI.Panels.WorldUI;
 using FSO.Client.Utils;
 using FSO.Common.Domain.Realestate;
+using FSO.Common.Domain.RealestateDomain;
 using FSO.Common.Model;
+using FSO.Common.Rendering;
 using FSO.Common.Rendering.Framework;
+using FSO.Common.Rendering.Framework.Camera;
 using FSO.Common.Rendering.Framework.IO;
 using FSO.Common.Rendering.Framework.Model;
 using FSO.Common.Utils;
@@ -30,10 +34,6 @@ using FSO.SimAntics.NetPlay.Model.Commands;
 using FSO.SimAntics.Utils;
 using FSO.UI.Model;
 using Microsoft.Xna.Framework;
-using System;
-using System.Collections.Generic;
-using System.Linq;
-using System.Text.RegularExpressions;
 
 namespace FSO.Client.UI.Screens
 {
@@ -53,6 +53,7 @@ namespace FSO.Client.UI.Screens
         public UIBookmarks Bookmarks;
         public UIRelationshipDialog Relationships;
         public UIMapWaypoint YouAreHere, YourHouseHere;
+        internal UICityPainterAvatarLayer CityUpdateLayer;
 
         private Queue<SimConnectStateChange> StateChanges;
 
@@ -70,16 +71,18 @@ namespace FSO.Client.UI.Screens
         public VMClientDriver Driver;
         public uint VisualBudget { get; set; }
 
-        private UIMouseEventRef MouseHitAreaEventRef = null;
-
         // Simantics VMs can be kept around for a load transition.
         private VM TransitionVM;
         private World TransitionWorld;
+        private UILotControl TransitionLotControl;
         private CameraControllers TransitionCameras;
 
         public VM VisualVM => TransitionVM ?? vm;
         public World VisualWorld => TransitionWorld ?? World;
         public VisualSurroundPuppets SurroundPuppets { get; private set; }
+
+        public UIButton CityEditButton;
+        private UICityPainter CityPainter;
 
         public bool InLot
         {
@@ -178,19 +181,29 @@ namespace FSO.Client.UI.Screens
             }
         }
 
-        private int _Rotation = 0;
-        public int Rotation
+        public new int Rotation
         {
             get
             {
-                return _Rotation;
+                if (World != null)
+                {
+                    return World.State.Rotation switch
+                    {
+                        WorldRotation.TopLeft => 0,
+                        WorldRotation.TopRight => 1,
+                        WorldRotation.BottomRight => 2,
+                        WorldRotation.BottomLeft => 3,
+                        _ => default
+                    };
+                }
+
+                return default;
             }
             set
             {
-                _Rotation = value;
                 if (World != null)
                 {
-                    switch (_Rotation)
+                    switch (value)
                     {
                         case 0:
                             World.State.Rotation = WorldRotation.TopLeft; break;
@@ -225,7 +238,7 @@ namespace FSO.Client.UI.Screens
         {
             get
             {
-                if (World == null) return 2;
+                if (World == null) return 5;
                 return World.Stories;
             }
         }
@@ -238,25 +251,8 @@ namespace FSO.Client.UI.Screens
             */
             HITVM.Get().PlaySoundEvent(UIMusic.Map);
 
-            /*VMDebug = new UIButton()
-            {
-                Caption = "Simantics",
-                Y = 45,
-                Width = 100,
-                X = GlobalSettings.Default.GraphicsWidth - 110
-            };
-            VMDebug.OnButtonClick += new ButtonClickDelegate(VMDebug_OnButtonClick);
-            this.Add(VMDebug);*/
-
-            /*SaveHouseButton = new UIButton()
-            {
-                Caption = "Save House",
-                Y = 10,
-                Width = 100,
-                X = GlobalSettings.Default.GraphicsWidth - 110
-            };
-            SaveHouseButton.OnButtonClick += new ButtonClickDelegate(SaveHouseButton_OnButtonClick);
-            this.Add(SaveHouseButton);*/
+            var gd = GameFacade.GraphicsDevice;
+            var custom = Content.Content.Get().CustomUI;
 
             CityFloatingContainer = new UISortedContainer();
             Add(CityFloatingContainer);
@@ -332,6 +328,27 @@ namespace FSO.Client.UI.Screens
             Add(status);
 
             SurroundPuppets = new(this);
+
+            CityEditButton = new UIButton(custom.Get("cityedit_toggle.png").Get(gd))
+            {
+                Position = new Vector2(10, 10),
+                Tooltip = GameFacade.Strings.GetString("f130", "1")
+            };
+            CityEditButton.OnButtonClick += ToggleCityEdit;
+
+            Add(CityEditButton);
+        }
+
+        private void ToggleCityEdit(UIElement button)
+        {
+            if (CityPainter == null)
+            {
+                CityPainter = new UICityPainter(CityRenderer);
+                WindowContainer.Add(CityPainter);
+            }
+
+            CityPainter.Position = new Vector2(20, 20);
+            CityPainter.SetActive(true);
         }
 
         public override void GameResized()
@@ -354,7 +371,7 @@ namespace FSO.Client.UI.Screens
             CityTooltipHitArea.SetSize(ScreenWidth, ScreenHeight);
         }
 
-        public void Initialize(string cityName, int cityMap, TerrainController terrainController)
+        public void Initialize(string cityName, TerrainController terrainController)
         {
             CalculateMatrix();
             CityFloatingContainer.ScaleX = 1f / Scale.X;
@@ -362,7 +379,7 @@ namespace FSO.Client.UI.Screens
 
             Title.SetTitle(cityName);
             GameFacade.CurrentCityName = cityName;
-            InitializeMap(cityMap);
+            InitializeMap(terrainController.Realestate);
             InitializeMouse();
             ZoomLevel = 5; //screen always starts at far zoom, city visible.
             CityRenderer.m_ZoomProgress = 0;
@@ -375,15 +392,33 @@ namespace FSO.Client.UI.Screens
 
             GameThread.NextUpdate(x =>
             {
-                FSOFacade.Hints.TriggerHint("screen:city");
+                var controller = FindController<CoreGameScreenController>();
+                if (controller.Mode != Regulators.CityConnectionMode.ARCHIVE)
+                {
+                    // This hint doesn't make sense in archive mode, since players should be encouraged to join any lot.
+                    // An archive specific city view hint should be triggered when returning to map, or when there's no welcome lot to join.
+                    FSOFacade.Hints.TriggerHint("screen:city");
+                }
+                else if (!controller.ArchiveConfig.HasFlag(Common.ArchiveConfigFlags.Offline) && FSOFacade.Controller.HasServer())
+                {
+                    GameThreadInterval interval = null;
+                    interval = GameThread.SetInterval(() =>
+                    {
+                        if (!FSOFacade.Hints.IsShowingHint())
+                        {
+                            FSOFacade.Hints.TriggerHint("screen:archive_host");
+                            interval.Clear();
+                        }
+                    }, 1000);
+                }
             });
         }
 
-        private void InitializeMap(int cityMap)
+        private void InitializeMap(IShardRealestateDomain realestate)
         {
             CityRenderer = new Terrain(GameFacade.GraphicsDevice); //The Terrain class implements the ThreeDAbstract interface so that it can be treated as a scene but manage its own drawing and updates.
             CityRenderer.m_GraphicsDevice = GameFacade.GraphicsDevice;
-            CityRenderer.Initialize(cityMap);
+            CityRenderer.Initialize(realestate);
             CityRenderer.LoadContent(GameFacade.GraphicsDevice);
             CityRenderer.RegenData = true;
             CityRenderer.SetTimeOfDay(0.5);
@@ -398,9 +433,11 @@ namespace FSO.Client.UI.Screens
 
             YouAreHere = new UIMapWaypoint(UIMapWaypoint.UIMapWaypointStyle.YouAreHere);
             YourHouseHere = new UIMapWaypoint(UIMapWaypoint.UIMapWaypointStyle.YourHouseHere);
+            CityUpdateLayer = new UICityPainterAvatarLayer(CityRenderer);
             
             AddAt(2, YouAreHere);
             AddAt(2, YourHouseHere);
+            AddAt(2, CityUpdateLayer);
         }
 
         private void InitializeMouse(){
@@ -465,7 +502,7 @@ namespace FSO.Client.UI.Screens
                         VisualWorld.State.PreciseZoom = scale;
                     } else
                     {
-                        VisualWorld.Opacity = (CityRenderer.m_Zoomed == TerrainZoomMode.Lot)?1f:0f;
+                        VisualWorld.Opacity = (CityRenderer.m_Zoomed == TerrainZoomMode.Lot && CityRenderer.m_LotZoomProgress != 0) ?1f:0f;
                     }
                 }
                 else if (CityRenderer.m_LotZoomProgress > 0)
@@ -473,7 +510,11 @@ namespace FSO.Client.UI.Screens
                     CityRenderer.m_LotZoomProgress = 0;
                 }
 
-                if (InLot) //if we're in a lot, use the VM's more accurate time!
+                if (FakeTimeOfDay.IsActive())
+                {
+                    CityRenderer.SetTimeOfDay(FakeTimeOfDay.GetTime());
+                }
+                else if (InLot) //if we're in a lot, use the VM's more accurate time!
                     CityRenderer.SetTimeOfDay((vm.Context.Clock.Hours / 24.0) + (vm.Context.Clock.Minutes / 1440.0) + (vm.Context.Clock.Seconds / 86400.0));
                 else
                 {
@@ -507,7 +548,7 @@ namespace FSO.Client.UI.Screens
             if (secret != null)
             {
                 var joinAttempt = secret.Value;
-                bool joinLot = true;
+                bool joinLot = joinAttempt.LotID != 0;
                 // TODO: if the join attempt archive mode doesn't match archive mode enable, let the player know
                 if (joinAttempt.ArchiveMode)
                 {
@@ -545,6 +586,8 @@ namespace FSO.Client.UI.Screens
             {
                 GraphicsModeControl.ChangeMode((GraphicsModeControl.Mode == GlobalGraphicsMode.Full3D) ? GlobalGraphicsMode.Hybrid2D : GlobalGraphicsMode.Full3D);
             }
+
+            CityEditButton.Visible = FindController<CoreGameScreenController>()?.AllowCityEditor == true && ZoomLevel >= 4 && (CityPainter == null || !CityPainter.Visible);
         }
 
         public override void PreDraw(UISpriteBatch batch)
@@ -607,6 +650,8 @@ namespace FSO.Client.UI.Screens
                 TransitionWorld.Dispose();
                 TransitionWorld = null;
 
+                TransitionLotControl = null;
+
                 CityRenderer.DisposeOnLot();
             }
         }
@@ -661,6 +706,7 @@ namespace FSO.Client.UI.Screens
             {
                 TransitionVM = vm;
                 TransitionWorld = World;
+                TransitionLotControl = LotControl;
 
                 TransitionWorld.State.SimSpeed = 0;
             }
@@ -791,6 +837,8 @@ namespace FSO.Client.UI.Screens
 
             if (vm != null && World != null)
             {
+                LotControl.ChatPanel.ReceiveEvent(new SimAntics.NetPlay.Model.VMChatEvent(null, SimAntics.NetPlay.Model.VMChatEventType.SwitchLot, vm.TSOState.Name));
+
                 var myAvatar = vm.GetAvatarByPersist(vm.MyUID);
 
                 if (myAvatar == null)
@@ -804,21 +852,29 @@ namespace FSO.Client.UI.Screens
                 if (info == null)
                 {
                     // Should be impossible...
+
+                    TransitionCameras = null;
                     return;
                 }
 
                 var lastWorld = TransitionWorld;
                 CameraControllers newCameras = World.State.Cameras;
+
+                bool prevSmoothRotationDisable = World.State.DisableSmoothRotation;
                 World.State.DisableSmoothRotation = true;
 
-                var position = MapCoordinates.Unpack(vm.TSOState.LotID);
-                var previousElevation = CityRenderer.GetElevationAt(position.X + info.RelativeChangeY, position.Y - info.RelativeChangeX);
-                var currentElevation = CityRenderer.GetElevationAt(position.X, position.Y);
+                float heightDiff = 0;
+                if (info.Type != LotTransitionType.Teleport)
+                {
+                    var position = MapCoordinates.Unpack(vm.TSOState.LotID);
+                    var previousElevation = CityRenderer.GetElevationAtWithOOB(position.X + info.RelativeChangeY, position.Y - info.RelativeChangeX);
+                    var currentElevation = CityRenderer.GetElevationAtWithOOB(position.X, position.Y);
 
-                var baseAltDiff = (currentElevation - previousElevation) * 100;
-                var heightDiff = baseAltDiff * World.Architecture.Blueprint.TerrainFactor * 3;
+                    var baseAltDiff = (currentElevation - previousElevation) * 100;
+                    heightDiff = baseAltDiff * World.Architecture.Blueprint.TerrainFactor * 3;
 
-                TransitionCameras.Camera3D.CamHeight -= heightDiff;
+                    TransitionCameras.Camera3D.CamHeight -= heightDiff;
+                }
 
                 if (lastWorld != null)
                 {
@@ -879,13 +935,21 @@ namespace FSO.Client.UI.Screens
                     if (World.State.Level != lastState.Level) World.State.Level = lastState.Level;
                     if (World.State.Rotation != lastState.Rotation) World.State.Rotation = lastState.Rotation;
                     if (World.State.Zoom != lastState.Zoom) World.State.Zoom = lastState.Zoom;
+                    LotControl.TargetZoom = TransitionLotControl?.TargetZoom ?? 1;
                     World.State.PreciseZoom = lastState.PreciseZoom;
                     World.State.CenterTile = lastState.CenterTile - new Vector2(info.RelativeChangeX * (TransitionWorld.Architecture.Blueprint.Width - 2), info.RelativeChangeY * (TransitionWorld.Architecture.Blueprint.Height - 2));
+
+                    if (lastState.CameraMode != CameraRenderMode._3D)
+                    {
+                        var space = World.State.WorldSpace;
+                        World.State.CenterTile += space.GetTileFromScreen(space.GetScreenFromTile(new Vector3(0, 0, -heightDiff / 3)));
+                    }
+
                     if (lastWorld.State.ScrollAnchor != null)
                     {
                         var myOldAvatar = TransitionVM?.GetAvatarByPersist(TransitionVM.MyUID);
 
-                        if (lastWorld.State.ScrollAnchor == myOldAvatar.WorldUI)
+                        if (myOldAvatar != null && lastWorld.State.ScrollAnchor == myOldAvatar.WorldUI)
                         {
                             World.State.ScrollAnchor = myAvatar.WorldUI as AvatarComponent;
                         }
@@ -916,8 +980,30 @@ namespace FSO.Client.UI.Screens
                     }
                 }
 
-                World.State.DisableSmoothRotation = false;
+                World.State.DisableSmoothRotation = prevSmoothRotationDisable;
                 LotControl.ResetTargetZoom();
+
+                if (info.Type == LotTransitionType.Teleport)
+                {
+                    newCameras.SetCameraType(World, lastWorld.State.Cameras.ActiveType, 0);
+                    var ava = (LotView.Components.AvatarComponent)myAvatar.WorldUI;
+                    World.CenterTo(ava);
+
+                    var newDirect = newCameras.CameraDirect;
+                    newDirect.FirstPersonAvatar = ava;
+                    newDirect.RotationX = (float)(Math.PI / -2 - ava.RadianDirection);
+                    newDirect.RotationY = MathF.PI / 2f;
+
+                    newCameras.Camera3D.ResetCameraHeight(World);
+                }
+
+                var newBp = World.Architecture.Blueprint;
+                var lastBp = lastWorld.Architecture.Blueprint;
+
+                if (newBp.SM64 != null && lastBp.SM64 != null)
+                {
+                    newBp.SM64.Inherit(lastBp.SM64, info.RelativeChangeX, info.RelativeChangeY, heightDiff);
+                }
             }
 
             TransitionCameras = null;
@@ -934,16 +1020,10 @@ namespace FSO.Client.UI.Screens
         {
             CleanupLastWorld(false);
 
-            /*
-            if (FSOEnvironment.Enable3D)
+            World = new World(GameFacade.GraphicsDevice)
             {
-                var rc = new LotView.RC.WorldRC(GameFacade.GraphicsDevice);
-                rc.SetSurroundingWorld(CityRenderer);
-                World = rc;
-            }
-            else */
-            World = new World(GameFacade.GraphicsDevice);
-            World.Surroundings = CityRenderer;
+                Surroundings = CityRenderer
+            };
 
             WorldLoaded = false;
             World.Opacity = 0;
@@ -959,7 +1039,7 @@ namespace FSO.Client.UI.Screens
             vm.ListenBHAVChanges();
             vm.Init();
 
-            LotControl = new UILotControl(vm, World);
+            LotControl = new UILotControl(vm, World, TransitionLotControl);
             this.AddAt(1, LotControl);
 
             var time = DateTime.UtcNow;
@@ -1009,6 +1089,12 @@ namespace FSO.Client.UI.Screens
                         Message = GameFacade.Strings.GetString("211", "42"),
                         Buttons = UIAlertButton.Ok()
                     }, true);
+                    break;
+                case VMEventType.Resync:
+                    if (ZoomLevel < 4)
+                    {
+                        SetTitle();
+                    }
                     break;
             }
         }
@@ -1069,21 +1155,6 @@ namespace FSO.Client.UI.Screens
                 $"Your best bet is reinstalling OpenSO or The Sims Online. If this appears repeatedly, you definitely have an issue. You should also post this message on discord.",
                 true);
             vm.LoadErrors.Clear();
-        }
-
-        private void VMDebug_OnButtonClick(UIElement button)
-        {
-            /*
-            if (vm == null) return;
-
-            var debugTools = new Simantics(vm);
-
-            var window = GameFacade.Game.Window;
-            debugTools.Show();
-            debugTools.Location = new System.Drawing.Point(window.ClientBounds.X + window.ClientBounds.Width, window.ClientBounds.Y);
-            debugTools.UpdateAQLocation();
-            */
-
         }
 
         public void CloseInbox()

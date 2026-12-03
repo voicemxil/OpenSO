@@ -1,4 +1,5 @@
 ﻿using FSO.Common.Model;
+using FSO.Common.Utils;
 using FSO.Content.Model;
 using FSO.LotView;
 using FSO.LotView.Components;
@@ -435,12 +436,12 @@ namespace FSO.SimAntics.Utils
             }
         }
 
-        public static void RestoreTerrain(VM vm, RestoreLotType type = RestoreLotType.Normal)
+        public static void RestoreTerrain(VM vm, RestoreLotType type = RestoreLotType.Normal, bool canFlatten = true)
         {
             //take center of lotstate
             RestoreTerrain(vm, vm.TSOState.Terrain.BlendN[1, 1], vm.TSOState.Terrain.Roads[1, 1], type);
 
-            RestoreHeight(vm, vm.TSOState.Terrain, 1, 1, type != RestoreLotType.Blank);
+            RestoreHeight(vm, vm.TSOState.Terrain, 1, 1, type != RestoreLotType.Blank && canFlatten);
         }
 
         public static int GetBaseLevel(VM vm, VMTSOSurroundingTerrain terrain, int x, int y)
@@ -463,6 +464,38 @@ namespace FSO.SimAntics.Utils
         public static int GetBaseLevel(VM vm, int x, int y)
         {
             return GetBaseLevel(vm, vm.TSOState.Terrain, x, y);
+        }
+
+        public static (byte[], short[]) SnapshotTerrain(VM vm)
+        {
+            var terrain = vm.Context.Architecture.Terrain;
+            return ([.. terrain.GrassState], [.. terrain.Heights]);
+        }
+
+        public static void RestoreBuildableTerrain(VM vm, (byte[], short[]) data)
+        {
+            var (grass, heights) = data;
+            var target = vm.Context.Architecture.Terrain;
+
+            var lotSInfo = vm.TSOState.Size;
+            if (vm.TSOState.OwnerID == 0)
+            {
+                lotSInfo = 10;
+            }
+
+            var ret = vm.Context.GetTSOBuildableArea(lotSInfo);
+
+            ret.Inflate(-1, -1);
+
+            for (int oy = ret.Top; oy <= ret.Bottom; oy++)
+            {
+                for (int ox = ret.Left; ox <= ret.Right; ox++)
+                {
+                    int index = (oy) * target.Width + (ox);
+                    target.Heights[index] = heights[index];
+                    target.GrassState[index] = grass[index];
+                }
+            }
         }
 
         public static int RestoreHeight(VM vm, VMTSOSurroundingTerrain terrain, int x, int y, bool flatten = true)
@@ -909,8 +942,10 @@ namespace FSO.SimAntics.Utils
                             val = 0;
                         }
                     }
-                    val += arch.Terrain.GrassState[oy * arch.Width + ox];
-                    arch.Terrain.GrassState[oy * arch.Width + ox] = (byte)(Math.Max(0, Math.Min(255,val)));
+
+                    ref var target = ref arch.Terrain.GrassState[oy * arch.Width + ox];
+
+                    target = (byte)(target + (((255 - target) * val) / 255));
                 }
             }
         }
@@ -1041,7 +1076,7 @@ namespace FSO.SimAntics.Utils
             }
             for (int y=0; y<3; y++)
             {
-                for (int x=0; x<3; x++)
+                for (int x = 0; x < 3; x++)
                 {
                     int i = y * 3 + x;
                     if (x == 1 & y == 1) continue; //that's us...
@@ -1055,11 +1090,12 @@ namespace FSO.SimAntics.Utils
                     }
 
                     // If there's an existing subworld with this lot id, replace it.
+                    SubWorldComponent subworld = null;
                     vm.Context.Blueprint.SubWorlds.RemoveAll((x) =>
                     {
                         if (x.Index == i)
                         {
-                            x.Dispose();
+                            subworld = x;
                             return true;
                         }
 
@@ -1070,8 +1106,11 @@ namespace FSO.SimAntics.Utils
                     uint newLocation = (uint)(((baseX + cityRelative.X) << 16) | ((baseY + cityRelative.Y) & 0xFFFF));
 
                     var gd = vm.Context.World.State.Device;
-                    var subworld = vm.Context.World.MakeSubWorld(gd, i);
-                    subworld.Initialize(gd);
+                    if (subworld == null)
+                    {
+                        subworld = vm.Context.World.MakeSubWorld(gd, i);
+                        subworld.Initialize(gd);
+                    }
                     var tempVM = new VM(new VMContext(subworld), new VMServerDriver(new VMTSOGlobalLinkStub()), new VMNullHeadlineProvider());
                     tempVM.Init();
 
@@ -1091,7 +1130,6 @@ namespace FSO.SimAntics.Utils
                             }
 
                             tempVM.HollowLoad(hollow);
-                            RestoreTerrain(tempVM, terrain.BlendN[x, y], terrain.Roads[x, y], RestoreLotType.Normal);
 
                             if (hollow.Version < 19)
                                 height = RestoreHeight(tempVM, terrain, x, y);
@@ -1120,7 +1158,12 @@ namespace FSO.SimAntics.Utils
                     {
                         var blueprint = new Blueprint(size, size);
                         tempVM.Context.Blueprint = blueprint;
-                        subworld.InitBlueprint(blueprint);
+                        // This inits some GPU resources, so make sure it's done on the right thread.
+                        subworld.InitBlueprintNoGPU(blueprint);
+                        GameThread.InUpdate(() =>
+                        {
+                            subworld.InitBlueprintGPU(blueprint);
+                        });
                         tempVM.TSOState.LotID = newLocation;
                         tempVM.Context.Architecture = new VMArchitecture(size, size, blueprint, tempVM.Context);
 
@@ -1135,6 +1178,9 @@ namespace FSO.SimAntics.Utils
                         height = RestoreHeight(tempVM, terrain, x, y);
                         tempVM.Context.Blueprint.BaseAlt = (int)((baseHeight - height));
 
+                        tempVM.TSOState.Size = 10 | (3 << 8); // Maximum size for admin placement on unowned lot (matches what it looks like in free roam)
+                        tempVM.Context.UpdateTSOBuildableArea();
+                        EnsureCoreObjects(tempVM, RestoreLotType.Blank);
                         PopulateBlankTerrain(tempVM);
                         tempVM.Context.Architecture.ClearDirty();
                         tempVM.Context.Architecture.RegenRoomMap();
@@ -1147,10 +1193,18 @@ namespace FSO.SimAntics.Utils
 
                     subworld.GlobalPosition = new Vector2((1 - y) * (size - 2), (x - 1) * (size - 2));
 
-                    vm.Context.Blueprint.SubWorlds.Add(subworld);
+                    // This could conflict with some main thread actions.
+                    GameThread.InUpdate(() =>
+                    {
+                        vm.Context.Blueprint.SubWorlds.Add(subworld);
+                    });
                 }
             }
-            vm.Context.World.InitSubWorlds();
+
+            GameThread.InUpdate(() =>
+            {
+                vm.Context.World.InitSubWorlds();
+            });
         }
     }
 

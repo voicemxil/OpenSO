@@ -3,6 +3,7 @@ using System;
 using System.IO;
 using System.Net.Http;
 using System.Threading.Tasks;
+using System.Security.Cryptography;
 
 namespace FSO.Client.UI.Panels
 {
@@ -13,7 +14,9 @@ namespace FSO.Client.UI.Panels
         private int CurrentItem;
         private DownloadItem ItemMeta;
 
-        public event Callback<bool> OnComplete;
+        public delegate void OnCompleteEvent(bool success, string failedFile = null);
+
+        public event OnCompleteEvent OnComplete;
 
         public UIWebDownloaderDialog(string title, DownloadItem[] items) : base()
         {
@@ -52,6 +55,29 @@ namespace FSO.Client.UI.Panels
             }
         }
 
+        private void Failure(string failedFile = null)
+        {
+            DeleteFiles();
+
+            GameThread.NextUpdate(x => OnComplete?.Invoke(false, failedFile));
+        }
+
+        /// <summary>Checks a finished download against the size/hash its DownloadItem declares.</summary>
+        private static bool VerifyDownload(DownloadItem item)
+        {
+            if (item.Size != 0 && new FileInfo(item.DestPath).Length != item.Size) return false;
+
+            if (item.Hash != null)
+            {
+                using FileStream file = File.OpenRead(item.DestPath);
+                var hash = SHA256.HashData(file);
+
+                if (Convert.ToBase64String(hash) != item.Hash) return false;
+            }
+
+            return true;
+        }
+
         public void AdvanceDownloader()
         {
             if (CurrentItem >= Items.Length)
@@ -84,12 +110,16 @@ namespace FSO.Client.UI.Panels
                             }
                         }
                     }
+                    if (!VerifyDownload(item))
+                    {
+                        Failure(item.Name);
+                        return;
+                    }
                     AdvanceDownloader();
                 }
                 catch (Exception)
                 {
-                    DeleteFiles();
-                    GameThread.NextUpdate(x => OnComplete?.Invoke(false));
+                    Failure(item.Name);
                 }
             });
         }
@@ -100,5 +130,8 @@ namespace FSO.Client.UI.Panels
         public string Url;
         public string DestPath;
         public string Name;
+
+        public int Size;
+        public string Hash;
     }
 }

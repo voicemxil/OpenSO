@@ -2,7 +2,6 @@
 using FSO.SimAntics;
 using FSO.SimAntics.Entities;
 using Microsoft.Xna.Framework.Graphics;
-using System;
 using FSO.Common.Rendering.Framework.Model;
 using FSO.Client;
 using FSO.SimAntics.NetPlay.Drivers;
@@ -11,6 +10,7 @@ using FSO.LotView.Model;
 using FSO.LotView.Components;
 using Microsoft.Xna.Framework;
 using FSO.SimAntics.Engine.TSOTransaction;
+using FSO.LotView;
 
 using Color = Microsoft.Xna.Framework.Color;
 
@@ -108,7 +108,9 @@ namespace FSO.IDE.Common
             base.Draw(batch);
             if (Thumb != null)
             {
-                Vector2 size = new Vector2(GameFacade.GraphicsDevice.Viewport.Width, GameFacade.GraphicsDevice.Viewport.Height);
+                var viewport = Parent as UIExternalContainer;
+
+                Vector2 size = new Vector2(viewport.TrueWidth, viewport.Height);
                 float minSize = Math.Min(size.X, size.Y);
 
                 float scale = Math.Min(1, minSize / Math.Max(Thumb.Height, Thumb.Width));

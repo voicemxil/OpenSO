@@ -8,6 +8,7 @@ using FSO.Common.DataService;
 using FSO.Common.Domain;
 using FSO.Common.Rendering.Framework;
 using FSO.Common.Utils;
+using FSO.Common.Utils.Interop;
 using FSO.Files.Formats.IFF;
 using FSO.Files.RC;
 using FSO.HIT;
@@ -36,11 +37,6 @@ namespace FSO.Client
 
         public TSOGame() : base()
         {
-            /*
-            var test = new Utils.TestFunctions.ProjectionTest();
-            test.TestCombo();
-            */
-
             GameFacade.Game = this;
             //if (GameFacade.DirectX) TimedReferenceController.SetMode(CacheType.PERMANENT);
             Content.RootDirectory = FSOEnvironment.GFXContentDir;
@@ -79,8 +75,8 @@ namespace FSO.Client
                 Graphics.PreferredBackBufferHeight = height;
                 //Graphics.PreferMultiSampling = true;
                 Graphics.PreferredDepthStencilFormat = DepthFormat.Depth24Stencil8;
-                TargetElapsedTime = new TimeSpan(10000000 / GlobalSettings.Default.TargetRefreshRate);
                 FSOEnvironment.RefreshRate = GlobalSettings.Default.TargetRefreshRate;
+                TargetElapsedTime = new TimeSpan(10000000 / FSOEnvironment.RefreshRate);
                 Graphics.HardwareModeSwitch = false;
                 Graphics.ApplyChanges();
             }
@@ -99,6 +95,8 @@ namespace FSO.Client
             }
         }
 
+        // Upstream FreeSO's display-following DPI / refresh-rate code (UpdateDisplayMode, WindowMoved)
+        // is intentionally not merged: OpenSO's AutoDPI + Retina path and measured frame timing own that.
         bool newChange = false;
         void Window_ClientSizeChanged(object sender, EventArgs e)
         {
@@ -293,7 +291,7 @@ namespace FSO.Client
                 if (settings.Lighting)
                 {
                     if (settings.Shadows3D)
-                        settings.LightingMode = 2;
+                        settings.LightingMode = 3;
                     else
                         settings.LightingMode = 1;
                 }
@@ -372,9 +370,10 @@ namespace FSO.Client
 
             FSO.Content.Content.TS1Hybrid = GlobalSettings.Default.TS1HybridEnable;
             FSO.Content.Content.TS1HybridBasePath = GlobalSettings.Default.TS1HybridPath;
-            FSO.Content.Content.InitBasic(GlobalSettings.Default.StartupPath, GraphicsDevice);
             FSO.SimAntics.VMAvatar.MissingIconProvider = FSO.Client.UI.Model.UIIconCache.GetObject;
             FSO.SimAntics.VM.TestBinding = "Value";
+
+            FSO.Content.Content.InitBasic(GlobalSettings.Default.StartupPath, GraphicsDevice);
             //VMContext.InitVMConfig();
             base.Initialize();
             EnsureWorkingDir(); // base.Initialize() (MonoGame/SDL) can reset the cwd - restore it
@@ -394,7 +393,11 @@ namespace FSO.Client
             GameFacade.Emojis = new Common.Rendering.Emoji.EmojiProvider(GraphicsDevice);
             CurLoader.BmpLoaderFunc = Files.ImageLoader.FromStream;
             GameFacade.Cursor = new CursorManager(GraphicsDevice);
-            if (!GameFacade.Linux) GameFacade.Cursor.Init(FSO.Content.Content.Get().GetPath(""), false);
+
+            if (!FSOEnvironment.MissingTSO)
+            {
+                GameFacade.Cursor.Init(FSO.Content.Content.Get().GetPath(""), false);
+            }
 
             /** Init any computed values **/
             GameFacade.Init();
@@ -487,7 +490,7 @@ namespace FSO.Client
         /// </summary>
         void AddTextInput()
         {
-            this.Window.GetType().GetEvent("TextInput")?.AddEventHandler(this.Window, (EventHandler<TextInputEventArgs>)GameScreen.TextInput);
+            this.Window.GetType().GetEvent("TextInput")?.AddEventHandler(this.Window, (EventHandler<TextInputEventArgs>)FSO.Common.Rendering.Framework.GameScreen.TextInput);
         }
 
         void RegainFocus(object sender, EventArgs e)

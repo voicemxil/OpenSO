@@ -63,8 +63,8 @@ namespace FSO.LotView.Utils.Camera
                     var camera = Camera;
                     if (LastFP && !(mpos.X == 0 && mpos.Y == 0))
                     {
-                        RotationX -= ((mpos.X - mx) / 500f) * camera.FOV;
-                        RotationY += ((mpos.Y - my) / 500f) * camera.FOV;
+                        RotationX -= ((mpos.X - mx) / 166f) * camera.FOV * power;
+                        RotationY += ((mpos.Y - my) / 166f) * camera.FOV * power;
                     }
                     // SetPosition takes OS window coordinates (points on macOS Retina); mx/my are pixels
                     Mouse.SetPosition((int)(mx / FSOEnvironment.WindowPixelRatio), FSOEnvironment.UnscaleMouseY(my));
@@ -175,7 +175,7 @@ namespace FSO.LotView.Utils.Camera
                 if (ThirdPersonDistance > 0)
                 {
                     var originalHeadPos = headPos;
-                    var tpPos = FirstPersonAvatar.Position + new Vector3(0, 0, 1.77f);
+                    var tpPos = FirstPersonAvatar.Position + new Vector3(0, 0, FirstPersonAvatar.IsPet ? 0.65f : 1.77f) * FirstPersonAvatar.Scale;
 
                     var frontVec = GetCameraDirection();
                     frontVec.Normalize();

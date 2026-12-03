@@ -53,6 +53,7 @@ namespace FSO.Client.UI.Controls
          * Interaction
          */
         private UIMouseEventRef m_MouseEvent;
+        private bool m_MouseOver;
 
         protected int SelectionStart = -1;
         protected int SelectionEnd = -1;
@@ -305,13 +306,28 @@ namespace FSO.Client.UI.Controls
 
         public void OnMouseEvent(UIMouseEventType evt, UpdateState state)
         {
-            if (m_IsReadOnly) { return; }
+            if (m_IsReadOnly)
+            { 
+                switch (evt)
+                {
+                    case UIMouseEventType.MouseOver:
+                        m_MouseOver = true;
+                        break;
+
+                    case UIMouseEventType.MouseOut:
+                        m_MouseOver = false;
+                        break;
+                }
+                
+                return;
+            }
 
             if (NoFocusPassthrough != null && state.InputManager.GetFocus() != this)
             {
                 NoFocusPassthrough?.Invoke(evt, state);
                 return;
             }
+
             switch (evt)
             {
                 case UIMouseEventType.MouseDown:
@@ -344,10 +360,12 @@ namespace FSO.Client.UI.Controls
                     GameFacade.Cursor.SetCursor(CursorType.IBeam);
                     // Focus on click (MouseDown), not on hover - hovering shouldn't steal focus from
                     // whatever the user is currently typing in.
+                    m_MouseOver = true;
                     break;
 
                 case UIMouseEventType.MouseOut:
                     GameFacade.Cursor.SetCursor(CursorType.Normal);
+                    m_MouseOver = false;
                     break;
 
                 case UIMouseEventType.MouseUp:
@@ -427,6 +445,15 @@ namespace FSO.Client.UI.Controls
                 }
             }
             if (FSOEnvironment.SoftwareKeyboard && FSOEnvironment.SoftwareDepth && state.InputManager.GetFocus() == this) state.InputManager.SetFocus(null);
+
+            // Mouse wheel scrolling
+            if (m_MouseOver && state.MouseWheelDelta != 0)
+            {
+                VerticalScrollPosition -= state.MouseWheelDelta;
+                if (m_Slider != null)
+                    m_Slider.Value = VerticalScrollPosition;
+            }
+
             if (m_IsReadOnly) { return; }
 
             // Mouse wheel scrolling
@@ -858,6 +885,7 @@ namespace FSO.Client.UI.Controls
                 txt = CurrentTextParsed;
             }
 
+            // Not quite right (right margin is "width"), but a lot of archive content is relying on this now...
             var lineWidth = m_Width - (TextMargin.Left + TextMargin.Height);
             m_LineHeight = TextStyle.MeasureString("W").Y + TextStyle.LineHeightModifier;
 
@@ -880,7 +908,9 @@ namespace FSO.Client.UI.Controls
             var position = topLeft;
             var txtScale = TextStyle.Scale * _Scale;
 
-            m_NumVisibleLines = Math.Max(1, (int)Math.Floor(m_Height / m_LineHeight));
+            // Sort of bug - we never considered the bottom margin for a while, so right now it's just ignored.
+            var margin = TextMargin.Top;
+            m_NumVisibleLines = Math.Max(1, (int)Math.Floor((m_Height - margin) / m_LineHeight));
             /** Make sure the current vscroll is valid **/
             VerticalScrollPosition = m_VScroll;
 
@@ -1362,7 +1392,7 @@ namespace FSO.Client.UI.Controls
         public void PositionChildSlider()
         {
             m_Slider.Position = this.Position + new Vector2(this.Width + ScrollbarGutter, 0);
-            m_Slider.SetSize(1, this.Height);
+            m_Slider.SetSize(13, this.Height);
         }
 
         void m_Slider_OnChange(UIElement element)

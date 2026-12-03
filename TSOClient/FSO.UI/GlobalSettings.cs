@@ -163,7 +163,7 @@ namespace FSO.Client
             { "TS1IsSteamInstall", "false" },
             { "TS1InstallationConfigured", "false" },
 
-            { "Shadows3D", "false" },
+            { "Shadows3D", "true" },
             { "CitySkybox", "true" },
 
             { "LightingMode", "-1" },
@@ -184,12 +184,13 @@ namespace FSO.Client
             {"ChatDeltaScale", "8" },
             { "ChatWindowsOpacity", "0.8" },
 
-            { "ComplexShaders", "false" },
+            { "ComplexShaders", "true" },
             { "GlobalGraphicsMode", "0" }, //2d, 2d hybrid, 3d
             { "EnableTransitions", "true" },
 
-            { "ArchiveServerGUID", "" },
             { "ArchiveClientGUID", "" },
+            { "TS1FreeWill", "true" },
+            { "IgnoreVersion", "" },
         };
 
         public override Dictionary<string, string> DefaultValues
@@ -288,6 +289,9 @@ namespace FSO.Client
 
 
         public string ArchiveClientGUID { get; set; }
+        public string IgnoreVersion { get; set; }
+
+        public bool TS1FreeWill { get; set; }
 
         public static int TARGET_COMPAT_STATE = 2;
     }

@@ -57,6 +57,11 @@ namespace FSO.SimAntics
 
         public HashSet<ushort> DeferredLightingRefresh = new HashSet<ushort>();
 
+        /// <summary>
+        /// Used to determine when to update the hollow lot save when player driven lot changes occur.
+        /// </summary>
+        public int ChangeCount;
+
         public VMContext(LotView.World world) : this(world, null) { }
 
         public VMContext(LotView.World world, VMContext oldContext){
@@ -558,6 +563,11 @@ namespace FSO.SimAntics
                     Blueprint.MinOutMul = minLight.Value;
                 }
             }
+
+            if (VM.Tuning.GetTuning("special", 0, 4) != null)
+            {
+                VMBuildableAreaInfo.UpdateOverbudgetObjects(VM);
+            }
         }
 
         private void WallsChanged(VMArchitecture caller)
@@ -665,9 +675,12 @@ namespace FSO.SimAntics
 
         public void ProcessLightingChanges()
         {
-            for (int i = 0; i < DeferredLightingRefresh.Count; i++)
+            var visited = new HashSet<ushort>();
+            int remaining = DeferredLightingRefresh.Count;
+            foreach (var room in DeferredLightingRefresh)
             {
-                RefreshLighting(DeferredLightingRefresh.ElementAt(i), i == DeferredLightingRefresh.Count - 1, new HashSet<ushort>());
+                remaining--;
+                RefreshLighting(room, remaining == 0, visited);
             }
             DeferredLightingRefresh.Clear();
         }

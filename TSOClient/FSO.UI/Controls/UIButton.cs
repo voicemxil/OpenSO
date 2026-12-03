@@ -66,6 +66,8 @@ namespace FSO.Client.UI.Controls
             get { return m_isOver; }
         }
 
+        public bool AlwaysClickable { get; set; }
+
         /// <summary>
         /// Sets the margins to be used for automatic button widths. -1 (default) uses the width of the button ends.
         /// </summary>
@@ -335,7 +337,7 @@ namespace FSO.Client.UI.Controls
 
         protected void OnMouseEvent(UIMouseEventType type, UpdateState state)
         {
-            if ((m_Disabled || Opacity < 1f) && type != UIMouseEventType.MouseOut) { return; }
+            if (!AlwaysClickable && (m_Disabled || Opacity < 1f) && type != UIMouseEventType.MouseOut) { return; }
             Invalidate();
             switch (type)
             {
@@ -437,7 +439,7 @@ namespace FSO.Client.UI.Controls
                 base.DrawLocalTexture(SBatch, m_Texture, new Rectangle(offset, vOffset, m_WidthDiv3, m_Height), Vector2.Zero);
 
                 /** center **/
-                base.DrawLocalTexture(SBatch, m_Texture, new Rectangle(offset + m_WidthDiv3, vOffset, m_WidthDiv3, m_Height), new Vector2(m_WidthDiv3, 0), new Vector2((Width - (m_WidthDiv3 * 2)) / m_WidthDiv3, 1.0f));
+                base.DrawLocalTexture(SBatch, m_Texture, new Rectangle(offset + m_WidthDiv3, vOffset, m_WidthDiv3, m_Height), new Vector2(m_WidthDiv3, 0), new Vector2(MathF.Ceiling(Width - (m_WidthDiv3 * 2)) / m_WidthDiv3, 1.0f));
 
                 /** right **/
                 base.DrawLocalTexture(SBatch, m_Texture, new Rectangle(offset + (m_Width - m_WidthDiv3), vOffset, m_WidthDiv3, m_Height), new Vector2(Width - m_WidthDiv3, 0));

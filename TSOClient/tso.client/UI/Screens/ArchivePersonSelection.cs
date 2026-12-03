@@ -9,7 +9,6 @@ using FSO.Client.UI.Panels;
 using FSO.Client.Utils;
 using FSO.Common;
 using FSO.Common.Utils;
-using FSO.Common.Utils.Cache;
 using FSO.Files;
 using FSO.HIT;
 using FSO.Server.Clients;
@@ -17,10 +16,6 @@ using FSO.Server.Protocol.CitySelector;
 using FSO.Server.Protocol.Electron.Packets;
 using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Graphics;
-using System;
-using System.Collections.Generic;
-using System.IO;
-using System.Linq;
 using System.Text;
 
 namespace FSO.Client.UI.Screens
@@ -91,7 +86,6 @@ namespace FSO.Client.UI.Screens
 
             var numSlots = 1;
 
-            CreditsButton.Disabled = true;
             TitleLabel.Alignment = TextAlignment.Center | TextAlignment.Middle;
             TitleLabel.Size = new Vector2(620, 20); // For some reason, this changes to 525x20, so I need to change it back?
 
@@ -171,21 +165,21 @@ namespace FSO.Client.UI.Screens
 
             Add(SearchLabel = new UILabel()
             {
-                Caption = "Search",
+                Caption = GameFacade.Strings.GetString("f128", "332"),
                 Position = new Vector2(394, 92) + offset,
                 CaptionStyle = titleFont
             });
 
             Add(ListNameLabel = new UILabel()
             {
-                Caption = "Name",
+                Caption = GameFacade.Strings.GetString("f128", "333"),
                 Position = new Vector2(397, 230) + offset,
                 CaptionStyle = titleFont
             });
 
             Add(ListNameLabel = new UILabel()
             {
-                Caption = "Lot",
+                Caption = GameFacade.Strings.GetString("f128", "334"),
                 Position = new Vector2(397 + 163, 230) + offset,
                 CaptionStyle = titleFont
             });
@@ -247,7 +241,7 @@ namespace FSO.Client.UI.Screens
 
             Add(StatusLabel = new UILabel()
             {
-                Caption = "Loading...",
+                Caption = GameFacade.Strings.GetString("f128", "330"),
                 Position = AvatarListBox.Position,
                 Size = AvatarListBox.Size,
                 Wrapped = true,
@@ -261,8 +255,10 @@ namespace FSO.Client.UI.Screens
              * Button plumbing
              */
             CreditsButton.OnButtonClick += new ButtonClickDelegate(CreditsButton_OnButtonClick);
+            CreditsButton.Tooltip = GameFacade.Strings.GetString("f128", "125");
             m_ExitButton.OnButtonClick += new ButtonClickDelegate(m_ExitButton_OnButtonClick);
             CASButton.OnButtonClick += OpenCAS;
+            CASButton.Disabled = true;
             AcceptButton.OnButtonClick += AcceptSelection;
             AcceptButton.Disabled = true;
             SearchBox.OnChange += (elem) =>
@@ -330,10 +326,13 @@ namespace FSO.Client.UI.Screens
         {
             Data = data;
 
+            CASButton.Disabled = !data.CasEnabled;
+            PersonSlot.SetCasEnabled(data.CasEnabled);
+
             if (!data.IsVerified)
             {
                 StatusLabel.Visible = true;
-                StatusLabel.Caption = "Waiting for verification...";
+                StatusLabel.Caption = GameFacade.Strings.GetString("f128", "331");
             }
             else
             {
@@ -531,6 +530,7 @@ namespace FSO.Client.UI.Screens
         private UISim Sim;
 
         private PersonSlotTab _tab = PersonSlotTab.EnterTab;
+        private uint CityThumbShard = uint.MaxValue;
 
         public ArchivePersonSlot(ArchivePersonSelection screen)
         {
@@ -604,6 +604,8 @@ namespace FSO.Client.UI.Screens
             AvatarButton.OnButtonClick += new ButtonClickDelegate(OnSelect);
             CityButton.OnButtonClick += new ButtonClickDelegate(OnSelect);
             HouseButton.OnButtonClick += new ButtonClickDelegate(OnSelect);
+
+            SetCasEnabled(false);
         }
 
         void OnSelect(UIElement button)
@@ -668,21 +670,6 @@ namespace FSO.Client.UI.Screens
             HouseThumb.Texture?.Dispose();
             HouseThumb.Texture = null;
 
-            var map = "0100"; // TODO: from archive
-
-            var cityThumb = (int.Parse(map) >= 100) ?
-                Path.Combine(FSOEnvironment.ContentDir, "Cities/city_" + map + "/thumbnail.png")
-                : GameFacade.GameFilePath("cities/city_" + map + "/thumbnail.bmp");
-
-            Texture2D cityThumbTex =
-                TextureUtils.Resize(
-                    GameFacade.GraphicsDevice,
-                    TextureUtils.TextureFromFile(GameFacade.GraphicsDevice, cityThumb),
-                    78,
-                    58);
-            TextureUtils.CopyAlpha(ref cityThumbTex, Screen.CityHouseButtonAlpha);
-            CityThumb.Texture = cityThumbTex;
-
             SetTab(_tab);
 
             Sim.Avatar.Appearance = (Vitaboy.AppearanceType)avatar.Type;
@@ -691,12 +678,82 @@ namespace FSO.Client.UI.Screens
 
             Sim.Visible = true;
 
-            PersonDescriptionText.CurrentText = "Loading...";
+            PersonDescriptionText.CurrentText = GameFacade.Strings.GetString("f128", "330");
 
             AsyncFetchAvatarData(1); // TODO: shard ID
+            AsyncFetchCityThumbData(1); // TODO: shard ID
+        }
+
+        private Texture2D MaskCityThumb(Texture2D thumb)
+        {
+            Texture2D cityThumbTex =
+                TextureUtils.Resize(
+                    GameFacade.GraphicsDevice,
+                    thumb,
+                78,
+                58);
+            TextureUtils.CopyAlpha(ref cityThumbTex, Screen.CityHouseButtonAlpha);
+            return cityThumbTex;
         }
 
         private int RequestNum = 0;
+
+        private void PrepareDefaultCityThumb()
+        {
+            var map = "0100"; // TODO: from archive
+
+            var cityThumb = (int.Parse(map) >= 100) ?
+                Path.Combine(FSOEnvironment.ContentDir, "Cities/city_" + map + "/thumbnail.png")
+                : GameFacade.GameFilePath("cities/city_" + map + "/thumbnail.bmp");
+
+            try
+            {
+                Texture2D cityThumbTex = TextureUtils.TextureFromFile(GameFacade.GraphicsDevice, cityThumb);
+                CityThumb.Texture = MaskCityThumb(cityThumbTex);
+                cityThumbTex.Dispose();
+            }
+            catch
+            {
+                // No city texture?
+            }
+        }
+
+        private void AsyncFetchCityThumbData(uint shardID)
+        {
+            if (CityThumbShard == shardID)
+            {
+                return;
+            }
+
+            CityThumbShard = shardID;
+
+            PrepareDefaultCityThumb();
+
+            var res = Screen.FindController<ArchiveCharactersSelectorController>().CityResource;
+
+            res.GetCityThumbnailAsync(shardID, (data) =>
+            {
+                if (data != null)
+                {
+                    try
+                    {
+                        Texture2D tex;
+
+                        using (var mem = new MemoryStream(data))
+                        {
+                            tex = ImageLoader.FromStream(GameFacade.GraphicsDevice, mem);
+                        }
+
+                        CityThumb.Texture = MaskCityThumb(tex);
+                        tex.Dispose();
+                    }
+                    catch
+                    {
+                        // Leave the existing texture.
+                    }
+                }
+            });
+        }
 
         private void AsyncFetchAvatarData(uint shardID)
         {
@@ -837,6 +894,11 @@ namespace FSO.Client.UI.Screens
         private void EnterTabButton_OnButtonClick(UIElement button)
         {
             SetTab(PersonSlotTab.EnterTab);
+        }
+
+        public void SetCasEnabled(bool enabled)
+        {
+            NewAvatarButton.Disabled = !enabled;
         }
 
         public void DeviceReset(GraphicsDevice device){

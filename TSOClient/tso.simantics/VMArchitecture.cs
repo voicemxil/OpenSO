@@ -1,4 +1,4 @@
-﻿using Microsoft.Xna.Framework;
+using Microsoft.Xna.Framework;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -155,7 +155,12 @@ namespace FSO.SimAntics
         public void SetTimeOfDay()
         {
             var clock = Context.Clock;
-            SetTimeOfDay(clock.Hours / 24.0 + clock.Minutes / (24.0 * 60) + clock.Seconds / (24.0 * 60 * 60));
+
+            double time = FakeTimeOfDay.IsActive() ?
+                FakeTimeOfDay.GetTime() :
+                (clock.Hours / 24.0 + clock.Minutes / (24.0 * 60) + clock.Seconds / (24.0 * 60 * 60));
+
+            SetTimeOfDay(time);
         }
 
         private Color PowColor(Color col, float pow)
@@ -202,7 +207,7 @@ namespace FSO.SimAntics
             //notify the lotview this has changed too, so it can be drawn.
             BuildableArea = area;
             BuildableFloors = floors;
-            if (VM.UseWorld)
+            if (VM.UseWorld && WorldUI.Terrain != null)
             {
                 WorldUI.BuildableArea = BuildableArea;
                 WorldUI.Terrain.TerrainDirty = true;
@@ -324,10 +329,49 @@ namespace FSO.SimAntics
             }
         }
 
+        public void InitRoomMap()
+        {
+            RoomData =
+            [
+                new VMRoom(), //dummy at index 0
+            ];
+
+            for (int i = 0; i < Stories; i++)
+            {
+                var room = Rooms[i];
+                room.Width = Width;
+                room.Height = Height;
+                room.Map = new uint[Width * Height];
+
+                if (VM.UseWorld)
+                {
+                    WorldUI.RoomMap[i] = Rooms[i].Map;
+                }
+            }
+
+            if (VM.UseWorld)
+            {
+                WorldUI.Rooms = RoomData.ConvertAll(x => new Room
+                {
+                    Area = x.Area,
+                    Bounds = x.Bounds,
+                    IsOutside = x.IsOutside,
+                    IsPool = x.IsPool,
+                    WallLines = x.WallLines,
+                    FenceLines = x.FenceLines,
+                    RoomID = x.RoomID,
+                    Floor = x.Floor,
+                    Base = x.LightBaseRoom
+                });
+            }
+        }
+
         public void RegenRoomMap()
         {
-            RoomData = new List<VMRoom>();
-            RoomData.Add(new VMRoom()); //dummy at index 0
+            RoomData =
+            [
+                new VMRoom(), //dummy at index 0
+            ];
             for (int i=0; i<Stories; i++)
             {
                 Rooms[i].GenerateMap(Walls[i], Floors[i], Width, Height, RoomData, (sbyte)i, Context);
@@ -495,7 +539,7 @@ namespace FSO.SimAntics
                 var com = commands[i];
                 var avaEnt = Context.VM.Entities.FirstOrDefault(x => x.PersistID == com.CallerUID);
                 if ((avaEnt == null || avaEnt is VMGameObject) && !transient && !Context.VM.TS1) return 0; //we need an avatar to run a command from net
-                var avatar = (transient)? null : (VMAvatar)avaEnt;
+                var avatar = (transient || Context.VM.TS1) ? null : (VMAvatar)avaEnt;
                 lastAvatar = avatar;
                 var styleInd = -1;
                 var walls = Content.Content.Get().WorldWalls;

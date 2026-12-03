@@ -25,7 +25,8 @@ namespace FSO.SimAntics.Marshals
         // 37 - Inventory Token Total
         // 38 - Direct Control Frame
         // 39 - Private-to-persist-id NPC visibility
-        public static readonly int LATEST_VERSION = 39;
+        // 40 - VMTSOLotState Flags (upstream FreeSO's v39; OpenSO had already shipped its own v39)
+        public static readonly int LATEST_VERSION = 40;
 
         public int Version = LATEST_VERSION;
         public bool Compressed = true;

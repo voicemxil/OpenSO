@@ -1,13 +1,10 @@
 ﻿using Newtonsoft.Json;
-using System;
-using System.Collections.Generic;
-using System.IO;
 using System.Security.Cryptography;
 
 namespace FSO.Common
 {
     [Flags]
-    public enum ArchiveConfigFlags
+    public enum ArchiveConfigFlags : uint
     {
         None = 0,
         Offline = 1 << 0,
@@ -20,6 +17,11 @@ namespace FSO.Common
         AllowSimCreation = 1 << 7,
         LockArchivedSims = 1 << 8,
         ReducedTickRate = 1 << 9,
+        CityEditor = 1 << 10,
+        CityEditorMods = 1 << 11,
+        CityEditorAllUsers = 1 << 12,
+        DebugFeaturesMods = 1 << 13,
+        DebugFeaturesAllUsers = 1 << 14,
 
         DedicatedServer = 1 << 16,
 
@@ -31,6 +33,8 @@ namespace FSO.Common
 
     public class ArchiveConfiguration
     {
+        [JsonProperty("name")]
+        public string Name { get; set; }
         [JsonProperty("flags")]
         public ArchiveConfigFlags Flags { get; set; }
         [JsonProperty("archiveDataDirectory")]
@@ -48,6 +52,9 @@ namespace FSO.Common
         [JsonProperty("allowUserApi")]
         public bool AllowUserApi { get; set; }
 
+        [JsonProperty("initialFunds")]
+        public int InitialFunds { get; set; } = 20000;
+
         // Runtime
         public IDisposable[] Disposables;
         public EventConfig? Events;
@@ -55,7 +62,7 @@ namespace FSO.Common
         public void LoadEvents()
         {
             // Try and load associated event config
-            var eventPath = Path.Combine(Path.GetDirectoryName(ArchiveDataDirectory), "events.json");
+            var eventPath = Path.Combine(ArchiveDataDirectory, "events.json");
 
             try
             {
@@ -74,7 +81,7 @@ namespace FSO.Common
             }
 
             // Try and save associated event config
-            var eventPath = Path.Combine(Path.GetDirectoryName(ArchiveDataDirectory), "events.json");
+            var eventPath = Path.Combine(ArchiveDataDirectory, "events.json");
 
             try
             {
@@ -84,9 +91,56 @@ namespace FSO.Common
         }
     }
 
-    public class ClientArchiveConfiguration : IniConfig
+    public enum ClientArchiveHistoryType
     {
-        public override string HeadingComment => "Archive client + self-hosting configuration. Don't send this to other users, as it contains authentication keys!";
+        /// <summary>
+        /// MMO type server - user registration/login + mmo gameplay.
+        /// </summary>
+        FreeSO = 0,
+
+        /// <summary>
+        /// Archive server - anonymous authentication + archive gameplay.
+        /// </summary>
+        Archive = 1,
+
+        /// <summary>
+        /// Archive server, but triggered by a discord join.
+        /// Can only store one of these in history for quick rejoins. Address uses basic obfuscation.
+        /// </summary>
+        DiscordArchive = 2
+    }
+
+    public class ClientArchiveHistoryItem(ClientArchiveHistoryType serverType, string name, string address, ArchiveConfigFlags flags)
+    {
+        /// <summary>
+        /// The type of server.
+        /// </summary>
+        [JsonProperty("serverType")]
+        public ClientArchiveHistoryType ServerType { get; set; } = serverType;
+
+        /// <summary>
+        /// Friendly name of the server. Updated when the server responds to the status query.
+        /// </summary>
+        [JsonProperty("name")]
+        public string Name { get; set; } = name;
+
+        /// <summary>
+        /// Address of the server. If this is an archive server, will be hostname:port, otherwise it will be an http api base url.
+        /// </summary>
+        [JsonProperty("address")]
+        public string Address { get; set; } = address;
+
+        /// <summary>
+        /// If UPnP is set, the server list will try all possible UPnP ports if the last address:port failed to respond.
+        /// </summary>
+        [JsonProperty("flags")]
+        public ArchiveConfigFlags Flags { get; set; } = flags;
+    }
+
+    public class ClientArchiveConfiguration : JsonConfig
+    {
+        [JsonProperty("_comment")]
+        public string HeadingComment { get; set; } = "Archive client + self-hosting configuration. Don't send this to other users, as it contains authentication keys!";
 
         private static ClientArchiveConfiguration defaultInstance;
 
@@ -96,7 +150,7 @@ namespace FSO.Common
             {
                 if (defaultInstance == null)
                 {
-                    defaultInstance = new ClientArchiveConfiguration(Path.Combine(FSOEnvironment.UserDir, "archiveConfig.ini"));
+                    defaultInstance = Load<ClientArchiveConfiguration>(Path.Combine(FSOEnvironment.UserDir, "archiveConfig.json"));
 
                     defaultInstance.VerifyKeys();
                 }
@@ -109,51 +163,39 @@ namespace FSO.Common
             return Guid.NewGuid().ToString();
         }
 
-        public ClientArchiveConfiguration(string path) : base(path)
-        {
-        }
-
-        private Dictionary<string, string> _DefaultValues = new Dictionary<string, string>()
-        {
-            { "PlayerName", "" },
-            { "LastJoinedHost", "127.0.0.1" },
-            { "SelectedArchiveName", "OpenSO Archive" },
-
-            { "ServerPrivateKey", "" },
-            { "ServerPublicKey", "" },
-            { "ClientPrivateKey", "" },
-            { "ClientPublicKey", "" },
-
-            { "Flags", ((int)ArchiveConfigFlags.Default).ToString() },
-            { "ArchiveDataDirectory", "" },
-            { "CityPort", "33101" },
-            { "LotPort", "34101" },
-            { "GameScale", "1" },
-        };
-
-        public override Dictionary<string, string> DefaultValues
-        {
-            get { return _DefaultValues; }
-            set { _DefaultValues = value; }
-        }
-
-
         // Client configuration
-        public string PlayerName { get; set; }
-        public string LastJoinedHost { get; set; }
-        public string SelectedArchiveName { get; set; }
+
+        [JsonProperty("playerName")]
+        public string PlayerName { get; set; } = "";
+        [JsonProperty("lastJoinedHost")]
+        public string LastJoinedHost { get; set; } = "127.0.0.1";
+        [JsonProperty("selectedArchiveName")]
+        public string SelectedArchiveName { get; set; } = "FreeSO Archive";
 
         // Keys
-        public string ServerPrivateKey { get; set; }
-        public string ServerPublicKey { get; set; }
-        public string ClientPrivateKey { get; set; }
-        public string ClientPublicKey { get; set; }
+        [JsonProperty("serverPrivateKey")]
+        public string ServerPrivateKey { get; set; } = "";
+        [JsonProperty("serverPublicKey")]
+        public string ServerPublicKey { get; set; } = "";
+        [JsonProperty("clientPrivateKey")]
+        public string ClientPrivateKey { get; set; } = "";
+        [JsonProperty("clientPublicKey")]
+        public string ClientPublicKey { get; set; } = "";
 
         // Server configuration
-        public int Flags { get; set; }
-        public ushort CityPort { get; set; }
-        public ushort LotPort { get; set; }
+        [JsonProperty("serverName")]
+        public string ServerName { get; set; } = "";
+        [JsonProperty("flags")]
+        public int Flags { get; set; } = (int)ArchiveConfigFlags.Default;
+        [JsonProperty("cityPort")]
+        public ushort CityPort { get; set; } = 33101;
+        [JsonProperty("lotPort")]
+        public ushort LotPort { get; set; } = 34101;
+        [JsonProperty("gameScale")]
         public float GameScale { get; set; } = 1;
+
+        [JsonProperty("joinHistory")]
+        public List<ClientArchiveHistoryItem> JoinHistory = [];
 
         public EventConfig? Events;
 
@@ -161,6 +203,7 @@ namespace FSO.Common
         {
             return new ArchiveConfiguration()
             {
+                Name = ServerName,
                 Flags = (ArchiveConfigFlags)Flags,
                 // Default the private-server data directory (NFS: lots/objects/sqlite db) to a valid path so
                 // the embedded server can't crash on Directory.CreateDirectory(""). The create-server UI may
@@ -202,19 +245,9 @@ namespace FSO.Common
 
             try
             {
-                var rsaParams = rsa.ExportParameters(false);
-
                 rsa.ImportFromPem(ServerPublicKey.Replace('^', '\n'));
 
-                // If the parameters were updated, it was valid.
-
                 var publicRsaParams = rsa.ExportParameters(false);
-
-                if (rsaParams.Equals(publicRsaParams))
-                {
-                    // No public key replacement...
-                    return false;
-                }
 
                 rsa.ImportFromPem(ServerPrivateKey.Replace('^', '\n'));
 
@@ -256,6 +289,58 @@ namespace FSO.Common
             {
                 Save();
             }
+        }
+
+        public static bool ValidDisplayName(string name)
+        {
+            // Maybe there's a better location for this.
+            return name != null && name.Length > 0 && name.Length <= 24;
+        }
+
+        public string GetDefaultServerName()
+        {
+            return $"{PlayerName}'s Server";
+        }
+
+        public string GetServerNameOrDefault()
+        {
+            return ServerName.Length > 0 ? ServerName : GetDefaultServerName();
+        }
+
+        public void RegisterJoin(ClientArchiveHistoryItem item)
+        {
+            var existing = JoinHistory.FindIndex(x => x.Address == item.Address && x.ServerType == item.ServerType);
+
+            if (existing != -1)
+            {
+                // If the item already exists, we're moving it to the top (so remove the old entry)
+                JoinHistory.RemoveAt(existing);
+            }
+
+            // Add it to the top.
+
+            if (item.ServerType == ClientArchiveHistoryType.DiscordArchive)
+            {
+                // Only remember one discord server at a time.
+                JoinHistory.RemoveAll(x => x.ServerType == ClientArchiveHistoryType.DiscordArchive);
+            }
+
+            JoinHistory.Insert(0, item);
+
+            Save();
+        }
+
+        public void RemoveJoin(ClientArchiveHistoryItem item)
+        {
+            var existing = JoinHistory.FindIndex(x => x.Address == item.Address && x.ServerType == item.ServerType);
+
+            if (existing != -1)
+            {
+                // If the item already exists, we're removing it.
+                JoinHistory.RemoveAt(existing);
+            }
+
+            Save();
         }
     }
 }

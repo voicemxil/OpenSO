@@ -66,6 +66,12 @@ namespace FSO.SimAntics
         //we can assume one application won't be running TS1 and TSO at the same time.
         public bool Aborting = false;
 
+        /// <summary>
+        /// Global toggle for free will (autonomy). When disabled, player family Sims will not
+        /// autonomously choose actions. Visitors and pets still have free will.
+        /// </summary>
+        public static bool FreeWillEnabled = true;
+
         private const long TickInterval = 33 * TimeSpan.TicksPerMillisecond;
         public VMHollowAdjEntry[] HollowAdj;
 
@@ -150,7 +156,6 @@ namespace FSO.SimAntics
             Driver = driver;
             Headline = headline;
             Scheduler = new VMScheduler(this);
-            GameTickRate = FSOEnvironment.RefreshRate;
 
             TS1 = Content.Content.Get().TS1;
             GlobTS1 = TS1;
@@ -248,7 +253,7 @@ namespace FSO.SimAntics
             }
         }
 
-        private int GameTickRate = 60;
+        private int GameTickRate => FSOEnvironment.RefreshRate;
         private int GameTickNum = 0;
         private System.Diagnostics.Stopwatch _SimClock; // real-time clock for wall-clock sim pacing (see Update)
         private double _SimFrameAccum;                   // accumulated 30Hz sim-frames pending a Tick
@@ -613,7 +618,7 @@ namespace FSO.SimAntics
         /// <param name="info">The chat event to pass along.</param>
         public void SignalChatEvent(VMChatEvent evt)
         {
-            if (Driver.InResync) return;
+            if (Driver.InResync || Driver.RunningCatchup) return;
             OnChatEvent?.Invoke(evt);
         }
 
@@ -757,7 +762,7 @@ namespace FSO.SimAntics
             Context.VM = this;
             var idMap = input.Context.Architecture.IDMap;
             if (idMap != null) idMap.Apply(this);
-            Context.Architecture.RegenRoomMap();
+            Context.Architecture.InitRoomMap();
             Context.RegeneratePortalInfo();
             Context.Architecture.Terrain.RegenerateCenters();
 
@@ -966,6 +971,18 @@ namespace FSO.SimAntics
 
             //just a few final changes to refresh everything, and avoid signalling objects
             var clock = Context.Clock;
+            if (VM.UseWorld)
+            {
+                if (lastBp != null)
+                {
+                    Context.Blueprint.Weather.Inherit(lastBp.Weather);
+                }
+                else
+                {
+                    Context.Blueprint.Weather.UpdateLighting();
+                }
+            }
+
             Context.Architecture.SetTimeOfDay();
 
             Context.Architecture.SignalAllDirty();
@@ -1029,7 +1046,7 @@ namespace FSO.SimAntics
             input.Context.Ambience.ActiveBits = 0;
             Context = new VMContext(input.Context, Context);
             Context.VM = this;
-            Context.Architecture.RegenRoomMap();
+            Context.Architecture.InitRoomMap();
             Context.RegeneratePortalInfo();
 
             Entities = [];
@@ -1118,6 +1135,7 @@ namespace FSO.SimAntics
         TS1BuildBuyChange,
         TSOUpgraded,
         TSOUserLeaveBuildBuy,
-        TSOFreeRoamDenied
+        TSOFreeRoamDenied,
+        Resync
     }
 }

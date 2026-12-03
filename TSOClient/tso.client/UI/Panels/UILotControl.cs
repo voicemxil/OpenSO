@@ -16,6 +16,7 @@ using FSO.Common.Model;
 using FSO.Common.Rendering.Framework;
 using FSO.Common.Rendering.Framework.IO;
 using FSO.Common.Rendering.Framework.Model;
+using FSO.Common.Utils;
 using FSO.Files.RC;
 using FSO.HIT;
 using FSO.LotView;
@@ -52,7 +53,7 @@ namespace FSO.Client.UI.Panels
         public bool IsFocused { get; set; }
         public int TabIndex { get; set; } = -1;
         private UIMouseEventRef MouseEvt;
-        public bool MouseIsOn;
+        public bool MouseIsOn { get; private set; }
 
         private UIPieMenu PieMenu;
         public UIChatPanel ChatPanel;
@@ -102,6 +103,12 @@ namespace FSO.Client.UI.Panels
         public UIEODController EODs;
 
         public int WallsMode = 1;
+        private bool IsSpectator => (ActiveEntity as VMAvatar ?? vm.GetAvatarByPersist(vm.MyUID))
+            is VMAvatar ava && ((VMTSOAvatarState)ava.TSOState)?.IsSpectator == true;
+
+        private bool IsBlockedForSpectator(VMEntity obj)
+            => IsSpectator && obj is VMGameObject && obj != GotoObject && obj != TransitionObject
+            && obj.Object.OBJ.GUID != PAYPHONE_GUID && obj.Object.OBJ.GUID != NHOOD_PAYPHONE_GUID;
 
         private int OldMX;
         private int OldMY;
@@ -124,7 +131,8 @@ namespace FSO.Client.UI.Panels
 
         //1 = near, 0.5 = med, 0.25 = far
         //"target" because we rescale the game target to fit this zoom level.
-        public float TargetZoom { get; set; } = 1;
+        public float TargetZoom { get; set; } = 1; // not DPI-scaled: UI scale must not resize the world (see Update)
+        public float Current2DZoom { get; set; } = 1;
 
         public float BBScale { get { return World.BackbufferScale; } }
         public I3DRotate Rotate { get { return World.State.Cameras.Camera3D; } } //(I3DRotate)World.State; } }
@@ -132,7 +140,7 @@ namespace FSO.Client.UI.Panels
         public bool UserModZoom { get; set; }
         public bool StealFocus { get; set; }
 
-        public bool EnableTransitions = true;
+        public bool EnableTransitions => vm?.TSOState?.Flags.HasFlag(VMTSOLotStateFlags.AllowFreeRoam) ?? false;
 
         public void Scroll(Vector2 vec)
         {
@@ -152,6 +160,9 @@ namespace FSO.Client.UI.Panels
         private static uint TRANSITION_GUID = 0x746ED02B;
         public VMEntity TransitionObject;
 
+        private static uint PAYPHONE_GUID = 0x313D2F9A;
+        private static uint NHOOD_PAYPHONE_GUID = 0x303CD603;
+
         private Rectangle MouseCutRect = new Rectangle(-4, -4, 4, 4);
         private List<uint> CutRooms = new List<uint>();
         private HashSet<uint> LastCutRooms = new HashSet<uint>(); //final rooms, including those outside. used to detect dirty.
@@ -161,6 +172,7 @@ namespace FSO.Client.UI.Panels
         private int LastWallMode = -1; //invalidates last roomcuts
         private bool LastRectCutNotable = false; //set if the last rect cut made a noticable change to the cuts array. If true refresh regardless of new cut effect.
         private bool HasLanded = false;
+        private string LastSaveName;
 
         private HashSet<uint> DirectCancelUIDs = [];
 
@@ -169,7 +181,8 @@ namespace FSO.Client.UI.Panels
         /// </summary>
         /// <param name="vm">A SimAntics VM instance.</param>
         /// <param name="World">A World instance.</param>
-        public UILotControl(FSO.SimAntics.VM vm, LotView.World World)
+        /// <param name="transitionFrom">A lot controller to inherit transition state from</param>
+        public UILotControl(FSO.SimAntics.VM vm, LotView.World World, UILotControl transitionFrom = null)
         {
             this.vm = vm;
             this.World = World;
@@ -186,12 +199,13 @@ namespace FSO.Client.UI.Panels
             Add(Touch);
             SetupQuery();
 
-            ChatPanel = new UIChatPanel(vm, this);
+            ChatPanel = new UIChatPanel(vm, this, transitionFrom);
             this.Add(ChatPanel);
 
             RMBCursor = GetTexture(0x24B00000001); //exploreanchor.bmp
 
             vm.OnChatEvent += Vm_OnChatEvent;
+            vm.OnGenericVMEvent += Vm_OnGenericVMEvent;
             vm.OnDialog += vm_OnDialog;
             vm.OnBreakpoint += Vm_OnBreakpoint;
 
@@ -200,6 +214,14 @@ namespace FSO.Client.UI.Panels
             AvatarDS = new UIAvatarDataServiceUpdater(this);
             EODs = new UIEODController(this);
             this.Add(DonatorDialog);
+        }
+
+        private void Vm_OnGenericVMEvent(VMEventType type, object data)
+        {
+            if (type == VMEventType.Resync)
+            {
+                UpdateChatTitle();
+            }
         }
 
         public void SetDonatorDialogVisible(bool visible)
@@ -273,7 +295,9 @@ namespace FSO.Client.UI.Panels
 
         public string GetLotTitle()
         {
-            return vm.LotName + " - " + vm.Entities.Count(x => x is VMAvatar && x.PersistID != 0);
+            var title = GameFacade.Strings.TransformLotName(vm.LotName) + " - " + vm.Entities.Count(x => x is VMAvatar && x.PersistID != 0);
+            if (IsSpectator) title += " (Spectator)";
+            return title;
         }
 
         void vm_OnDialog(FSO.SimAntics.Model.VMDialogInfo info)
@@ -356,15 +380,13 @@ namespace FSO.Client.UI.Panels
                     return;
             }
 
-            var alert = UIScreen.GlobalShowAlert(options, false);
+            var alert = UIScreen.GlobalShowAlert(options, false, true);
 
             if (info.Block)
             {
                 BlockingDialog = alert;
                 LastDialogID = info.DialogID;
             }
-
-            StealFocus = true;
 
             var entity = info.Icon;
             if (entity is VMGameObject)
@@ -518,7 +540,11 @@ namespace FSO.Client.UI.Panels
                             Queue.QueueOwner = ActiveEntity;
                             Queue.DebugMode = true;
                         }*/
-                        if (obj is VMGameObject && ((VMGameObject)obj).Disabled > 0)
+                        if (objSelected && IsBlockedForSpectator(obj))
+                        {
+                            ShowErrorTooltip(state, 0, true);
+                        }
+                        else if (obj is VMGameObject && ((VMGameObject)obj).Disabled > 0)
                         {
                             var flags = ((VMGameObject)obj).Disabled;
 
@@ -774,7 +800,11 @@ namespace FSO.Client.UI.Panels
                         if (InteractionsAvailable)
                         {
                             var obj = GetHoverById(ObjectHover);
-                            if (obj is VMAvatar)
+                            if (IsBlockedForSpectator(obj))
+                            {
+                                cursor = CursorType.LiveObjectUnavail;
+                            }
+                            else if (obj is VMAvatar)
                             {
                                 cursor = (((VMAvatar)obj).GetPersonData(VMPersonDataVariable.PersonType) < 254) ? CursorType.LivePerson : CursorType.LiveObjectAvail;
                             }
@@ -853,6 +883,7 @@ namespace FSO.Client.UI.Panels
         {
             //hints for landing
             var hints = FSOFacade.Hints;
+            hints.TriggerHint($"lot:{GameFacade.CurrentCityName}:{vm.TSOState?.LotID ?? 0}");
             hints.TriggerHint("land");
 
             if (vm.MyUID == vm.TSOState.OwnerID)
@@ -961,6 +992,8 @@ namespace FSO.Client.UI.Panels
                 case WorldZoom.Far:
                     TargetZoom = 0.25f; break;
             }
+
+            Current2DZoom = TargetZoom;
             LastZoom = World.State.Zoom;
         }
 
@@ -1005,6 +1038,17 @@ namespace FSO.Client.UI.Panels
             }
         }
 
+        private void UpdateMouseParams()
+        {
+            //handling smooth scaled zoom
+            var camType = World.State.Cameras.ActiveType;
+            Touch._3D = camType != LotView.Utils.Camera.CameraControllerType._2D;
+            Touch.MinZoom = Touch._3D ? -0.75f : 0.25f;
+            Touch.MaxZoom = 2;
+
+            Touch.DisableScroll = camType == CameraControllerType.Direct || camType == CameraControllerType.FirstPerson;
+        }
+
         private WorldZoom LastZoom;
         public override void Update(UpdateState state)
         {
@@ -1014,9 +1058,10 @@ namespace FSO.Client.UI.Panels
 
             World.State.PrivacyUID = vm.MyUID;
 
-            //handling smooth scaled zoom
-            var camType = World.State.Cameras.ActiveType;
-            Touch._3D = camType != LotView.Utils.Camera.CameraControllerType._2D;
+            UpdateMouseParams();
+
+            // real frame delta, not 60/RefreshRate (the measured rate is smoothed and drifts)
+            var rate = 60f * FSOEnvironment.DeltaTime;
             if (World.State.Cameras.ActiveType == LotView.Utils.Camera.CameraControllerType._3D)
             {
                 if (World.BackbufferScale != 1) World.BackbufferScale = 1;
@@ -1030,13 +1075,14 @@ namespace FSO.Client.UI.Panels
                 }
                 else if (TargetZoom < -0.25f)
                 {
-                    TargetZoom -= (TargetZoom - 0.25f) * (1f - (float)Math.Pow(0.975f, 60f * FSOEnvironment.DeltaTime));
+                    TargetZoom -= (TargetZoom - 0.25f) * (1f - (float)Math.Pow(0.975f, rate));
                 }
                 // Framerate-independent zoom approach: was a fixed /10 (10% per frame), which converged faster
                 // at higher fps -> zoom speed scaled with the refresh rate. Drive it by real elapsed time so the
                 // zoom takes the same wall-clock time at 60 or 360 fps. 0.9 = the old per-frame retention (1-0.1).
                 s3d.Zoom3D += ((9.75f - (TargetZoom - 0.25f) * 5.7f) - s3d.Zoom3D) * (1f - (float)Math.Pow(0.9f, 60f * FSOEnvironment.DeltaTime));
 
+                Current2DZoom = TargetZoom;
             }
             else if (World.State.Cameras.ActiveType == LotView.Utils.Camera.CameraControllerType._2D)
             {
@@ -1046,6 +1092,18 @@ namespace FSO.Client.UI.Panels
                     SetTargetZoom(World.State.Zoom);
                     LastZoom = World.State.Zoom;
                 }
+
+                var divSpeed = (1f - (float)Math.Pow(0.85f, rate));
+
+                var current = UILotControlTouchHelper.ToZoomSpace(Current2DZoom);
+                var target = UILotControlTouchHelper.ToZoomSpace(TargetZoom);
+                var diff = target - current;
+                var vel = diff * divSpeed;
+                vel = (vel < 0) ?
+                    Math.Max(diff, Math.Min(vel, -0.02f * rate)) :
+                    Math.Min(diff, Math.Max(vel, 0.02f * rate));
+
+                Current2DZoom = UILotControlTouchHelper.FromZoomSpace(current + vel);
 
                 // Density-aware sprite tier selection: where the drawable is denser than the window, the
                 // art tiers shift one level up so each apparent zoom uses the densest art available -
@@ -1067,7 +1125,7 @@ namespace FSO.Client.UI.Panels
                 var density = FSOEnvironment.WindowPixelRatio;
                 if (GlobalSettings.Default.World2xScale && FSOEnvironment.DPIScaleFactor >= 2f)
                     density = Math.Max(density, 2f);
-                var effective = TargetZoom * density;
+                var effective = Current2DZoom * density;
                 float BaseScale;
                 WorldZoom targetZoom;
                 if (effective < 0.5f)
@@ -1107,13 +1165,20 @@ namespace FSO.Client.UI.Panels
                     vm.Context.World.State.CenterTile = new Vector2(ActiveEntity.VisualPosition.X, ActiveEntity.VisualPosition.Y);
                     vm.Context.World.State.ScrollAnchor = null;
                     FoundMe = true;
+
+                    // Force walls up with roof for spectators
+                    if (IsSpectator)
+                    {
+                        WallsMode = 3;
+                        World.State.DrawRoofs = true;
+                    }
                 }
                 Queue.QueueOwner = ActiveEntity;
             }
 
             if (GotoObject == null) GotoObject = vm.Context.CreateObjectInstance(GOTO_GUID, LotTilePos.OUT_OF_WORLD, Direction.NORTH, true).Objects[0];
 
-            if (EnableTransitions && TransitionObject == null)
+            if (TransitionObject == null && EnableTransitions)
             {
                 TransitionObject = vm.Context.CreateObjectInstance(TRANSITION_GUID, LotTilePos.OUT_OF_WORLD, Direction.NORTH, true).Objects[0];
             }
@@ -1483,6 +1548,8 @@ namespace FSO.Client.UI.Panels
 
         private void SaveLot()
         {
+            var name = LastSaveName ?? vm.TSOState.Name ?? "house_00";
+
             LotSaveDialog = new UIAlert(new UIAlertOptions
             {
                 Title = "Save Lot",
@@ -1494,9 +1561,15 @@ namespace FSO.Client.UI.Panels
                     new UIAlertButton(UIAlertButtonType.Cancel, (b) => { UIScreen.RemoveDialog(LotSaveDialog); LotSaveDialog = null; }),
                     new UIAlertButton(UIAlertButtonType.OK, (b) =>
                     {
+                        LastSaveName = LotSaveDialog.ResponseText;
+
                         try {
-                            var exporter = new VMWorldExporter();
-                            exporter.SaveHouse(vm, Path.Combine(FSOEnvironment.UserDir, ("Blueprints/"+LotSaveDialog.ResponseText+".xml")));
+                            /*
+                             * Blueprint exports are no longer used. You might want to re-enable this if you want to make new job lots.
+                             * var exporter = new VMWorldExporter();
+                             * exporter.SaveHouse(vm, Path.Combine(FSOEnvironment.UserDir, ("Blueprints/"+LotSaveDialog.ResponseText+".xml")));
+                             */
+
                             var marshal = vm.Save(!(UIScreen.Current is SandboxGameScreen));
                             Directory.CreateDirectory(Path.Combine(FSOEnvironment.UserDir, "LocalHouse/"));
                             using (var output = new FileStream(Path.Combine(FSOEnvironment.UserDir, "LocalHouse/"+LotSaveDialog.ResponseText+".fsov"), FileMode.Create))
@@ -1504,6 +1577,14 @@ namespace FSO.Client.UI.Panels
                                 marshal.SerializeInto(new BinaryWriter(output));
                             }
                             if (vm.GlobalLink != null) ((VMTSOGlobalLinkStub)vm.GlobalLink).Database.Save();
+
+                            var thumb = vm.Context.World.GetLotThumb(GameFacade.GraphicsDevice, null);
+                            thumb = TextureUtils.Decimate(thumb, GameFacade.GraphicsDevice, 2, false);
+                            using (var output = new FileStream(Path.Combine(FSOEnvironment.UserDir, "LocalHouse/"+LotSaveDialog.ResponseText+".png"), FileMode.Create))
+                            {
+                                thumb.SaveAsPng(output, thumb.Width, thumb.Height);
+                            }
+                            thumb.Dispose();
 
                             UIScreen.GlobalShowAlert(new UIAlertOptions { Message = "Save successful!" }, true);
                         } catch
@@ -1514,7 +1595,7 @@ namespace FSO.Client.UI.Panels
                     })
                 }
             });
-            LotSaveDialog.ResponseText = "house_00";
+            LotSaveDialog.ResponseText = name;
             UIScreen.GlobalShowDialog(LotSaveDialog, true);
         }
 

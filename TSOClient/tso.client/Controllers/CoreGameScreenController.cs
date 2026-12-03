@@ -11,6 +11,7 @@ using FSO.Common.Enum;
 using FSO.Common.Model;
 using FSO.Common.Utils;
 using FSO.Files.Formats.tsodata;
+using FSO.Server.DataService.Model;
 using FSO.Server.Protocol.Electron.Model;
 using FSO.Server.Protocol.Electron.Packets;
 using FSO.SimAntics.NetPlay;
@@ -47,6 +48,20 @@ namespace FSO.Client.Controllers
         public CityConnectionMode Mode => Network.Mode;
         public ArchiveConfigFlags ArchiveConfig => Network.ArchiveConfig;
         public ConnectArchiveRequest ArchiveHost => Network.ArchiveHost;
+        public uint ModerationLevel => Network.ModerationLevel;
+        private uint CityEditorThreshold =>
+            ArchiveConfig.HasFlag(ArchiveConfigFlags.CityEditorAllUsers) ? 0u :
+            (ArchiveConfig.HasFlag(ArchiveConfigFlags.CityEditorMods) ? 1u : 2u);
+
+        public bool AllowCityEditor => 
+            ArchiveConfig.HasFlag(ArchiveConfigFlags.CityEditor) && 
+            ModerationLevel >= CityEditorThreshold;
+
+        public bool CanPurchaseLots =>
+            Mode != CityConnectionMode.ARCHIVE ||
+            ArchiveConfig.HasFlag(ArchiveConfigFlags.AllowLotCreation) ||
+            ModerationLevel > 0;
+
         public bool LocalTransition => ReconnectLotID != 0 && ReconnectTransition != null;
 
         public CoreGameScreenController(CoreGameScreen view, Network.Network network, IClientDataService dataService, IKernel kernel, LotConnectionRegulator joinLotRegulator)
@@ -66,7 +81,11 @@ namespace FSO.Client.Controllers
 
             var shard = Network.MyShard;
             Terrain = kernel.Get<TerrainController>(new ConstructorArgument("parent", this));
-            view.Initialize(shard.Name, int.Parse(shard.Map), Terrain);
+
+            view.Initialize(shard.Name, Terrain);
+
+            if (Mode == CityConnectionMode.ARCHIVE)
+                view.ucp.InitArchive();
         }
 
         public void AddWindow(UIContainer window)
@@ -187,6 +206,11 @@ namespace FSO.Client.Controllers
         public uint GetCurrentLotID()
         {
             return JoinLotRegulator.GetCurrentLotID();
+        }
+
+        public bool IsLotSelected()
+        {
+            return JoinLotRegulator.CurrentState.Name != "Disconnected";
         }
 
         public void CallAvatar(uint avatarId){
@@ -442,6 +466,16 @@ namespace FSO.Client.Controllers
             });
         }
 
+        public void RegenerateHollowLots(bool completeMoves)
+        {
+            Network.CityClient.Write(new CityUpdateCommand()
+            {
+                AvatarID = Network.MyCharacter,
+                Mode = CityUpdateCommandMode.HollowLotRefresh,
+                TargetUID = completeMoves ? 1 : 0
+            });
+        }
+
         public void HandleVMShutdown(VMCloseNetReason reason)
         {
             var state = JoinLotRegulator.CurrentState.Name;
@@ -459,6 +493,11 @@ namespace FSO.Client.Controllers
         public uint MyID()
         {
             return Network.MyCharacter;
+        }
+
+        public string TryGetUsername(uint id)
+        {
+            return Network.TryGetUsername(id);
         }
 
         public void Dispose()

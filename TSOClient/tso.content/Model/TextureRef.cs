@@ -18,16 +18,16 @@ namespace FSO.Content.Model
 
     public class FileTextureRef : AbstractTextureRef
     {
-        private string _FilePath;
+        public readonly string FilePath;
 
         public FileTextureRef(string filepath)
         {
-            _FilePath = filepath;
+            FilePath = filepath;
         }
 
         protected override Stream GetStream()
         {
-            return new FileStream(_FilePath, FileMode.Open, FileAccess.Read, FileShare.Read);
+            return new FileStream(FilePath, FileMode.Open, FileAccess.Read, FileShare.Read);
         }
     }
 
@@ -185,13 +185,7 @@ namespace FSO.Content.Model
             var tex = ImageLoader.FromStream(FetchDevice, stream);
             var data = new byte[tex.Width * tex.Height * 4];
             tex.GetData(data);
-            for (int i = 0; i < data.Length; i += 4)
-            {
-                //output expects bgra.
-                var temp = data[i + 2];
-                data[i + 2] = data[i];
-                data[i] = temp;
-            }
+            RGBtoBGR.Convert(data);
             tex.Dispose();
 
             return new TexBitmap

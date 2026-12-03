@@ -11,6 +11,8 @@ using FSO.Common.Rendering.Framework.IO;
 using FSO.SimAntics.Model.TSOPlatform;
 using FSO.Client.UI.Panels.Chat;
 using FSO.Common.Utils;
+using FSO.Client.UI.Screens;
+using FSO.Client.Controllers;
 
 namespace FSO.Client.UI.Panels
 {
@@ -96,6 +98,15 @@ namespace FSO.Client.UI.Panels
             Categories.Position = new Vector2(31, 29);
             Add(Categories);
             ChangeSizeTo(new Vector2(GlobalSettings.Default.ChatSizeX, GlobalSettings.Default.ChatSizeY));
+        }
+
+        public UIChatDialog TransferOwner(UILotControl owner)
+        {
+            Owner = owner;
+
+            Categories.Populate();
+
+            return this;
         }
 
         private ITTSContext GetOrCreateTTS()
@@ -185,6 +196,7 @@ namespace FSO.Client.UI.Panels
         private void CloseButton_OnButtonClick(UIElement button)
         {
             //hide self.
+            UIChatPanel.HistoryVisiblePreference = false;
             Visible = false;
         }
 
@@ -224,24 +236,21 @@ namespace FSO.Client.UI.Panels
             History.Add(evt);
 
             //play TTS for this event?
-            if (evt.Type == VMChatEventType.Message || evt.Type == VMChatEventType.MessageMe) {
+            if (evt.Type == VMChatEventType.Message || evt.Type == VMChatEventType.MessageMe || evt.Type == VMChatEventType.SurroundMessage) {
                 if (GlobalSettings.Default.ChatOnlyEmoji > 0)
                 {
                     evt.Text[1] = GameFacade.Emojis.EmojiOnly(evt.Text[1], GlobalSettings.Default.ChatOnlyEmoji);
                 }
 
+                float volume = evt.Type == VMChatEventType.SurroundMessage ? 0.33f : 1f;
+
                 var ttsmode = GlobalSettings.Default.TTSMode;
                 if (ttsmode > 0)
                 {
-                    if (ttsmode == 2 || (GetChannelInfo(evt.ChannelID).Flags & VMTSOChatChannelFlags.EnableTTS) > 0)
+                    if (ttsmode == 2 || (GetChannelInfo(evt.ChannelID).Flags & VMTSOChatChannelFlags.EnableTTS) > 0 && evt.SenderUID != 0)
                     {
-                        var avatar = Owner.vm.GetAvatarByPersist(evt.SenderUID);
-                        if (avatar != null)
-                        {
-                            var tts = GetOrCreateTTS();
-                            var gender = avatar.GetPersonData(SimAntics.Model.VMPersonDataVariable.Gender) > 0;
-                            tts?.Speak(evt.Text[1].Replace('_', ' '), gender, ((VMTSOAvatarState)avatar.TSOState).ChatTTSPitch, avatar.PersistID);
-                        }
+                        var tts = GetOrCreateTTS();
+                        tts?.Speak(evt.Text[1].Replace('_', ' '), evt.Gender, evt.TTSPitch, evt.SenderUID, volume);
                     }
                 }
             }
@@ -371,6 +380,18 @@ namespace FSO.Client.UI.Panels
                 return sanitary;
         }
 
+        private string GetAvatarExtra(uint senderUID)
+        {
+            if (senderUID == 0)
+            {
+                return "";
+            }
+
+            var username = FindController<CoreGameScreenController>()?.TryGetUsername(senderUID);
+
+            return username != null ? $" ({SanitizeBB(username)})" : "";
+        }
+
         public string RenderEvent(VMChatEvent evt)
         {
             var colorBefore = "[color=lightgray]";
@@ -378,7 +399,7 @@ namespace FSO.Client.UI.Panels
             var colorAfter = "[/s][/color]";
             var timestamp = evt.Timestamp;
             var showTimestamp = GlobalSettings.Default.ChatShowTimestamp;
-            var avatar = avatarColor + evt.Text[0] + colorAfter; //avatar names cannot normally contain bbcode
+            var avatar = avatarColor + evt.Text[0] + GetAvatarExtra(evt.SenderUID) + colorAfter; //avatar names cannot normally contain bbcode
             switch (evt.Type)
             {
                 case VMChatEventType.Message:
@@ -388,6 +409,11 @@ namespace FSO.Client.UI.Panels
                 case VMChatEventType.MessageMe:
                     return ((showTimestamp) ? SanitizeBB("[" + timestamp + "] ") : "") + colorBefore + ((evt.Channel == null) ? "" : ("(" + evt.Channel.Name + ") "))
                         + GameFacade.Strings.GetString("261", "9")
+                        + colorAfter + CleanUserMessage(evt.Text[1], evt);
+                case VMChatEventType.SurroundMessage:
+                    colorBefore = "[color=#A0A0A0]";
+                    return ((showTimestamp) ? SanitizeBB("[" + timestamp + "] ") : "") + colorBefore + ((evt.Channel == null) ? "" : ("(" + evt.Channel.Name + ") "))
+                        + GameFacade.Strings.GetString("f128", "335").Replace("%", avatar)
                         + colorAfter + CleanUserMessage(evt.Text[1], evt);
                 case VMChatEventType.Join:
                     return ((showTimestamp) ? SanitizeBB("[" + timestamp + "] ") : "") + colorBefore + GameFacade.Strings.GetString("261", "6").Replace("%", avatar) + colorAfter;
@@ -400,6 +426,9 @@ namespace FSO.Client.UI.Panels
                     else return "";
                 case VMChatEventType.Generic:
                     return ((showTimestamp) ? SanitizeBB("[" + timestamp + "] ") : "") + colorBefore + CleanUserMessage(evt.Text[0], evt) + colorAfter;
+                case VMChatEventType.SwitchLot:
+                    colorBefore = "[color=#A0A0A0]";
+                    return colorBefore + GameFacade.Strings.GetString("f128", "336", [SanitizeBB(evt.Text[0])]) + colorAfter;
                 default:
                     return "";
             }

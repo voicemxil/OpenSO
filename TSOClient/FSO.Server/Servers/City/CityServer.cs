@@ -1,4 +1,5 @@
-﻿using FSO.Common.Domain.Shards;
+﻿using FSO.Common;
+using FSO.Common.Domain.Shards;
 using FSO.Server.Common;
 using FSO.Server.Database.DA;
 using FSO.Server.Database.DA.ArchiveUsers;
@@ -10,11 +11,13 @@ using FSO.Server.Framework;
 using FSO.Server.Framework.Aries;
 using FSO.Server.Framework.Voltron;
 using FSO.Server.Protocol.Aries.Packets;
+using FSO.Server.Protocol.Electron;
 using FSO.Server.Protocol.Electron.Packets;
 using FSO.Server.Protocol.Voltron.Packets;
 using FSO.Server.Servers.City.Domain;
 using FSO.Server.Servers.City.Handlers;
 using FSO.Server.Servers.Shared.Handlers;
+using FSO.Server.Utils;
 using Ninject;
 using NLog;
 using System.Net;
@@ -26,6 +29,7 @@ namespace FSO.Server.Servers.City
     public class CityServer : AbstractAriesServer
     {
         private static Logger LOG = LogManager.GetCurrentClassLogger();
+        private ServerConfiguration RootConfig;
         private CityServerConfiguration Config;
         private ISessionGroup VoltronSessions;
         private CityLivenessEngine Liveness;
@@ -33,6 +37,7 @@ namespace FSO.Server.Servers.City
 
         private string ShardName;
         private string ShardMap;
+        private string VersionJson = FSOVersionInfo.Current.ToJson();
 
         private uint SessionUID;
 
@@ -46,6 +51,10 @@ namespace FSO.Server.Servers.City
 
             return new RequestClientSessionArchive()
             {
+                Name = RootConfig.Name,
+                PlayerCount = CountPlayers(), // Maybe cache this?
+                VersionInfo = VersionJson,
+
                 ServerKey = Config.Archive.ServerPublicKey.Replace('^','\n'),
                 Nonce = nonce,
                 ArchiveConfig = Config.Archive.Flags,
@@ -55,10 +64,11 @@ namespace FSO.Server.Servers.City
             };
         }
 
-        public CityServer(CityServerConfiguration config, IKernel kernel) : base(config, kernel)
+        public CityServer(ServerConfiguration rootConfig, CityServerConfiguration config, IKernel kernel) : base(config, kernel)
         {
             this.UnexpectedDisconnectWaitSeconds = 30;
             this.TimeoutIfNoAuth = config.Timeout_No_Auth;
+            this.RootConfig = rootConfig;
             this.Config = config;
             VoltronSessions = Sessions.GetOrCreateGroup(Groups.VOLTRON);
         }
@@ -78,6 +88,14 @@ namespace FSO.Server.Servers.City
             if (shard == null)
             {
                 throw new Exception("Unable to find a shard with id " + Config.ID + ", check it exists in the database");
+            }
+
+            if ((Config.Archive?.Flags ?? 0).HasFlag(FSO.Common.ArchiveConfigFlags.CityEditor) && shard.Map != "dynamic")
+            {
+                LOG.Warn("The map for city " + shard.Name + " is not dynamic, but the city editor is enabled. Converting city to dynamic...");
+                ((Shards)shards).MakeDynamic(Config.ID, CoreImageLoader.SavePNG);
+                shard = shards.GetById(Config.ID);
+                LOG.Warn("City " + shard.Name + " has been converted to dynamic.");
             }
 
             ShardName = shard.Name;
@@ -104,6 +122,8 @@ namespace FSO.Server.Servers.City
 
             IDAFactory da = Kernel.Get<IDAFactory>();
             using (var db = da.Get()){
+                // OpenSO keeps its own server version source (version.txt via ServerVersion); upstream's
+                // version.json (FSOVersionInfo) is only used for the archive handshake.
                 var version = ServerVersion.Get();
                 db.Shards.UpdateStatus(shard.Id, Config.Internal_Host, Config.Public_Host, version.Name, version.Number, version.UpdateID);
                 ((Shards)shards).Update();
@@ -130,11 +150,16 @@ namespace FSO.Server.Servers.City
 
         public override void Shutdown()
         {
-            Shutdown(ShutdownType.SHUTDOWN).RunSynchronously();
+            _ = Shutdown(ShutdownType.SHUTDOWN).Result;
         }
 
         public async Task<bool> Shutdown(ShutdownType type)
         {
+            if (ShuttingDown)
+            {
+                return false;
+            }
+
             Liveness.Stop();
             ShuttingDown = true;
             var lotServers = Kernel.Get<LotServerPicker>();
@@ -147,7 +172,7 @@ namespace FSO.Server.Servers.City
 
         private bool ValidDisplayName(string name)
         {
-            return name != null && name.Length > 0 && name.Length < 100;
+            return name != null && name.Length > 0 && name.Length < 64;
         }
 
         private RSA TryGetCrypto()
@@ -231,14 +256,13 @@ namespace FSO.Server.Servers.City
                     return;
                 }
 
-                // TODO: check IP ban
-
                 var user = da.ArchiveUsers.GetByClientHash(clientId);
                 var ip = (session.IoSession.RemoteEndPoint as IPEndPoint).Address.ToString();
 
-                bool forceAdmin = ip == "127.0.0.1";
+                // TODO: whitelist super admin ips?
+                bool superAdmin = ip == "127.0.0.1";
 
-                bool needsVerification = Config.Archive.Flags.HasFlag(FSO.Common.ArchiveConfigFlags.Verification) && !forceAdmin;
+                bool needsVerification = Config.Archive.Flags.HasFlag(FSO.Common.ArchiveConfigFlags.Verification) && !superAdmin;
 
                 if (user == null)
                 {
@@ -249,8 +273,8 @@ namespace FSO.Server.Servers.City
                         username = clientId,
                         user_state = Database.DA.Users.UserState.email_confirm,
                         email = "",
-                        is_admin = forceAdmin,
-                        is_moderator = forceAdmin,
+                        is_admin = superAdmin,
+                        is_moderator = superAdmin,
                         is_banned = false,
                         client_id = "0",
                         register_ip = ip,
@@ -273,7 +297,7 @@ namespace FSO.Server.Servers.City
 
                 var ipBan = da.Bans.GetByIP(ip);
 
-                if (user.is_banned || ipBan != null)
+                if (user.is_banned || (ipBan != null && !superAdmin))
                 {
                     session.Write(new AnnouncementMsgPDU(true) { SenderID = "??cst:80", Subject = "Banned", Message = "" });
                     session.Close();
@@ -282,7 +306,7 @@ namespace FSO.Server.Servers.City
 
                 // Try and update the display name.
 
-                if (!ValidDisplayName(packet.User))
+                if (!ClientArchiveConfiguration.ValidDisplayName(packet.User))
                 {
                     session.Write(new AnnouncementMsgPDU(true) { SenderID = "??cst:82", Subject = "Invalid Name", Message = "" });
                     session.Close();
@@ -306,7 +330,7 @@ namespace FSO.Server.Servers.City
                     user.display_name = packet.User;
                 }
 
-                if (forceAdmin && (!user.is_admin || !user.is_moderator))
+                if (superAdmin && (!user.is_admin || !user.is_moderator))
                 {
                     da.Users.UpdatePermissions(user.user_id, true, true);
                     user.is_admin = true;
@@ -318,7 +342,7 @@ namespace FSO.Server.Servers.City
                 var newSession = Sessions.UpgradeSession<VoltronSession>(session, x => {
                     x.UserId = user.user_id;
                     x.DisplayName = user.display_name;
-                    x.ModerationLevel = user.is_admin ? 2u : (user.is_moderator ? 1u : 0u);
+                    x.ModerationLevel = superAdmin ? 3u : user.is_admin ? 2u : (user.is_moderator ? 1u : 0u);
                     x.SessionUID = SessionUID++;
                     x.AvatarId = 0;
                     session.IsAuthenticated = true;
@@ -447,6 +471,28 @@ namespace FSO.Server.Servers.City
             rawSession.Close();
         }
 
+        private int CountPlayers()
+        {
+            int players = 0;
+
+            var clone = Sessions.Clone();
+            foreach (var session in clone)
+            {
+                if (session is VoltronSession vSession)
+                {
+                    if (vSession.UserId != 0)
+                    {
+                        if (!vSession.Unverified)
+                        {
+                            players++;
+                        }
+                    }
+                }
+            }
+
+            return players;
+        }
+
         public void BroadcastUserList(bool adminOnly)
         {
             Task.Run(() =>
@@ -552,6 +598,7 @@ namespace FSO.Server.Servers.City
                 typeof(NhoodHandler),
                 typeof(BulletinHandler),
                 typeof(CityResourceHandler),
+                typeof(CityUpdateHandler),
 
                 typeof(ArchiveAvatarsHandler),
                 typeof(ArchiveAvatarSelectHandler),

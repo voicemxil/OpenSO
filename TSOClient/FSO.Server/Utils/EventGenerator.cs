@@ -10,12 +10,13 @@ namespace FSO.Server.Utils
         {
             using var da = daFactory.Get();
 
+            var tuning = da.Tuning.All();
             var presets = da.Tuning.GetAllPresets().ToList();
             var events = da.Events.All(limit: 9999);
 
             foreach (var modifier in config.modifiers)
             {
-                var (start, end) = GetNextRange(modifier.startDate, modifier.endDate);
+                var (start, end) = EventConfig.GetNextRange(modifier.startDate, modifier.endDate);
                 foreach (var option in modifier.options)
                 {
                     var optionStart = start;
@@ -23,7 +24,7 @@ namespace FSO.Server.Utils
 
                     if (option.startDate != null && option.endDate != null)
                     {
-                        (optionStart, optionEnd) = GetNextRange(option.startDate, option.endDate);
+                        (optionStart, optionEnd) = EventConfig.GetNextRange(option.startDate, option.endDate);
                     }
 
                     if (!config.timed)
@@ -137,6 +138,192 @@ namespace FSO.Server.Utils
                     }
                 }
             }
+
+            var dynTuning = new List<DbTuning>();
+            var semiglobal = Content.Content.Get().WorldObjectGlobals.Get("skillobjects");
+
+            float skillSpeed = config.skillSpeed ?? 1;
+            if (skillSpeed != 1)
+            {
+                // Modify the skill completion timings.
+
+                var originalTable = semiglobal.Resource.Tuning.GetTable(8200);
+
+                for (int i = 0; i < 11; i++)
+                {
+                    short scaledValue = (short)(originalTable.GetKey(i).Value / skillSpeed);
+
+                    dynTuning.Add(new DbTuning()
+                    {
+                        tuning_type = "skillobjects.iff",
+                        tuning_table = 8,
+                        tuning_index = i,
+                        value = scaledValue,
+                        owner_type = DbTuningType.DYNAMIC,
+                        owner_id = 2
+                    });
+                }
+
+                // Multiplier for skills above 10
+                dynTuning.Add(new DbTuning()
+                {
+                    tuning_type = "global.iff",
+                    tuning_table = 29,
+                    tuning_index = 1,
+                    value = (short)(800 / skillSpeed),
+                    owner_type = DbTuningType.DYNAMIC,
+                    owner_id = 2
+                });
+            }
+
+            float payoutScale = config.payoutScale ?? 1;
+            if (payoutScale != 1)
+            {
+                // Modify the payout multiplier.
+
+                dynTuning.Add(new DbTuning()
+                {
+                    tuning_type = "income_mul",
+                    tuning_table = 0,
+                    tuning_index = 0,
+                    value = payoutScale,
+                    owner_type = DbTuningType.DYNAMIC,
+                    owner_id = 2
+                });
+            }
+
+            float singleplayerPenalty = config.singleplayerPenalty ?? 1;
+            if (singleplayerPenalty != 1)
+            {
+                // Skills (% modifier)
+                // Move the bonus for >0 sims into the 0 sim bonus.
+                var skillTable = semiglobal.Resource.Tuning.GetTable(8198);
+
+                int bonusSkill = 0;
+                for (int i = 0; i < 6; i++)
+                {
+                    bonusSkill += skillTable.GetKey(i).Value;
+                }
+
+                float pctZero = 1 - singleplayerPenalty;
+
+                for (int i = 0; i < 6; i++)
+                {
+                    int existingValue = skillTable.GetKey(i).Value;
+
+                    dynTuning.Add(new DbTuning()
+                    {
+                        tuning_type = "skillobjects.iff",
+                        tuning_table = 6,
+                        tuning_index = i,
+                        value = i == 0 ? (short)(bonusSkill * pctZero) : (short)(existingValue * singleplayerPenalty),
+                        owner_type = DbTuningType.DYNAMIC,
+                        owner_id = 2
+                    });
+                }
+
+                // Money
+
+                var moneyTable = semiglobal.Resource.Tuning.GetTable(8196);
+                // Move the multiplier for the max group into the payout multiplier
+                int moneyMultiplier = moneyTable.GetKey(4).Value;
+
+                dynTuning.Add(new DbTuning()
+                {
+                    tuning_type = "skillobjects.iff",
+                    tuning_table = 4,
+                    tuning_index = 4,
+                    value = (short)(moneyMultiplier * singleplayerPenalty),
+                    owner_type = DbTuningType.DYNAMIC,
+                    owner_id = 2
+                });
+
+                dynTuning.Add(new DbTuning()
+                {
+                    tuning_type = "income_mul",
+                    tuning_table = 0,
+                    tuning_index = 1,
+                    value = 1 + ((moneyMultiplier - 10) / 10f) * pctZero,
+                    owner_type = DbTuningType.DYNAMIC,
+                    owner_id = 2
+                });
+            }
+
+            int speedyJobProgression = config.speedyJobProgression ?? 0;
+
+            if (speedyJobProgression == 1)
+            {
+                const int RestXpPerDay = 8;
+                const int FactoryXpPerDay = 8;
+                const int NcXpPerDay = 7;
+
+                void AllLevels(string owner, Span<int> levelList, int index, Func<int, short> value)
+                {
+                    int i = 0;
+                    foreach (var level in levelList)
+                    {
+                        dynTuning.Add(new DbTuning()
+                        {
+                            tuning_type = owner,
+                            tuning_table = level - 4096,
+                            tuning_index = index,
+                            value = value(i++),
+                            owner_type = DbTuningType.DYNAMIC,
+                            owner_id = 2
+                        });
+                    }
+                }
+
+                void AllLevelsConst(string owner, Span<int> levelList, int index, short value)
+                {
+                    AllLevels(owner, levelList, index, (index) => value);
+                }
+
+                // Restaurant
+                Span<int> restaurantLevels = [4096, 4102, 4103, 4104, 4105, 4106, 4107, 4108, 4109, 4110, 4111];
+
+                AllLevelsConst("oj-rest-controller.iff", restaurantLevels, 4, 0); // Friends requirement to 0
+                AllLevels("oj-rest-controller.iff", restaurantLevels, 5, (i) => (short)(i * RestXpPerDay));
+
+                // Factory
+                Span<int> factoryLevels = [4096, 4097, 4098, 4099, 4100, 4101, 4102, 4103, 4104, 4105, 4106];
+
+                AllLevelsConst("oj-robotfactorycontroller.iff", factoryLevels, 3, 0); // Friends requirement to 0
+                AllLevels("oj-robotfactorycontroller.iff", factoryLevels, 4, (i) => (short)(i * FactoryXpPerDay));
+
+                // Nightclub
+                Span<int> ncLevels = [4104, 4105, 4106, 4107, 4108, 4109, 4110, 4111, 4112, 4113, 4114];
+
+                AllLevelsConst("oj-nc-controller.iff", ncLevels, 1, 0); // DJ Friends requirement to 0
+                AllLevels("oj-nc-controller.iff", ncLevels, 2, (i) => (short)(i * NcXpPerDay)); // DJ xp level
+                AllLevelsConst("oj-nc-controller.iff", ncLevels, 4, 0); // Dancer Friends requirement to 0
+                AllLevels("oj-nc-controller.iff", ncLevels, 5, (i) => (short)(i * NcXpPerDay)); // Dancer xp level
+
+                dynTuning.Add(new DbTuning()
+                {
+                    tuning_type = "momistation.iff",
+                    tuning_table = 0,
+                    tuning_index = 0,
+                    value = 1,
+                    owner_type = DbTuningType.DYNAMIC,
+                    owner_id = 2
+                });
+            }
+
+            if (config.maxObjectLimit ?? false == true)
+            {
+                dynTuning.Add(new DbTuning()
+                {
+                    tuning_type = "special",
+                    tuning_table = 0,
+                    tuning_index = 4,
+                    value = 2400,
+                    owner_type = DbTuningType.DYNAMIC,
+                    owner_id = 2
+                });
+            }
+
+            da.DynPayouts.ReplaceDynTuning(dynTuning, 2);
         }
 
         private static void EnsurePresetItems(IDA da, DbTuningPreset preset, Dictionary<string, float> tuning, bool isNew = false)
@@ -184,52 +371,6 @@ namespace FSO.Server.Utils
             {
                 da.Tuning.DeletePreset(item.item_id);
             }
-        }
-
-        private static (DateTime, DateTime) GetNextRange(string start, string end)
-        {
-
-            var startDate = GetNextDayMonth(start);
-            var endDate = GetNextDayMonth(end);
-
-            var now = DateTime.UtcNow;
-
-            if (startDate > endDate)
-            {
-                // This implies the event carries through the end of the year into next year.
-                if (now > endDate)
-                {
-                    // Start date is this year, end date is next
-                    endDate = endDate.AddYears(1);
-                }
-                else
-                {
-                    // Start date was last year (event is currently active)
-                    startDate = startDate.AddYears(-1);
-                }
-            }
-            else if (now > endDate)
-            {
-                // If we're after the end date, move it to next year.
-                startDate = startDate.AddYears(1);
-                endDate = endDate.AddYears(1);
-            }
-
-            return (startDate, endDate);
-        }
-
-        private static DateTime GetNextDayMonth(string dayMonth)
-        {
-            var split = dayMonth.Split('-');
-
-            if (split.Length != 2 || !int.TryParse(split[0], out int day) || !int.TryParse(split[1], out int month))
-            {
-                throw new InvalidDataException("Event date not correctly formatted, should be day-month.");
-            }
-
-            var now = DateTime.UtcNow;
-
-            return new DateTime(now.Year, month, day);
         }
     }
 }

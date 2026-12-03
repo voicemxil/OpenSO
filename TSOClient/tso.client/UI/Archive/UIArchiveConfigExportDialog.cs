@@ -7,12 +7,14 @@ using FSO.Common.Rendering.Framework.IO;
 using FSO.Server.Embedded;
 using FSO.UI.Controls;
 using Microsoft.Xna.Framework;
+using System.Diagnostics;
 
 namespace FSO.Client.UI.Archive
 {
-    internal class UIArchiveConfigExportDialog : UIDialog
+    internal class UIArchiveConfigExportDialog : UIArchiveDialog
     {
         public UITextBox PathInput;
+        public UIButton OpenFolderButton;
         public UIButton ExportButton;
         private bool ArchiveAbsolute;
         private bool TSOAbsolute = true;
@@ -25,14 +27,14 @@ namespace FSO.Client.UI.Archive
             Config = config;
             Manifest = manifest;
 
-            Caption = GameFacade.Strings.GetString("f128", "36");
+            Caption = GetString("36");
             var vbox = new UIVBoxContainer() { HorizontalAlignment = UIContainerHorizontalAlignment.Center };
 
             UILabel desc;
 
             vbox.Add(desc = new UILabel()
             {
-                Caption = GameFacade.Strings.GetString("f128", "37"),
+                Caption = GetString("37"),
                 Wrapped = true
             });
 
@@ -42,7 +44,7 @@ namespace FSO.Client.UI.Archive
 
             pathBox.Add(new UILabel()
             {
-                Caption = GameFacade.Strings.GetString("f128", "44")
+                Caption = GetString("44")
             });
 
             pathBox.Add(PathInput = new UITextBox() { });
@@ -53,25 +55,30 @@ namespace FSO.Client.UI.Archive
 
             var flagsVbox = new UIVBoxContainer();
 
-            CreateCheck(flagsVbox, GameFacade.Strings.GetString("f128", "38"), ArchiveAbsolute, (bool value) => { ArchiveAbsolute = value; });
-            CreateCheck(flagsVbox, GameFacade.Strings.GetString("f128", "39"), TSOAbsolute, (bool value) => { TSOAbsolute = value; });
+            CreateCheck(flagsVbox, GetString("38"), ArchiveAbsolute, (bool value) => { ArchiveAbsolute = value; });
+            CreateCheck(flagsVbox, GetString("39"), TSOAbsolute, (bool value) => { TSOAbsolute = value; });
 
             flagsVbox.AutoSize();
 
             vbox.Add(flagsVbox);
 
-            var vbox2 = new UIVBoxContainer() { HorizontalAlignment = UIContainerHorizontalAlignment.Right };
+            var buttonsBox = new UIHBoxContainer();
 
             vbox.Add(new UISpacer(1, 8));
 
-            vbox2.Add(ExportButton = new UIButton()
+            buttonsBox.Add(OpenFolderButton = new UIButton()
             {
-                Caption = GameFacade.Strings.GetString("f128", "40")
+                Caption = GetString("288")
             });
 
-            vbox2.AutoSize(); //TODO: somehow force horiz size from parent?
+            buttonsBox.Add(ExportButton = new UIButton()
+            {
+                Caption = GetString("40")
+            });
 
-            vbox.Add(vbox2);
+            buttonsBox.AutoSize(); //TODO: somehow force horiz size from parent?
+
+            vbox.Add(buttonsBox);
 
             Add(vbox);
 
@@ -89,6 +96,7 @@ namespace FSO.Client.UI.Archive
             };
 
             ExportButton.OnButtonClick += Export;
+            OpenFolderButton.OnButtonClick += OpenFolder;
         }
 
         private void Export(UIElement button)
@@ -122,27 +130,52 @@ namespace FSO.Client.UI.Archive
                             writer.Write(json);
                         }
 
-                        bool clipboardSuccess = true;
-                        try
+                        bool clipboardSuccess = false;
+                        if (ClipboardHandler.Default.Supported)
                         {
-                            ClipboardHandler.Default.Set(path);
-                        }
-                        catch (Exception)
-                        {
-                            clipboardSuccess = false;
+                            try
+                            {
+                                ClipboardHandler.Default.Set(path);
+                                clipboardSuccess = true;
+                            }
+                            catch
+                            {
+                            }
                         }
 
                         UIAlert.Alert(
-                            GameFacade.Strings.GetString("f128", "47"),
-                            GameFacade.Strings.GetString("f128", clipboardSuccess ? "45" : "43", [path]),
+                            GetString("47"),
+                            GetString(clipboardSuccess ? "45" : "43", path),
                             true);
                     }
                     catch (Exception)
                     {
-                        UIAlert.Alert(GameFacade.Strings.GetString("f128", "41"), GameFacade.Strings.GetString("f128", "42", [path]), true);
+                        UIAlert.Alert(GetString("41"), GetString("42", path), true);
                     }
                 }
             });
+        }
+
+        private void OpenFolder(UIElement button)
+        {
+            var path = PathInput.CurrentText;
+            var ext = Path.GetExtension(path);
+
+            string folder = ext == null ? path : Path.GetDirectoryName(path);
+
+            try
+            {
+                Process.Start(new ProcessStartInfo()
+                {
+                    FileName = Path.GetFullPath(folder),
+                    UseShellExecute = true,
+                    Verb = "open"
+                });
+            }
+            catch
+            {
+                // Just fail silently for now.
+            }
         }
 
         private void CreateCheck(UIContainer target, string label, bool defaultValue, Action<bool> onChanged)

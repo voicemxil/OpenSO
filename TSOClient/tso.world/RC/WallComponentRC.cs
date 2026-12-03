@@ -115,10 +115,10 @@ namespace FSO.LotView.RC
                     g.UseOffset = (topMode != 4);
 
                     var p1 = new Vector3(from.X + x, from.Y + y, 0);
-                    var a1 = blueprint.InterpAltitude(p1) + (level - 1) * 2.95f;
+                    var a1 = blueprint.InterpAltitude(Vector3.Round(p1)) + (level - 1) * 2.95f;
                     p1.Z = a1;
                     var p2 = new Vector3(to.X + x, to.Y + y, 0);
-                    var a2 = blueprint.InterpAltitude(p2) + (level - 1) * 2.95f;
+                    var a2 = blueprint.InterpAltitude(Vector3.Round(p2)) + (level - 1) * 2.95f;
                     p2.Z = a2;
 
                     //generate the geometry for this line
@@ -414,7 +414,7 @@ namespace FSO.LotView.RC
             ColorWriteChannels = ColorWriteChannels.Green | ColorWriteChannels.Alpha
         };
 
-        public void DrawLMap(GraphicsDevice gd, LightData light, Matrix projection, Matrix lightTransform)
+        public bool DrawLMap(GraphicsDevice gd, LightData light, Matrix projection, Matrix lightTransform)
         {
             var effect = WorldContent.RCObject;
 
@@ -433,6 +433,8 @@ namespace FSO.LotView.RC
             effect.SideMask = 0f;
             effect.ViewProjection = projection;
 
+            bool drewAny = false;
+
             //dont care about base texture or offset here.
             for (int i = light.Level; i < GroupsByTexture.Count; i++)
             {
@@ -441,6 +443,7 @@ namespace FSO.LotView.RC
                 {
                     if (g.PrimCount == 0) continue;
                     effect.MaskTex = g.Mask;
+                    drewAny = true;
 
                     if (lastSideMask != g.UseOffset)
                     {
@@ -459,6 +462,8 @@ namespace FSO.LotView.RC
             }
             //gd.DepthStencilState = DepthStencilState.None;
             //gd.BlendState = BlendState.AlphaBlend;
+
+            return drewAny;
         }
 
         public WallGroupRC Fetch(Texture2D pixel, Texture2D mask, ushort maskId, Dictionary<Tuple<Texture2D, Texture2D>, WallGroupRC> grp)

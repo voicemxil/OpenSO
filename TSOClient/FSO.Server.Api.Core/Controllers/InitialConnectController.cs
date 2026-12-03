@@ -1,4 +1,5 @@
-﻿using FSO.Server.Api.Core.Utils;
+﻿using FSO.Common;
+using FSO.Server.Api.Core.Utils;
 using FSO.Server.Common;
 using FSO.Server.Protocol.CitySelector;
 using FSO.Server.Servers.Api.JsonWebToken;
@@ -80,8 +81,8 @@ namespace FSO.Server.Api.Core.Controllers
 
                 IActionResult response = ApiResponse.Xml(HttpStatusCode.OK, new UserAuthorized()
                 {
-                    FSOBranch = shardOne.VersionName,
-                    FSOVersion = shardOne.VersionNumber,
+                    FSOBranch = shardOne.VersionBranch,
+                    FSOVersion = shardOne.VersionId,
                     FSOUpdateUrl = updateUrl,
                     FSOCDNUrl = api.Config.CDNUrl
                 });

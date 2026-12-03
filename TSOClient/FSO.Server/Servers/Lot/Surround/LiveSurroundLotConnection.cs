@@ -2,6 +2,7 @@
 using FSO.Server.Protocol.Electron.Packets;
 using FSO.Server.Servers.Lot.Domain;
 using FSO.SimAntics;
+using FSO.SimAntics.Marshals.Hollow;
 
 namespace FSO.Server.Servers.Lot.Surround
 {
@@ -30,6 +31,11 @@ namespace FSO.Server.Servers.Lot.Surround
         private HashSet<uint> PlayersCopy = [];
         private HashSet<uint> NewPlayersCopy = [];
 
+
+        private Lock HollowLock = new();
+        private VMHollowMarshal HollowMarshal;
+        private byte[] Hollow;
+
         private bool Dirty = false;
 
         public LiveSurroundLotConnection(LiveSurroundHost host, LotContainer lotContainer, ILotHost lotHost, uint lotLocation)
@@ -38,6 +44,18 @@ namespace FSO.Server.Servers.Lot.Surround
             LotContainer = lotContainer;
             LotHost = lotHost;
             LotLocation = lotLocation;
+        }
+
+        private static bool IsEntityOutside(VM vm, VMEntity obj)
+        {;
+            var context = vm.Context;
+            var roomID = obj.GetValue(SimAntics.Model.VMStackObjectVariable.Room) + 1;
+            if (roomID < 0 || roomID >= context.RoomInfo.Length)
+            {
+                roomID = 0;
+            }
+            var room = context.RoomInfo[roomID];
+            return room.Room.IsOutside;
         }
 
         public void SubmitTick(VM vm, bool force)
@@ -50,9 +68,13 @@ namespace FSO.Server.Servers.Lot.Surround
             ExpectedAvatars.Clear();
             ExpectedAvatars.UnionWith(PuppetData.Keys);
 
+            bool withSurroundMessages = LotContainer.AllowSurroundMessages;
+
             foreach (var ava in vm.Context.ObjectQueries.Avatars)
             {
-                var puppet = ((VMAvatar)ava).GetSurroundPuppet();
+                bool withMessage = withSurroundMessages && ava.PersistID != 0 && IsEntityOutside(vm, ava);
+
+                var puppet = ((VMAvatar)ava).GetSurroundPuppet(withMessage);
 
                 if (PuppetData.TryGetValue(puppet.PersistID, out var existing))
                 {
@@ -76,7 +98,7 @@ namespace FSO.Server.Servers.Lot.Surround
             var tick = new SurroundPuppetLot()
             {
                 LotLocation = LotLocation,
-                Puppets = PuppetData.Values.ToArray()
+                Puppets = [.. PuppetData.Values]
             };
 
             QueueTick(tick);
@@ -185,14 +207,54 @@ namespace FSO.Server.Servers.Lot.Surround
             }
         }
 
-        public bool HollowBroadcast(Action<Action<byte[]>> generateHollow)
+        public bool HollowBroadcast(VMHollowMarshal marshal)
         {
-            return Host.HollowBroadcast(this, generateHollow);
+            lock (HollowLock)
+            {
+                // Doesn't actually serialize the hollow marshal til another lot needs it.
+                Hollow = null;
+                HollowMarshal = marshal;
+            }
+
+            return Host.HollowBroadcast(this);
         }
 
         public void SendHollowLotData(uint location, byte[] data)
         {
             LotContainer.SendHollowLotData(location, data);
+        }
+
+        public void GetSurroundings(byte[][] data)
+        {
+            Host.GetSurroundings(this, data);
+        }
+
+        public byte[] GetHollow()
+        {
+            lock (HollowLock)
+            {
+                if (Hollow == null)
+                {
+                    if (HollowMarshal == null)
+                    {
+                        return null;
+                    }
+
+                    // Serialize it the first time that it's needed, then use that
+                    // data for any future requests.
+
+                    byte[] data;
+                    using (var output = new MemoryStream())
+                    {
+                        HollowMarshal.SerializeInto(new BinaryWriter(output));
+                        data = output.ToArray();
+                    }
+
+                    Hollow = data;
+                }
+
+                return Hollow;
+            }
         }
 
         public void Dispose()

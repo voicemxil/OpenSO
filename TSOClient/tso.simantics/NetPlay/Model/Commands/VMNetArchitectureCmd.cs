@@ -18,11 +18,13 @@ namespace FSO.SimAntics.NetPlay.Model.Commands
                 Commands[i] = cmd;
             }
             vm.Context.Architecture.RunCommands(Commands, false);
+            vm.Context.ChangeCount++;
             return true;
         }
 
         public override bool Verify(VM vm, VMAvatar caller)
         {
+            if (IsSpectator(caller)) return false;
             //since architecture commands must be run in order, we need to run all architecture commands synchronously.
             //it must be queued on the global link.
 

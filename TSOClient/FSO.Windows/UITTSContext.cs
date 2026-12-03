@@ -19,7 +19,7 @@ namespace FSO.Windows
         {
         }
 
-        public override void Speak(string text, bool gender, int ipitch, uint persistID)
+        public override void Speak(string text, bool gender, int ipitch, uint persistID, float volume = 1)
         {
             var voiceGender = (gender) ? System.Speech.Synthesis.VoiceGender.Female : System.Speech.Synthesis.VoiceGender.Male;
             var Synth = new System.Speech.Synthesis.SpeechSynthesizer();
@@ -27,7 +27,16 @@ namespace FSO.Windows
 
             var voci = Synth.GetInstalledVoices();
             var genderVoices = voci.Where(x => x.VoiceInfo.Gender == voiceGender).ToArray();
-            if (genderVoices.Length == 0) return;
+            if (genderVoices.Length == 0)
+            {
+                if (voci.Count == 0)
+                {
+                    return;
+                }
+
+                // If we don't have voices for the correct gender, try to use anything.
+                genderVoices = [..voci];
+            }
 
             uint voiceInd = persistID % (uint)genderVoices.Length;
             Synth.SelectVoice(genderVoices[(int)voiceInd].VoiceInfo.Name);
@@ -50,6 +59,7 @@ namespace FSO.Windows
                     var sfx = SoundEffect.FromStream(stream);
                     var inst = sfx.CreateInstance();
                     inst.Pitch = pitch - 1f;
+                    inst.Volume = volume;
                     inst.Play();
 
                     GameThreadInterval interval = null;

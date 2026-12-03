@@ -59,6 +59,7 @@ namespace FSO.LotView
         protected bool HasInitGPU;
         protected bool HasInitBlueprint;
         protected bool HasInit;
+        private bool AAModeDirty;
         
         public WorldStatic Static;
         public WorldArchitecture Architecture;
@@ -79,7 +80,7 @@ namespace FSO.LotView
         {
             get
             {
-                return Blueprint.Stories;
+                return Blueprint?.Stories ?? 5;
             }
         }
 
@@ -392,6 +393,8 @@ namespace FSO.LotView
             BackbufferScale = 1;
             var transTime = instant ? 0 : -1;
 
+            Platform?.Dispose();
+
             switch (mode)
             {
                 case GlobalGraphicsMode.Full2D:
@@ -420,9 +423,9 @@ namespace FSO.LotView
 
             float targHeight;
 
-            if (State.ScrollAnchor?.MyMario != null)
+            if (State.ScrollAnchor?.MyPlatformer != null)
             {
-                targHeight = State.ScrollAnchor.MyMario.GetMarioPosition().Z * 3;
+                targHeight = State.ScrollAnchor.MyPlatformer.GetPlayerPosition().Z * 3;
             }
             else
             {
@@ -519,9 +522,9 @@ namespace FSO.LotView
             {
                 pelvisCenter = isFirstPerson ? ((AvatarComponent)comp).GetHeadlinePos() + comp.Position : ((AvatarComponent)comp).GetPelvisPosition();
 
-                if (((AvatarComponent)comp).MyMario != null)
+                if (((AvatarComponent)comp).MyPlatformer != null)
                 {
-                    level = ((AvatarComponent)comp).MyMario.DetermineLevel(false);
+                    level = ((AvatarComponent)comp).MyPlatformer.DetermineLevel(false);
                 }
             }
             else
@@ -672,6 +675,11 @@ namespace FSO.LotView
         {
             base.PreDraw(device);
             if (HasInit == false) { return; }
+            if (AAModeDirty)
+            {
+                ChangeAAMode(device);
+            }
+
             // only the first PrepareCulling call each frame may update PreviousViewProjection
             State.BeginFrameForVelocity();
             // jitter only when TAA is fully operational - jitter without accumulation reads as constant
@@ -795,8 +803,9 @@ namespace FSO.LotView
             }
 
             FrameCounter++;
-            if (FrameCounter < LastCacheClear + 60*60)
+            if (FrameCounter > LastCacheClear + 60*60)
             {
+                LastCacheClear = FrameCounter;
                 State._2D.ClearTextureCache();
             }
             if (!UseBackbuffer)
@@ -1188,6 +1197,14 @@ namespace FSO.LotView
 
         public void ChangeAAMode(GraphicsDevice gd)
         {
+            if (Platform == null || !GameThread.IsInGameThread() || gd == null)
+            {
+                AAModeDirty = true;
+                return;
+            }
+
+            AAModeDirty = false;
+
             // a hidden world must not reconfigure the shared PPXDepthEngine (it would fight the city's
             // config) - Draw() re-applies our config on visibility regain
             if (!Visible) return;
@@ -1490,6 +1507,7 @@ namespace FSO.LotView
                     Blueprint.Changes.SetFlag(BlueprintGlobalChanges.OUTDOORS_LIGHTING_CHANGED);
                 }
             }
+
             ChangeAAMode(gd);
         }
 

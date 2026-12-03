@@ -13,6 +13,7 @@ using Ninject;
 using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -27,7 +28,9 @@ namespace FSO.Server.Servers.City.Domain
         private JobMatchmaker Matchmaker;
         private IShardRealestateDomain Realestate;
 
-        private bool AllowGuestOpening => Context.Config.AllOpenable || (Context.Config.Archive?.Flags.HasFlag(FSO.Common.ArchiveConfigFlags.AllOpenable) ?? false);
+        private bool AllowGuestOpening => Context.Config.AllOpenable || ArchiveFreeRoam;
+        private bool ArchiveFreeRoam => Context.Config.Archive?.Flags.HasFlag(FSO.Common.ArchiveConfigFlags.AllOpenable) ?? false;
+        public int ActiveCount => _Locks.Count;
 
         public LotAllocations(LotServerPicker PickingEngine, IDAFactory daFactory, CityServerContext context, IKernel kernel)
         {
@@ -38,9 +41,9 @@ namespace FSO.Server.Servers.City.Domain
             this.Realestate = kernel.Get<IRealestateDomain>().GetByShard(Context.ShardId);
         }
 
-        public Task<TryFindLotResult> TryFindOrOpen(uint lotId, uint avatarId, ISecurityContext security)
+        public Task<TryFindLotResult> TryFindOrOpen(uint lotId, uint avatarId, ISecurityContext security, ClaimAction openAction = ClaimAction.DEFAULT)
         {
-            return TryFind(lotId, avatarId, true, security);
+            return TryFind(lotId, avatarId, true, security, openAction);
         }
 
         /// <summary>The lot's admit rules for a single avatar: roommates, moderators, community lots
@@ -78,9 +81,9 @@ namespace FSO.Server.Servers.City.Domain
             }
         }
 
-        public Task<TryFindLotResult> TryFind(uint lotId, uint avatarId, ISecurityContext security)
+        public Task<TryFindLotResult> TryFind(uint lotId, uint avatarId, ISecurityContext security, ClaimAction openAction = ClaimAction.DEFAULT)
         {
-            return TryFind(lotId, avatarId, false, security);
+            return TryFind(lotId, avatarId, false, security, openAction);
         }
 
         public void OnTransferClaimResponse(TransferClaimResponse response)
@@ -180,7 +183,7 @@ namespace FSO.Server.Servers.City.Domain
         /// <param name="openIfClosed"></param>
         /// <returns></returns>
 
-        private Task<TryFindLotResult> TryFind(uint lotId, uint avatarId, bool openIfClosed, ISecurityContext security)
+        private Task<TryFindLotResult> TryFind(uint lotId, uint avatarId, bool openIfClosed, ISecurityContext security, ClaimAction openAction)
         {
             bool jobLot = false;
             var originalId = lotId;
@@ -231,6 +234,8 @@ namespace FSO.Server.Servers.City.Domain
                             var coords = MapCoordinates.Unpack(lotId);
 
                             DbLot lot = null;
+                            bool isRoommate = false;
+                            bool isAdmin = false;
                             using (var db = DAFactory.Get())
                             {
                                 //Convert the lot location into a lot db id
@@ -293,9 +298,9 @@ namespace FSO.Server.Servers.City.Domain
                                     }
                                     else if (avatarId != 0)
                                     {
-                                        // Guest opening (archive free-roam): anyone may open an
-                                        // unrestricted lot by walking onto it, but a lot's admit
-                                        // rules still apply — a closed door is a closed door.
+                                        // Guest opening (AllOpenable / archive free-roam): anyone may open a
+                                        // lot by walking onto it, but a lot's admit rules still apply — a
+                                        // closed door is a closed door.
                                         if (!AvatarMayEnterLot(db, lot, avatarId, security))
                                         {
                                             Remove(lotId);
@@ -303,6 +308,17 @@ namespace FSO.Server.Servers.City.Domain
                                             {
                                                 Status = FindLotResponseStatus.NO_ADMIT
                                             });
+                                        }
+
+                                        if (!ArchiveFreeRoam)
+                                        {
+                                            // Outside archive free-roam, a guest who opens a lot only
+                                            // spectates it (read-only, unsaved) until a roommate arrives.
+                                            // Roommates and staff host normally, and community lots
+                                            // (town halls) are hosted by whoever opens them, as before.
+                                            isAdmin = db.Avatars.GetModerationLevel(avatarId) > 0;
+                                            isRoommate = lot.category == LotCategory.community
+                                                || db.Roommates.GetLotRoommates(lot.lot_id).Any(r => r.is_pending == 0 && r.avatar_id == avatarId);
                                         }
                                     }
                                 }
@@ -316,8 +332,18 @@ namespace FSO.Server.Servers.City.Domain
                                     Status = FindLotResponseStatus.CLAIM_FAILED
                                 });
                             }
-                            allocation.SetLot(lot, (uint)Context.ShardId,
-                                (avatarId == 0) ? ClaimAction.LOT_CLEANUP : ClaimAction.LOT_HOST);
+
+                            if (openAction == ClaimAction.DEFAULT)
+                            {
+                                if (avatarId == 0)
+                                    openAction = ClaimAction.LOT_CLEANUP;
+                                else if (AllowGuestOpening && !ArchiveFreeRoam && !isRoommate && !isAdmin)
+                                    openAction = ClaimAction.LOT_SPECTATOR;
+                                else
+                                    openAction = ClaimAction.LOT_HOST;
+                            }
+
+                            allocation.SetLot(lot, (uint)Context.ShardId, openAction);
                         }
                         else { 
                             allocation.SetLot(new DbLot() { lot_id = (int)lotId }, originalId,
@@ -407,6 +433,16 @@ namespace FSO.Server.Servers.City.Domain
             return tcs.Task;
         }
 
+        public LotAllocation TryGet(uint rawId)
+        {
+            if (_Locks.TryGetValue(rawId, out var value))
+            {
+                return value;
+            }
+
+            return null;
+        }
+
         private LotAllocation Get(uint lotId)
         {
             return _Locks.GetOrAdd(lotId, x => {
@@ -420,6 +456,33 @@ namespace FSO.Server.Servers.City.Domain
             if ((lotId & (uint)LotIdFlags.JobLot) > 0) Matchmaker.RemoveJobLot(lotId & (uint)LotIdFlags.NormalMask);
             _Locks.TryRemove(lotId, out removed);
             return removed;
+        }
+
+        public void AddLocationsTo(HashSet<uint> locations)
+        {
+            foreach (var pair in _Locks)
+            {
+                locations.Add(pair.Key);
+            }
+        }
+
+        public void AddSurroundingLocationsTo(HashSet<uint> locations)
+        {
+            foreach (var pair in _Locks)
+            {
+                locations.Add(pair.Key);
+                locations.Add(pair.Key - 1);
+                locations.Add(pair.Key + 1);
+
+                uint axis = 1u << 16;
+                locations.Add(pair.Key + axis);
+                locations.Add(pair.Key + axis - 1);
+                locations.Add(pair.Key + axis + 1);
+
+                locations.Add(pair.Key - axis);
+                locations.Add((pair.Key - axis) - 1);
+                locations.Add((pair.Key - axis) + 1);
+            }
         }
     }
 
