@@ -742,7 +742,9 @@ namespace FSO.Server.Servers.Lot.Domain
             if ((LotPersist.MoveFlags & LotMoveFlags.New) > 0)
             {
                 BlueprintReset();
-                LotPersist.MoveFlags = 0;
+                //a spectator session is never saved: keep the flag so the reset and rotation
+                //still happen when the lot is next opened (or switched) to writable mode.
+                if (!IsSpectatorMode) LotPersist.MoveFlags = 0;
             }
         }
 
@@ -1272,7 +1274,10 @@ namespace FSO.Server.Servers.Lot.Domain
                     //sometimes avatars can be killed immediately after their kill timer starts (this frame will run the leave lot interaction)
                     //this works around that possibility. 
                     var preTickAvatars = Lot.Context.ObjectQueries.AvatarsByPersist.Values.ToList();
-                    var noRoomies = !IsSpectatorMode
+                    //job lots, transient lots and community lots are for everyone: they never empty out or go read-only
+                    //just because nobody with roommate permissions is present.
+                    var noRoomies = !IsSpectatorMode && !JobLot && !TransientLot
+                        && LotPersist.category != LotCategory.community
                         && !preTickAvatars.Any(x => x.KillTimeout == -1 && x.AvatarState.Permissions > VMTSOAvatarPermissions.Visitor);
 
                     try
@@ -2001,9 +2006,9 @@ namespace FSO.Server.Servers.Lot.Domain
                 bool isAdmin = modLevel >= 1;
                 if (IsSpectatorMode)
                 {
-                    if (isRoommate || isAdmin)
+                    if (isRoommate || isAdmin || LotPersist.owner_id == avatar.avatar_id)
                     {
-                        // Roommate or admin joining, transition to writable mode
+                        // Roommate, owner or admin joining, transition to writable mode
                         lock (LotThreadActions)
                         {
                             LotThreadActions.Enqueue(() => TransitionFromSpectatorMode());

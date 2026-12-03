@@ -44,6 +44,9 @@ namespace FSO.SimAntics.NetPlay.Model.Commands
                 return true;
             }
             
+            //never create a second sim for the same player (a join can race a spectator transition's rejoin)
+            if (ActorUID != 0 && vm.GetAvatarByPersist(ActorUID) != null) return true;
+
             var name = AvatarState.Name.Substring(0, Math.Min(AvatarState.Name.Length, 64));
             var guid = (AvatarState.CustomGUID == 0) ? VMAvatar.TEMPLATE_PERSON : AvatarState.CustomGUID;
 

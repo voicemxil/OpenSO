@@ -100,8 +100,9 @@ namespace FSO.SimAntics.NetPlay.Drivers
         /// </summary>
         public void RejoinClients(VM vm, VMTSOAvatarFlags withFlags = 0)
         {
+            //only player sims are recreated below. pets and NPCs restored from the save stay.
             foreach (var avatar in vm.Context.ObjectQueries.Avatars.ToList())
-                avatar.Delete(true, vm.Context);
+                if (avatar.PersistID != 0) avatar.Delete(true, vm.Context);
 
             lock (Clients)
             {
