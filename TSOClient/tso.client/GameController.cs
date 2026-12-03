@@ -72,7 +72,8 @@ namespace FSO.Client
         public void Start()
         {
             var version = Content.Content.Get().VersionString;
-            NativeWindow.RegisterDragCallback(GameFacade.Game.Window.Handle, DragDrop);
+            // Upstream registers a file drag-and-drop handler here that drops straight into sandbox
+            // mode, even from the login screen. Not wired up in OpenSO.
             if (FSOEnvironment.MissingTSO)
             {
                 TsoInstaller();

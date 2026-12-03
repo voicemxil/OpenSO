@@ -308,14 +308,16 @@ float4 LightSpecular(float4 baseColor, float3 normal, float4 modelpos) {
     return specColor * (1 - pow(cosan, GrassShininess));
 }
 
-float2 GetLengthDensity(GrassPSVTX input)
+float2 GetLengthDensity(float liveness)
 {
-    return lerp(GreenLengthDensity, BrownLengthDensity, input.GrassInfo.x);
+    return lerp(GreenLengthDensity, BrownLengthDensity, liveness);
 }
 
-void GrassDiscard(GrassPSVTX input, float2 rand)
+// Takes the liveness (GrassInfo.x) rather than the vertex struct so the velocity variants
+// (GrassPSVTXv) share the exact same blade test.
+void GrassDiscard(float liveness, float2 rand)
 {
-    float2 lengthDensity = GetLengthDensity(input);
+    float2 lengthDensity = GetLengthDensity(liveness);
 	
 	// The closer to the top of the blade that we are, the less probable the blade is.
     float bladeI = LayerHeight / lengthDensity.x;
@@ -335,7 +337,7 @@ void BladesPS(GrassPSVTX input, out float4 color:COLOR0, out float4 depthB : COL
 {
 #endif
     float2 rand = iterhash22(input.ScreenPos.xy + ScreenOffset); //nearest neighbour effect
-    GrassDiscard(input, rand);
+    GrassDiscard(input.GrassInfo.x, rand);
     //grass blade here
 
     float d = input.GrassInfo.w;
@@ -365,7 +367,7 @@ void BladesPSSimple(GrassPSVTX input, out float4 color:COLOR0, out float4 depthB
 {
 #endif
     float2 rand = iterhash22(input.ScreenPos.xy + ScreenOffset); //nearest neighbour effect
-    GrassDiscard(input, rand);
+    GrassDiscard(input.GrassInfo.x, rand);
 	//grass blade here
 
 	float d = input.GrassInfo.w;
@@ -390,7 +392,7 @@ void BladesPS3D(GrassPSVTX input, out float4 color:COLOR0)
 	float a = 2 - sqrt(input.ScreenPos.z / (25 * GrassFadeMul));
 	if (a <= 0) discard;
     float2 rand = iterhash22(input.GrassInfo.yz * 100); //nearest neighbour effect
-    GrassDiscard(input, rand);
+    GrassDiscard(input.GrassInfo.x, rand);
 	//grass blade here
 
 	float bladeCol = rand.x*0.6;
@@ -791,7 +793,7 @@ void BasePS3D(GrassPSVTX input, out float4 color:COLOR0)
 			// mush. Half bias keeps grain near the stable footprint the non-temporal AA modes use.
 			float2 rand = tex2Dbias(TerrainNoiseMipSampler, float4(input.GrassInfo.yz * 100 / 1024.0, 0, MipBias * 0.5)).xy;
 			float multex = rand.x;
-            float2 lengthDensity = GetLengthDensity(input);
+            float2 lengthDensity = GetLengthDensity(input.GrassInfo.x);
             multex *= (0.5 + lengthDensity.y * 0.5) * (0.75 + lengthDensity.x * 0.25); // Base intensity (0-1): density (0.5-1.0) * length (0.75-1.0)
 			multex = (multex - 0.5) * 2.5 + 0.5;
 			multex *= a;
@@ -895,22 +897,23 @@ GrassPSOutputV BasePS3DV(GrassPSVTXv input)
 #endif
 #endif
             if (color.a == 0) discard;
-            color = gammaMad(color, lightProcessRoof(input.ModelPos) * LightDot(input.Normal), LightSpecular(input.Normal, input.ModelPos));
+            color = gammaMad(color, lightProcessRoof(input.ModelPos) * LightDot(input.Normal), LightSpecular(color, input.Normal, input.ModelPos));
             color.a *= (1 - RectangleFade(input.ModelPos.xz, FadeWidth / 2));
         } else {
             color = float4(0.76, 0.78, 0.80, 1.00);
-            color = gammaMad(color, lightProcessRoofCeiling(input.ModelPos) * LightDot(input.Normal), LightSpecular(input.Normal, input.ModelPos));
+            color = gammaMad(color, lightProcessRoofCeiling(input.ModelPos) * LightDot(input.Normal), LightSpecular(color, input.Normal, input.ModelPos));
             color.a *= (1 - RectangleFade(input.ModelPos.xz, FadeWidth / 2));
         }
     } else {
-        color = gammaMad(color, lightProcessRoof(input.ModelPos) * LightDot(input.Normal), LightSpecular(input.Normal, input.ModelPos));
+        color = gammaMad(color, lightProcessRoof(input.ModelPos) * LightDot(input.Normal), LightSpecular(color, input.Normal, input.ModelPos));
         float a = 1 - (2 - sqrt(input.ScreenPos.z / (25 * GrassFadeMul)));
         if (a > 0) {
             a = min(1, a);
             //blade mipmaps
             float2 rand = tex2Dbias(TerrainNoiseMipSampler, float4(input.GrassInfo.yz * 100 / 1024.0, 0, MipBias * 0.5)).xy; // half bias — see the grain-noise comment above
             float multex = rand.x;
-            multex *= ((2.0 - input.GrassInfo.x) / 2);
+            float2 lengthDensity = GetLengthDensity(input.GrassInfo.x);
+            multex *= (0.5 + lengthDensity.y * 0.5) * (0.75 + lengthDensity.x * 0.25); // same base intensity as BasePS3D
             multex = (multex - 0.5) * 2.5 + 0.5;
             multex *= a;
             float bladeCol = rand.y*0.6;
@@ -1130,11 +1133,12 @@ GrassPSOutputV BladesPS3DV(GrassPSVTXv input)
     float a = 2 - sqrt(input.ScreenPos.z / (25 * GrassFadeMul));
     if (a <= 0) discard;
     float2 rand = iterhash22(input.GrassInfo.yz*100);
-    if (rand.y > GrassProb*((2.0 - input.GrassInfo.x) / 2)) discard;
+    GrassDiscard(input.GrassInfo.x, rand);
     float bladeCol = rand.x*0.6;
     float4 green = lerp(LightGreen, DarkGreen, bladeCol);
     float4 brown = lerp(LightBrown, DarkBrown, bladeCol);
-    float4 color = gammaMad(lerp(green, brown, input.GrassInfo.x), lightProcessFloor(input.ModelPos) * LightDot(input.Normal), LightSpecular(input.Normal, input.ModelPos));
+    float4 baseColor = lerp(green, brown, input.GrassInfo.x);
+    float4 color = gammaMad(baseColor, lightProcessFloor(input.ModelPos) * LightDot(input.Normal), LightSpecular(baseColor, input.Normal, input.ModelPos));
     color.a = a;
     float fade = (1 - RectangleFade(input.ModelPos.xz, 0.0));
     color.a *= fade * fade;

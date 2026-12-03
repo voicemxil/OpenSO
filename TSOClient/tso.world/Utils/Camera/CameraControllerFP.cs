@@ -124,7 +124,7 @@ namespace FSO.LotView.Utils.Camera
                 var worldState = world.State;
                 var terrainHeight = CorrectCameraHeight(world);
                 var hz = FSOEnvironment.RefreshRate;
-                var power = 60f / hz;
+                var power = 60f * FSOEnvironment.DeltaTime; // real frame delta, not the smoothed measured rate
                 if (state.WindowFocused)
                 {
                     var mx = (int)worldState.WorldSpace.WorldPxWidth / 2;
@@ -134,8 +134,9 @@ namespace FSO.LotView.Utils.Camera
                     var camera = Camera;
                     if (LastFP && !(mpos.X == 0 && mpos.Y == 0))
                     {
-                        RotationX -= ((mpos.X - mx) / 166f) * camera.FOV * power;
-                        RotationY += ((mpos.Y - my) / 166f) * camera.FOV * power;
+                        // mouse deltas are already per-frame: no frame-time factor, or sensitivity tracks fps
+                        RotationX -= ((mpos.X - mx) / 500f) * camera.FOV;
+                        RotationY += ((mpos.Y - my) / 500f) * camera.FOV;
                     }
                     // SetPosition takes OS window coordinates (points on macOS Retina); mx/my are pixels
                     Mouse.SetPosition((int)(mx / FSOEnvironment.WindowPixelRatio), FSOEnvironment.UnscaleMouseY(my));

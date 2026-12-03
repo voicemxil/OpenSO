@@ -323,8 +323,8 @@ namespace FSO.LotView.Components
             effect.Parameters["IndoorsTex"].SetValue(Indoors);
             effect.Parameters["Color"].SetValue(Tint.ToVector4() * GetFadeAlpha());
 
-            int exposureRate = 60; //FSOEnvironment.RefreshRate
-            effect.Parameters["TimeRate"].SetValue(Math.Max(1,TimeRate)*0.001f/ exposureRate);
+            // real frame delta: CameraVelocity is per-frame, so the streak exposure must match it
+            effect.Parameters["TimeRate"].SetValue(Math.Max(1,TimeRate)*0.001f* FSOEnvironment.DeltaTime);
 
             //Parameters:
             //miny, yrange, fall speed, fall speed variation

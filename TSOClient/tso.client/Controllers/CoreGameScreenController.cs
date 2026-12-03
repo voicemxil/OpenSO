@@ -54,6 +54,7 @@ namespace FSO.Client.Controllers
             (ArchiveConfig.HasFlag(ArchiveConfigFlags.CityEditorMods) ? 1u : 2u);
 
         public bool AllowCityEditor => 
+            Mode == CityConnectionMode.ARCHIVE &&
             ArchiveConfig.HasFlag(ArchiveConfigFlags.CityEditor) && 
             ModerationLevel >= CityEditorThreshold;
 

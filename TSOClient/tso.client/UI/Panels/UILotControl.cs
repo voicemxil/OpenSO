@@ -1093,6 +1093,11 @@ namespace FSO.Client.UI.Panels
                     LastZoom = World.State.Zoom;
                 }
 
+                // Coming from 3D, the zoom values can be <= 0 (the 3D range goes down to -0.75), and
+                // the log-space smoothing below would turn that into a permanent NaN.
+                if (!(TargetZoom >= 0.25f)) TargetZoom = 0.25f;
+                if (!(Current2DZoom > 0f)) Current2DZoom = TargetZoom;
+
                 var divSpeed = (1f - (float)Math.Pow(0.85f, rate));
 
                 var current = UILotControlTouchHelper.ToZoomSpace(Current2DZoom);

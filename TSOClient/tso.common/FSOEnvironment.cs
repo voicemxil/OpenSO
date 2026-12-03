@@ -44,8 +44,9 @@ namespace FSO.Common
             set
             {
                 _DirectX = value;
-                // MacOS opengl drivers seem to have broken texel centers.
-                PxOffset2D = (_DirectX || !OperatingSystem.IsMacOS()) ? 0 : 0.5f;
+                // Upstream sets PxOffset2D = 0.5 on macOS OpenGL here. OpenSO already fixed the same
+                // symptom in the 2D projection (_2DWorldBatch.ResetMatrices); applying both shifts
+                // sprites by half a texel, so the offset stays 0.
             }
         }
         public static bool Linux = false;

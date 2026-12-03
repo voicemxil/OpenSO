@@ -136,7 +136,10 @@ namespace FSO.Client
                 //check if this path has tso in it. tuning.dat should be a good indication.
                 if (!ILocator.ValidPath(path))
                 {
-                    FSOEnvironment.MissingTSO = true;
+                    // The OpenSO Launcher installs The Sims Online; upstream's in-client TSO downloader
+                    // (TSOInstallScreen) is not used here.
+                    ShowDialog("The Sims Online appears to be missing. The game expects TSO at directory '" + path + "', but some core files are missing from that folder. Install or repair the game files with the OpenSO Launcher, then start OpenSO again.");
+                    return false;
                 }
 
                 FSOEnvironment.Args = string.Join(" ", args);

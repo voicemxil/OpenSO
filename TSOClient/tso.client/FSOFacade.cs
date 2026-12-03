@@ -32,12 +32,13 @@ namespace FSO.Client
         {
             try
             {
-                var fsoExe = GetFreeSOName();
+                // Relaunch whatever is actually running (OpenSO), falling back to upstream's name.
+                var fsoExe = Environment.ProcessPath ?? GetFreeSOName();
 
                 var args = FSOEnvironment.Args;
                 if (OperatingSystem.IsWindows())
                 {
-                    Process.Start(fsoExe, string.Join(" ", FSOEnvironment.Args));
+                    Process.Start(fsoExe, FSOEnvironment.Args ?? "");
                 }
                 else if (OperatingSystem.IsMacOS())
                 {

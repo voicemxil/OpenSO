@@ -394,7 +394,8 @@ namespace FSO.Client
             CurLoader.BmpLoaderFunc = Files.ImageLoader.FromStream;
             GameFacade.Cursor = new CursorManager(GraphicsDevice);
 
-            if (!FSOEnvironment.MissingTSO)
+            // Windows only, as before the merge: the .cur loader opens fixed-case paths.
+            if (!GameFacade.Linux && !FSOEnvironment.MissingTSO)
             {
                 GameFacade.Cursor.Init(FSO.Content.Content.Get().GetPath(""), false);
             }
