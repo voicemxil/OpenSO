@@ -5,11 +5,16 @@ name: Build OpenSO
 # not just at release time. Uploads the builds as artifacts for manual testing; does NOT cut a release
 # (that's release.yml, triggered by a dev-N tag).
 
+# Branches build through their pull request, main builds on push. Building every branch push as well
+# ran the whole matrix twice for any branch with an open PR, doubling the demand for macOS runners,
+# which are scarce enough that jobs get cancelled unassigned. A branch without a PR can be built by
+# hand from the Actions tab (workflow_dispatch).
 on:
   push:
-    branches: [ "**" ]
+    branches: [ "main" ]
   pull_request:
     branches: [ "main" ]
+  workflow_dispatch:
 
 # A newer push to the same branch obsoletes the in-flight run — cancel it instead of queueing a full
 # 7-job matrix behind it. Per-push CI only; release.yml must NEVER cancel (a release build is precious).
