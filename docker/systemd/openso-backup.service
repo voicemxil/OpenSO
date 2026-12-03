@@ -1,0 +1,9 @@
+[Unit]
+Description=OpenSO backup (database dump + lot files + box config)
+After=docker.service
+Requires=docker.service
+
+[Service]
+Type=oneshot
+# Adjust the path if you cloned OpenSO somewhere other than /root/OpenSO.
+ExecStart=/root/OpenSO/docker/openso-backup.sh

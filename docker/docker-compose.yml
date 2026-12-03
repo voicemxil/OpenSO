@@ -32,6 +32,10 @@ services:
     # Bring the server back after the nightly graceful RESTART (the in-server `shutdown` task warns
     # players, saves lots, then exits 3) and after any crash or host reboot.
     restart: unless-stopped
+    # On `docker compose up -d` / stop, the server gets SIGTERM and saves every open lot before exiting
+    # (ToolRunServer.CurrentDomain_ProcessExit). Docker's default is to SIGKILL after 10 seconds, which
+    # can cut that save short; give it room to finish.
+    stop_grace_period: 2m
     depends_on:
       mariadb:
         condition: service_healthy
