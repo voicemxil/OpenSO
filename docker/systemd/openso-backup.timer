@@ -1,0 +1,12 @@
+[Unit]
+Description=Nightly OpenSO backup, after the warned restart has saved all lots
+
+[Timer]
+# The in-server `shutdown` task (config.json tasks schedule, 0 9 * * * UTC) saves every lot and restarts
+# the server between 09:00 and 09:15 UTC. This runs just after that, so the lot files on disk are fresh,
+# and before openso-update.timer (09:30 UTC). Pinned to UTC to match the container's cron.
+OnCalendar=*-*-* 09:22:00 UTC
+Persistent=true
+
+[Install]
+WantedBy=timers.target

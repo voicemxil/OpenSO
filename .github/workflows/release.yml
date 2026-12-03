@@ -3,27 +3,31 @@ name: Release OpenSO
 # Publishes a GitHub Release with downloadable client + server builds.
 # The OpenSO Launcher fetches the latest release and picks the asset whose name contains "client".
 #
-# Release naming: OpenSO versions are "dev-N" (branch "dev", incrementing integer). The git tag, the
-# GitHub Release name, and the version.txt baked INTO the build are all the same string — because at
-# login the client/server compare their version.txt against the server's advertised "<branch>-<version>"
-# to decide whether to auto-update. FreeSO's base build shipped as dev-0, so the first OpenSO release
-# is dev-1, then dev-2, ...
+# Release naming: plain semver, "vMAJOR.MINOR.PATCH" (e.g. v0.4.4) and nothing else — no suffixes. The
+# git tag, the GitHub Release name, and the version.txt baked INTO every build are the same string,
+# because the client and launcher compare their version.txt against the version the server advertises
+# to decide whether to update. Suffixed tags (v0.5.0-beta) are rejected: ServerVersion would report them
+# as "v0.5.0" and every client would see "update needed" forever, and the delta chain ignores them.
+#
+# Order of publication matters. The server image is built early but production only follows the moving
+# `:release` tag, and that tag is moved by the LAST job (promote-image), after the GitHub Release, the
+# Windows delta and openso-manifest.json all exist. So the live server can never advertise a version
+# whose clients are not downloadable yet.
 #
 # Trigger by pushing a version tag, e.g.:
-#   git tag dev-1 && git push origin dev-1
+#   git tag v0.4.4 && git push origin v0.4.4
 # or run it manually from the Actions tab (workflow_dispatch), supplying the version.
 
 on:
   push:
-    # Semver tags (vMAJOR.MINOR.PATCH) are the current scheme; legacy dev-/alpha-/beta- kept so old
-    # tags still resolve. version.txt is stamped from the tag, so the build self-reports e.g. v0.1.0.
-    tags: [ "v[0-9]*", "dev-*", "alpha-*", "beta-*" ]
+    # Plain semver tags only. The `tests` job re-validates the exact shape, so anything this glob lets
+    # through by accident still stops before a single artifact is built.
+    tags: [ "v[0-9]+.[0-9]+.[0-9]+" ]
   workflow_dispatch:
     inputs:
       version:
-        description: "Release version (e.g. v0.1.0). Used when run manually."
-        required: false
-        default: "v0.0.0"
+        description: "Release version, plain semver (e.g. v0.4.4). Required; there is no default."
+        required: true
 
 permissions:
   contents: write   # required to create the GitHub Release
@@ -39,6 +43,18 @@ jobs:
   tests:
     runs-on: ubuntu-latest
     steps:
+      # Every other job depends on this one, so a malformed version stops the whole release here.
+      - name: Validate release version
+        env:
+          REF_TYPE: ${{ github.ref_type }}
+          INPUT_VERSION: ${{ github.event.inputs.version }}
+        run: |
+          if [ "$REF_TYPE" = "tag" ]; then VERSION="$GITHUB_REF_NAME"; else VERSION="$INPUT_VERSION"; fi
+          if ! printf '%s' "$VERSION" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+$'; then
+            echo "::error::Release version '$VERSION' is not plain semver (vMAJOR.MINOR.PATCH)."
+            exit 1
+          fi
+          echo "Releasing $VERSION"
       - uses: actions/checkout@v5
       - uses: actions/setup-dotnet@v5
         with:
@@ -157,19 +173,10 @@ jobs:
           echo "Stamping version: $VERSION"
           printf '%s\n' "$VERSION" > publish/version.txt
 
-      - name: Bundle the in-game patcher (update.exe)
-        if: matrix.rid == 'win-x64'
-        shell: pwsh
-        run: |
-          # The client launches update.exe (FSO.Patcher, AssemblyName=update) to apply downloaded patches,
-          # but it isn't part of the client project — bundle it here. Built with the same SDK as the client
-          # in this job, so it shares the client's self-contained runtime; only the patcher-specific files
-          # need to land in the package.
-          dotnet publish TSOClient/FSO.Patcher -c Release -r win-x64 --self-contained -o patcher
-          foreach ($f in 'update.exe','update.dll','update.deps.json','update.runtimeconfig.json','update.dll.config','System.Resources.Extensions.dll') {
-            if (Test-Path "patcher/$f") { Copy-Item "patcher/$f" "publish/$f" -Force }
-          }
-          if (-not (Test-Path "publish/update.exe")) { throw "update.exe was not bundled" }
+      # The Windows package no longer carries update.exe (FSO.Patcher). Updates are installed by the
+      # OpenSO Launcher on every platform; a client that finds itself out of date hands off to the
+      # launcher, or tells the player to use it. Clients released before this change still have their own
+      # update.exe and keep patching themselves up to the release that contains this change.
 
       - name: Package (Unix)
         if: runner.os != 'Windows'
@@ -366,11 +373,11 @@ jobs:
           name: ${{ matrix.asset }}
           path: dist/*
 
-  # ---- Build the deploy Docker image for this release and push it to GHCR. The version is stamped INTO
-  #      the image (version.txt) so the server self-reports it. Two tags: the immutable release version
-  #      (dev-1 / beta-3 / …) for pinning + rollback, and the moving `:release` pointer the deploy box
-  #      tracks (its nightly auto-update timer pulls `:release`, so prod only moves when a release is cut).
-  #      main builds are `:edge` (docker.yml) and never deployed.
+  # ---- Build the deploy Docker image for this release and push it to GHCR under its immutable version
+  #      tag only (ghcr.io/…/openso-server:v0.4.4), for pinning + rollback. The version is stamped INTO the
+  #      image (version.txt) so the server self-reports it. This job deliberately does NOT move the
+  #      `:release` pointer the deploy box tracks — promote-image does that at the very end, once the
+  #      clients for this version are published. main builds are `:edge` (docker.yml) and never deployed.
   server-image:
     needs: [ tests ]
     runs-on: ubuntu-latest
@@ -395,7 +402,7 @@ jobs:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
-      - name: Build and push (stamped release image + moving :release)
+      - name: Build and push (stamped release image, version tag only)
         uses: docker/build-push-action@v6
         # Don't upload the .dockerbuild build-record artifact — the release job's download-artifact
         # would try to pull it and fail. (The pattern filter there is the backstop.)
@@ -409,7 +416,6 @@ jobs:
             VERSION=${{ steps.ver.outputs.version }}
           tags: |
             ghcr.io/voicemxil/openso-server:${{ steps.ver.outputs.version }}
-            ghcr.io/voicemxil/openso-server:release
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
@@ -524,3 +530,52 @@ jobs:
         run: |
           python3 .github/scripts/gen-manifest.py "$VER" "$PREV" manifest-dl "$GITHUB_REPOSITORY" openso-manifest.json
           gh release upload "$VER" -R "$GITHUB_REPOSITORY" openso-manifest.json --clobber
+
+  # ---- LAST step of a release: point the moving `:release` image tag at this version. The deploy box
+  #      follows `:release` (nightly timer + admin "Update"), so this is the moment production is allowed
+  #      to move. It runs only after the GitHub Release, the Windows delta and openso-manifest.json are
+  #      all published, and it refuses to move `:release` BACKWARDS: re-running an old tag's workflow or
+  #      cutting a hotfix on an older line still publishes that version's assets and its own image tag,
+  #      but production stays on the newest release.
+  promote-image:
+    needs: [ server-image, client-delta, client-manifest ]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      VER: ${{ needs.client-delta.outputs.version }}
+      IMAGE: ghcr.io/voicemxil/openso-server
+    steps:
+      - name: Check this release is complete and is the newest
+        id: gate
+        run: |
+          ASSETS=$(gh release view "$VER" -R "$GITHUB_REPOSITORY" --json assets -q '.assets[].name')
+          for required in openso-manifest.json OpenSO-client-win-x64.zip; do
+            if ! printf '%s\n' "$ASSETS" | grep -Fxq "$required"; then
+              echo "::error::Release $VER is missing $required; not promoting the server image."
+              exit 1
+            fi
+          done
+          NEWEST=$(gh release list -R "$GITHUB_REPOSITORY" --limit 200 --json tagName -q '.[].tagName' \
+            | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -n 1)
+          if [ "$NEWEST" = "$VER" ]; then
+            echo "promote=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "promote=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::$VER is older than the newest release ($NEWEST); leaving :release where it is."
+          fi
+      - name: Log in to GHCR
+        if: steps.gate.outputs.promote == 'true'
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Set up Buildx
+        if: steps.gate.outputs.promote == 'true'
+        uses: docker/setup-buildx-action@v3
+      - name: Move :release to this version
+        if: steps.gate.outputs.promote == 'true'
+        run: docker buildx imagetools create -t "$IMAGE:release" "$IMAGE:$VER"

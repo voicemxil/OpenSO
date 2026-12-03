@@ -16,19 +16,18 @@ namespace FSO.Client.Controllers
         private UIAlert _UpdaterAlert;
         public ApiClient Api;
         private Action<bool> Continue;
-        // Target version_name requested by the server, kept around so the non-Windows notice (and the
-        // defensive guard in RestartGamePatch) can reference it without threading it through every call.
+        // Target version_name requested by the server, kept so the update notice can name it.
         private string _PendingUpdateVersion = "";
 
         // --- OpenSO Launcher hand-off (see Documentation/Updates.md) ---------------------------------------
         // A Launcher-managed install carries a marker file in the game install root that names the launcher
-        // executable. On a Windows version mismatch (and, best-effort, on the non-Windows notice) the game
-        // hands the update back to the launcher via "<launcher> --update-game" and exits, instead of running
-        // the legacy update.exe flow. Manual (non-Launcher) installs have no marker and keep using update.exe.
+        // executable. On a version mismatch the game hands the update back to the launcher via
+        // "<launcher> --update-game" and exits. Installs the launcher does not manage have no marker and are
+        // told to update through the launcher; nothing is ever patched from inside the game.
 
         /// <summary>
         /// Marker file the OpenSO Launcher writes into the game install root. Resolved relative to the working
-        /// directory - the same root from which the legacy flow launches ".\update.exe" and stages PatchFiles/.
+        /// directory, which is the game install root.
         /// UTF-8, single line, absolute path to the launcher executable.
         /// </summary>
         private const string LauncherMarkerFile = "openso-launcher.path";
@@ -45,135 +44,6 @@ namespace FSO.Client.Controllers
         public void Dispose()
         {
 
-        }
-
-        public string GetPathString(UpdatePath path)
-        {
-            var result = "";
-            for (int i = 0; i < path.Path.Count; i++)
-            {
-                var item = path.Path[i];
-                if (i == 0)
-                {
-                    if (path.FullZipStart)
-                    {
-                        result += "=> " + GameFacade.Strings.GetString("f101", path.MissingInfo ? "25" : "24")
-                            + item.version_name + ((path.Path.Count == 1) ? "" : "       \n");
-                    }
-                    else
-                    {
-                        result += GameFacade.Strings.GetString("f101", "26") + GlobalSettings.Default.ClientVersion + "       \n";
-                    }
-                }
-                if (i != 0 || !path.FullZipStart)
-                {
-                    result += "       -> ";
-                    result += GameFacade.Strings.GetString("f101", "23");
-                    result += item.version_name + "\n";
-                }
-            }
-            return result;
-        }
-
-        public void ShowUpdateDialog(UpdatePath path)
-        {
-            var targVer = path.Path.Last();
-            _UpdaterAlert = UIScreen.GlobalShowAlert(new UIAlertOptions
-            {
-                Title = GameFacade.Strings.GetString("f101", "21"),
-                Message = GameFacade.Strings.GetString("f101", "22", new string[] { targVer.version_name, GlobalSettings.Default.ClientVersion, GetPathString(path) }),
-                Width = 500,
-                Buttons = UIAlertButton.YesNo(x =>
-                {
-                    // Launcher-managed installs are handed back to the OpenSO Launcher instead of staging
-                    // PatchFiles/ + update.exe. If the launcher can't be started we fall through to the legacy
-                    // flow so the player is never stranded. Manual (non-Launcher) installs skip this entirely -
-                    // GetLauncherPath() returns null, so the update.exe flow below runs exactly as before.
-                    var launcherPath = GetLauncherPath();
-                    if (launcherPath != null && TryHandoffToLauncher(launcherPath)) return;
-                    AcceptUpdate(path);
-                },
-                x =>
-                {
-                    RejectUpdate();
-                })
-            }, true);
-        }
-
-        public DownloadItem[] BuildFiles(UpdatePath path)
-        {
-            var result = new List<DownloadItem>();
-            for (int i=0; i<path.Path.Count; i++)
-            {
-                var item = path.Path[i];
-                result.Add(new DownloadItem()
-                {
-                    Url = (i == 0 && path.FullZipStart) ? item.full_zip : item.incremental_zip,
-                    DestPath = $"PatchFiles/path{i}.zip",
-                    Name = item.version_name
-                });
-                if (item.manifest_url != null)
-                {
-                    result.Add(new DownloadItem()
-                    {
-                        Url = item.manifest_url,
-                        DestPath = $"PatchFiles/path{i}.json",
-                        Name = item.version_name + GameFacade.Strings.GetString("f101", "29")
-                    });
-                }
-            }
-
-            return result.ToArray();
-        }
-
-        public void AcceptUpdate(UpdatePath path)
-        {
-            UIScreen.RemoveDialog(_UpdaterAlert);
-
-            try
-            {
-                if (path.FullZipStart)
-                {
-                    System.IO.File.WriteAllText("PatchFiles/clean.txt", "CLEAN");
-                } else
-                {
-                    System.IO.File.Delete("PatchFiles/clean.txt");
-                }
-            } catch
-            {
-
-            }
-
-            var downloader = new UIWebDownloaderDialog(GameFacade.Strings.GetString("f101", "1"), BuildFiles(path));
-            downloader.OnComplete += (bool success) => {
-                UIScreen.RemoveDialog(downloader);
-                if (success)
-                {
-                    _UpdaterAlert = UIScreen.GlobalShowAlert(new UIAlertOptions
-                    {
-                        Title = GameFacade.Strings.GetString("f101", "3"),
-                        Message = GameFacade.Strings.GetString("f101", "13"),
-                        Buttons = UIAlertButton.Ok(y =>
-                        {
-                            UIScreen.RemoveDialog(_UpdaterAlert);
-                            RestartGamePatch();
-                        })
-                    }, true);
-                }
-                else
-                {
-                    UIScreen.GlobalShowAlert(new UIAlertOptions
-                    {
-                        Title = GameFacade.Strings.GetString("f101", "30"),
-                        Message = GameFacade.Strings.GetString("f101", "28"),
-                        Buttons = UIAlertButton.Ok(y =>
-                        {
-                            Continue(false);
-                        })
-                    }, true);
-                }
-            };
-            GameThread.NextUpdate(y => UIScreen.GlobalShowDialog(downloader, true));
         }
 
         public void RejectUpdate()
@@ -208,104 +78,24 @@ namespace FSO.Client.Controllers
             });
         }
 
+        /// <summary>
+        /// The server requires a different client version. Updates are installed by the OpenSO Launcher on
+        /// every platform: it verifies each download's hash, applies it transactionally and can roll back.
+        /// The old in-game patcher (download into PatchFiles/, then run update.exe) did none of that and is
+        /// no longer shipped, so a mismatch is never patched from inside the game. <paramref name="url"/>
+        /// (the server's legacy full-zip location) is deliberately unused.
+        /// </summary>
         public void DoUpdate(string versionName, string url)
         {
             _PendingUpdateVersion = versionName;
-
-            if (FSOEnvironment.Linux)
-            {
-                // The legacy patcher below downloads a zip into PatchFiles/ and launches update.exe -
-                // both are Windows-only (the server's updateUrl always points at a Windows build, and
-                // update.exe isn't shipped on macOS/Linux/mobile). Never attempt it on those platforms;
-                // just tell the player how to get the right build.
-                ShowNonWindowsUpdateRequired();
-                return;
-            }
-
-            var str = GlobalSettings.Default.ClientVersion;
-
-            var split = str.LastIndexOf('-');
-            int verNum = 0;
-            string curBranch = str;
-            if (split != -1)
-            {
-                int.TryParse(str.Substring(split + 1), out verNum);
-                curBranch = str.Substring(0, split);
-            }
-
-            _UpdaterAlert = UIScreen.GlobalShowAlert(new UIAlertOptions()
-            {
-                Title = "",
-                Message = GameFacade.Strings.GetString("f101", "27"),
-                Buttons = new UIAlertButton[0]
-            }, true);
-
-            Api.GetUpdateList((updates) =>
-            {
-                UIScreen.RemoveDialog(_UpdaterAlert);
-                GameThread.InUpdate(() =>
-                {
-                    UpdatePath path = null;
-                    if (updates != null)
-                    {
-                        path = UpdatePath.FindPath(updates.ToList(), str, versionName);
-                    }
-                    if (path == null)
-                    {
-                        path = new UpdatePath(new List<ApiUpdate>() { new ApiUpdate() { version_name = versionName, full_zip = url } }, true);
-                        path.MissingInfo = true;
-                    }
-                    ShowUpdateDialog(path);
-                });
-            });
-        }
-
-        public void RestartGamePatch()
-        {
-            if (FSOEnvironment.Linux)
-            {
-                // Unreachable in practice - DoUpdate() diverts non-Windows platforms to
-                // ShowNonWindowsUpdateRequired() before any patch is downloaded/staged - but guarded
-                // here too so a PatchFiles payload can never be launched via "mono update.exe".
-                ShowNonWindowsUpdateRequired();
-                return;
-            }
-
-            try
-            {
-                var args = new ProcessStartInfo(".\\update.exe", FSOEnvironment.Args);
-                try
-                {
-                    System.Diagnostics.Process.Start(args);
-                }
-                catch (Exception)
-                {
-                    args.FileName = "update.exe";
-                    System.Diagnostics.Process.Start(args);
-                }
-                GameFacade.Kill();
-            }
-            catch (Exception e)
-            {
-                //something terrible happened :(
-                _UpdaterAlert = UIScreen.GlobalShowAlert(new UIAlertOptions
-                {
-                    Title = GameFacade.Strings.GetString("f101", "30"),
-                    Message = GameFacade.Strings.GetString("f101", "31", new string[] { e.Message }),
-                    Buttons = UIAlertButton.Ok(y =>
-                    {
-                        UIScreen.RemoveDialog(_UpdaterAlert);
-                        Continue(false);
-                    })
-                }, true);
-            }
+            ShowLauncherUpdateRequired();
         }
 
         /// <summary>
         /// Returns the launcher executable path if this install is Launcher-managed, otherwise null. Managed
         /// iff the marker file exists AND the path it names exists on disk. Never throws - a missing,
         /// unreadable, empty or whitespace-only marker, or a path that no longer exists, all read as "not
-        /// managed" so callers cleanly fall back to the legacy update.exe flow.
+        /// managed" so callers show the "update through the launcher" notice instead.
         /// </summary>
         private static string GetLauncherPath()
         {
@@ -327,10 +117,9 @@ namespace FSO.Client.Controllers
 
         /// <summary>
         /// Hands the update back to the OpenSO Launcher: starts "&lt;launcher&gt; --update-game" (working dir =
-        /// the launcher's own folder) and shuts the game down the same way the legacy patch flow does, so the
+        /// the launcher's own folder) and shuts the game down, so the
         /// Launcher can update the game and relaunch it. Returns true if the launcher was started (the game is
-        /// now being killed); false if it could not be started, so the caller can fall back to the legacy flow
-        /// without stranding the player.
+        /// now being killed); false if it could not be started, so the caller can return the player to login.
         /// </summary>
         private bool TryHandoffToLauncher(string launcherPath)
         {
@@ -347,21 +136,19 @@ namespace FSO.Client.Controllers
                 return false;
             }
 
-            // Started cleanly - exit the game the same idiomatic way the legacy update.exe flow does.
+            // Started cleanly - exit the game so the launcher can replace its files.
             UIScreen.RemoveDialog(_UpdaterAlert);
             GameFacade.Kill();
             return true;
         }
 
         /// <summary>
-        /// Non-Windows (macOS/Linux/mobile) version-mismatch notice. These builds don't ship update.exe
-        /// and the server's update payload is a Windows zip, so there is nothing safe to download or
-        /// unpack here. Launcher-managed installs get the same Yes/No contract as the Windows update
-        /// dialog (Yes = hand off to the launcher, No = RejectUpdate, so the hold-Shift version-gate
-        /// bypass keeps working); unmanaged installs get an informational OK that also routes through
-        /// RejectUpdate for the same Shift bypass.
+        /// Version-mismatch notice, all platforms. Launcher-managed installs get a Yes/No (Yes = hand off
+        /// to the launcher, which updates the game and relaunches it; No = RejectUpdate, so the hold-Shift
+        /// version-gate bypass keeps working). Installs the launcher does not manage get an informational
+        /// OK pointing at the launcher, which also routes through RejectUpdate for the same Shift bypass.
         /// </summary>
-        private void ShowNonWindowsUpdateRequired()
+        private void ShowLauncherUpdateRequired()
         {
             var launcherPath = GetLauncherPath();
             var launcherManaged = launcherPath != null;

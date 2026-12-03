@@ -23,15 +23,8 @@ FLAG="$COMPOSE_DIR/deploy-trigger/deploy.request"
 # is free to fire again for a future one. (If the pull/up fails below, the admin can simply click again.)
 rm -f "$FLAG"
 
-echo "[openso-deploy] $(date -u +%FT%TZ) admin deploy requested; pulling ghcr.io/voicemxil/openso-server:release …"
-docker compose pull "$SERVICE"
-
-# Plain `up -d` recreates the server ONLY if the pulled image differs from the running one (mariadb and
-# caddy are untouched). So if :release actually moved we swap onto it; if it didn't, this is a no-op and the
-# restart:unless-stopped policy has already brought the drained server back on the same image.
-docker compose up -d "$SERVICE"
-
-# Reclaim space from the now-dangling previous image.
-docker image prune -f >/dev/null 2>&1 || true
-
-echo "[openso-deploy] done."
+echo "[openso-deploy] $(date -u +%FT%TZ) admin deploy requested."
+# Same swap as the nightly timer: pull, and if the image changed, stop -> back up -> start the new image.
+# If :release did not move this is a no-op and restart:unless-stopped has already brought the drained
+# server back on the same image.
+exec "$COMPOSE_DIR/openso-update.sh"

@@ -143,9 +143,9 @@ services:
 
 The server image is **built by CI and published to GHCR**, so the box never compiles anything — it just
 pulls. The box tracks **`:release`** (set in docker-compose.yml): a stamped image cut when a release tag
-is pushed (release.yml). **Semantic version tags (`v0.1.0`, `v0.2.0`, …) are the current release scheme**;
-the legacy `dev-#`/`alpha-#`/`beta-#` tag naming still triggers a release too (kept so old tags keep
-resolving), but new releases should be cut as `vMAJOR.MINOR.PATCH`. Main-branch builds are `:edge`
+is pushed (release.yml). **Releases are plain semantic version tags (`v0.1.0`, `v0.2.0`, …) and nothing
+else**: the workflow rejects suffixed or legacy-style tags (`v0.5.0-beta`, `dev-3`), because a suffixed
+version is reported wrongly to clients and is ignored by the delta chain. Main-branch builds are `:edge`
 (docker.yml) — dirty, for testing, never deployed. `:release` is the channel you deploy. From the repo root:
 
 ```bash
@@ -155,15 +155,20 @@ docker compose -f docker/docker-compose.yml logs -f openso-server   # watch star
 ```
 
 To ship new server code: cut a release (`git tag v0.2.2 && git push origin v0.2.2`) → release.yml builds the
-stamped image + moves `:release` → the box's nightly timer (below) pulls it. To deploy immediately instead
-of waiting for the timer: `docker compose pull && docker compose up -d` on the box.
+stamped image as `:v0.2.2`, publishes the client downloads, and only then, as its last job, moves
+`:release` → the box's nightly timer (below) pulls it. Because `:release` moves last, the server can never
+advertise a version whose clients are not downloadable yet; and it never moves backwards, so re-running an
+old release leaves production alone. To deploy immediately instead of waiting for the timer, run
+`docker/openso-update.sh` on the box (it backs up first; see "Backups").
 
 > **One-time:** make the GHCR package public so the box can pull without logging in — GitHub →
 > your packages → `openso-server` → Package settings → Change visibility → Public. Otherwise run
 > `docker login ghcr.io` on the box with a PAT that has `read:packages`.
 
 `entrypoint.sh` (baked into the image) auto-generates the `secret` (if `GENERATE`), runs `db-init`
-(creates all `fso_*` tables), then `run`. Caddy fetches a Let's Encrypt cert for `api.openso.org` on first
+(creates all `fso_*` tables and applies pending migrations), then `run`. **If a migration fails the
+container exits instead of starting the server** on a half-migrated database; `docker compose logs
+openso-server` shows which script failed. Caddy fetches a Let's Encrypt cert for `api.openso.org` on first
 request.
 
 Quick checks:
@@ -238,8 +243,7 @@ creds or missing SPF/DKIM, not the server.
 
 ## 9b. Updates — server auto-update + client patching
 
-Two independent mechanisms. Both key off the **same release tag** — a semver tag (`v0.2.1`, current
-scheme) or a legacy `dev-#`/`alpha-#`/`beta-#` tag (still supported, not recommended for new releases).
+Two independent mechanisms. Both key off the **same release tag**, a plain semver tag (`v0.2.1`).
 
 ### Nightly warned restart (fully automatic, like FreeSO)
 
@@ -254,7 +258,10 @@ container runs UTC.)
 
 A separate nightly systemd timer (**09:30 UTC**, just after the restart) pulls `:release` and recreates the
 server **only if the image changed** — a normal night is a no-op, a release night is a brief swap onto the
-already-emptied server. Install it once on the box:
+already-emptied server. On a release night the swap runs in a safe order: stop the old server (it saves
+every open lot; `stop_grace_period` gives it two minutes), run `openso-backup.sh`, then start the new
+image. If the backup fails, the old server is started again and nothing is swapped. Install it once on
+the box:
 
 ```bash
 # from the repo root on the box (adjust paths in the unit files if you cloned elsewhere than /root/OpenSO)
@@ -268,6 +275,48 @@ sudo systemctl start openso-update.service        # optional: run an update chec
 
 Because the box tracks `:release` (not `:edge`/main), it only ever moves to a **cut release**. Pin a
 specific version in docker-compose.yml (e.g. `:v0.2.1`) to freeze the box and skip auto-updates.
+
+### Backups
+
+`openso-backup.sh` writes three files per run to `/root/backups/openso/` (override with
+`OPENSO_BACKUP_DIR`), sharing one UTC stamp, and keeps 14 days of them (`OPENSO_BACKUP_KEEP_DAYS`):
+
+| File | Contents |
+|---|---|
+| `openso-<stamp>-db.sql.gz` | full dump of the `fso` database (consistent snapshot, no locking) |
+| `openso-<stamp>-nfs.tar.gz` | `docker/nfs/` — every lot and object save file |
+| `openso-<stamp>-config.tar.gz` | `config.json`, `.env`, and any compose override — **contains secrets** |
+
+It runs nightly at **09:22 UTC** (after the warned restart has saved every lot, before the 09:30 update
+check) and again automatically right before any image swap. Install the timer once:
+
+```bash
+chmod +x docker/openso-backup.sh
+sudo cp docker/systemd/openso-backup.service docker/systemd/openso-backup.timer /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl enable --now openso-backup.timer
+sudo systemctl start openso-backup.service        # take one now
+journalctl -u openso-backup.service -n 20         # see the result
+```
+
+These backups live **on the box**. If losing the box must not lose the game, also copy
+`/root/backups/openso/` somewhere else on a schedule.
+
+Restore (always use a db dump and an nfs archive from the **same** stamp; stop the game server first so
+nothing writes during the restore):
+
+```bash
+cd /root/OpenSO/docker
+docker compose stop openso-server
+zcat /root/backups/openso/openso-<stamp>-db.sql.gz | \
+  docker compose exec -T mariadb sh -c 'exec mariadb -u"$MARIADB_USER" -p"$MARIADB_PASSWORD"'
+mv nfs nfs.before-restore && tar -xzf /root/backups/openso/openso-<stamp>-nfs.tar.gz
+docker compose start openso-server
+```
+
+**Rolling back a release:** pin the previous version in `docker-compose.yml` (`image: …:v0.2.1`) and run
+`docker compose up -d`. If the newer version had applied a database migration, restore the backup taken
+just before the swap as well; there are no down-migrations.
 
 ### Admin-driven deploy (update from the dashboard, on demand)
 
@@ -298,11 +347,14 @@ Recreate the container once (`docker compose up -d openso-server`) after pulling
 
 To **force** a plain restart (no image swap) off-schedule, use the same dialog with *Restart* instead.
 
-### Client patching (the game updates itself at login)
+### Client updates (through the launcher)
 
-At login the client compares its `version.txt` to the version the **shard advertises** and, if behind,
-downloads an update package — the full client zip, or an incremental patch if one exists for the gap (see
-below) — and relaunches via `update.exe`.
+At login the client compares its `version.txt` to the version the **shard advertises**. If they differ it
+hands off to the OpenSO Launcher, which installs the release the server is running (a hash-verified delta
+on Windows where one exists, otherwise the full package) and relaunches the game. The client no longer
+patches itself and `update.exe` is no longer shipped. Clients from before that change still use their own
+`update.exe` once, to reach the first release without it, so the `updateUrl` and delta chain described
+below stay in place for them.
 
 **The advertised version tracks the running server automatically — never set it by hand.** On every boot
 the city server writes its own `version.txt` into the shard row (`CityServer.cs` → `Shards.UpdateStatus`),
@@ -317,9 +369,8 @@ clients to "update" to a build the server isn't on — a patch loop. So patching
   client zip. (Deploy the image and publish the release together — if the server advertises `v0.2.2` but
   `releases/latest` is still `v0.2.1`, outdated clients download `v0.2.1` and never catch up.)
 
-A client already on the advertised version sees no prompt; an older one patches up to it. **Caveat:** that
-single URL is win-x64 — in-game patching targets Windows; Linux/macOS players update through the launcher
-(which is per-platform, see [update-manifest.md](../Documentation/update-manifest.md)).
+A client already on the advertised version sees no prompt. The launcher's per-platform packages are
+described in [update-manifest.md](../Documentation/update-manifest.md).
 
 **Delta patches are automatic, no admin step needed.** At every UserApi startup, `UpdateReconciler` scans
 this repo's GitHub Releases for semver (`vX.Y.Z`) tags and populates the `fso_updates` chain (full zip +
@@ -533,8 +584,9 @@ account is promoted (`UPDATE fso_users SET is_admin=1, is_moderator=1 WHERE user
 ## Notes
 
 - **Updates** are wired (§9b): the box auto-updates to the latest `:release` image nightly, and clients
-  patch themselves at login against the shard-advertised version, via an automatically-reconciled delta
-  chain built from GitHub Releases (no admin update-generator step required).
-- **Backups:** the `mariadb_data` volume (DB) and `docker/nfs/` (lots/objects) are your state — snapshot both.
+  that are behind the shard-advertised version are updated by the OpenSO Launcher from GitHub Releases
+  (no admin update-generator step required).
+- **Backups:** the `mariadb_data` volume (DB) and `docker/nfs/` (lots/objects) are your state.
+  `openso-backup.sh` dumps both nightly and before every image swap (see "Backups" above).
 - **Constraints (from the brief):** no cash donations, never redistribute TSO/copyrighted assets (hosts
   supply their own), keep the build open-source (MPL).
