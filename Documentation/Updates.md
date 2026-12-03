@@ -14,7 +14,15 @@ The builtin updater is a simple additional application called `update.exe` that 
 
 Updating the server is a little more complicated - you either do it manually by extracting your new build files over the game, or by using the more complicated delta patch system built into the game. See below for more information.
 
-> **Platform note.** The in-game updater (`update.exe`, the `fso_updates` delta chain, and the `updateUrl` /
+> **OpenSO: the in-game updater is retired.** Everything above describes FreeSO's `update.exe` flow and
+> is kept for reference. OpenSO clients do not patch themselves: on a version mismatch the game hands off
+> to the OpenSO Launcher (or tells the player to use it), and `update.exe` is no longer shipped. The
+> launcher verifies every download's hash, applies it transactionally and can roll back; the in-game
+> patcher did none of those. Clients released before this change still carry their own `update.exe` and
+> use it one last time to reach the first release without it, which is why the server keeps serving the
+> `fso_updates` chain and `updateUrl`.
+
+> **Platform note.** The legacy in-game updater (`update.exe`, the `fso_updates` delta chain, and the `updateUrl` /
 > `FSOUpdateUrl` payload) is **Windows-only** — it always ships a `win-x64` zip. Since the client sends its
 > RID at login, the server hands the update payload URL to Windows clients only; Linux/macOS clients are told
 > the target version but no package URL, and update through the OpenSO Launcher instead. Cross-platform
@@ -33,11 +41,9 @@ contract between the two is:
 - **Hand-off.** When such an install hits a version mismatch, the game starts the launcher with
   `--update-game` (working directory = the launcher's own folder) and exits cleanly. The Launcher then
   updates the game and relaunches it — the game never stages `PatchFiles/` or runs `update.exe`. If the
-  launcher can't be started, the game falls back to the legacy `update.exe` flow so the player isn't
-  stranded.
-- **Manual installs.** Installs without a valid marker are unchanged: they still download the update zip and
-  run `update.exe` exactly as before. `update.exe` remains shipped as the recovery path for non-Launcher
-  installs.
+  launcher can't be started, the player is returned to the login screen.
+- **Manual installs.** Installs without a valid marker are shown a notice to update through the OpenSO
+  Launcher (https://openso.org). Nothing is downloaded or patched from inside the game.
 
 ## Simple Updates
 

@@ -347,11 +347,14 @@ Recreate the container once (`docker compose up -d openso-server`) after pulling
 
 To **force** a plain restart (no image swap) off-schedule, use the same dialog with *Restart* instead.
 
-### Client patching (the game updates itself at login)
+### Client updates (through the launcher)
 
-At login the client compares its `version.txt` to the version the **shard advertises** and, if behind,
-downloads an update package — the full client zip, or an incremental patch if one exists for the gap (see
-below) — and relaunches via `update.exe`.
+At login the client compares its `version.txt` to the version the **shard advertises**. If they differ it
+hands off to the OpenSO Launcher, which installs the release the server is running (a hash-verified delta
+on Windows where one exists, otherwise the full package) and relaunches the game. The client no longer
+patches itself and `update.exe` is no longer shipped. Clients from before that change still use their own
+`update.exe` once, to reach the first release without it, so the `updateUrl` and delta chain described
+below stay in place for them.
 
 **The advertised version tracks the running server automatically — never set it by hand.** On every boot
 the city server writes its own `version.txt` into the shard row (`CityServer.cs` → `Shards.UpdateStatus`),
@@ -366,9 +369,8 @@ clients to "update" to a build the server isn't on — a patch loop. So patching
   client zip. (Deploy the image and publish the release together — if the server advertises `v0.2.2` but
   `releases/latest` is still `v0.2.1`, outdated clients download `v0.2.1` and never catch up.)
 
-A client already on the advertised version sees no prompt; an older one patches up to it. **Caveat:** that
-single URL is win-x64 — in-game patching targets Windows; Linux/macOS players update through the launcher
-(which is per-platform, see [update-manifest.md](../Documentation/update-manifest.md)).
+A client already on the advertised version sees no prompt. The launcher's per-platform packages are
+described in [update-manifest.md](../Documentation/update-manifest.md).
 
 **Delta patches are automatic, no admin step needed.** At every UserApi startup, `UpdateReconciler` scans
 this repo's GitHub Releases for semver (`vX.Y.Z`) tags and populates the `fso_updates` chain (full zip +
@@ -582,8 +584,8 @@ account is promoted (`UPDATE fso_users SET is_admin=1, is_moderator=1 WHERE user
 ## Notes
 
 - **Updates** are wired (§9b): the box auto-updates to the latest `:release` image nightly, and clients
-  patch themselves at login against the shard-advertised version, via an automatically-reconciled delta
-  chain built from GitHub Releases (no admin update-generator step required).
+  that are behind the shard-advertised version are updated by the OpenSO Launcher from GitHub Releases
+  (no admin update-generator step required).
 - **Backups:** the `mariadb_data` volume (DB) and `docker/nfs/` (lots/objects) are your state.
   `openso-backup.sh` dumps both nightly and before every image swap (see "Backups" above).
 - **Constraints (from the brief):** no cash donations, never redistribute TSO/copyrighted assets (hosts
