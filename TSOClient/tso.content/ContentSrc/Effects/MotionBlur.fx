@@ -15,6 +15,7 @@ float2 TileTexel;         // 1 / TileMax resolution              (NeighborMax)
 float2 ScreenSizePx;      // reconstruction output resolution in px
 float  ShutterScale;      // shutter fraction (0..1): velocity is per-frame, * this = exposure motion
 float  SubPx;             // "sub" dead zone: per-frame motion below this many output px produces no blur
+float  MaxBlurPx;         // longest blur, in output px. Keeps the taps close together (see BlurVel)
 float  TileJitter;        // NeighborMax lookup dither in tiles (hides the tile-grid seams on fast rotation)
 
 texture colorTex;
@@ -117,6 +118,17 @@ float2 SubVel(float2 v)
     return v * (max(magPx - SubPx, 0.0) / max(magPx, 1e-4));
 }
 
+// The exposure-time motion the reconstruction blurs along: dead zone, shutter, then a length cap.
+// Without the cap a fast camera move (the lot-to-city zoom moves every pixel by a large part of the
+// screen) spreads the taps over hundreds of pixels: slow, because every fetch misses the texture
+// cache, and wrong, because NeighborMax only knows about motion from the adjacent tiles.
+float2 BlurVel(float2 v)
+{
+    float2 e = SubVel(v) * ShutterScale;
+    float magPx = length(e * ScreenSizePx);
+    return e * (min(magPx, MaxBlurPx) / max(magPx, 1e-4));
+}
+
 float4 Reconstruction_PS(VSOut input) : COLOR0
 {
     float2 uv = input.Coord;
@@ -130,13 +142,13 @@ float4 Reconstruction_PS(VSOut input) : COLOR0
     // filter absorbs. Second IGN decorrelates the axes so the dither isn't a diagonal streak.
     float2 tileOfs = float2(jitter, IGN(uv * ScreenSizePx + 59.0) - 0.5) * (2.0 * TileJitter) * TileTexel;
     float4 nm = tex2Dlod(neighborMaxSampler, float4(uv + tileOfs, 0, 0));
-    float2 nmVel = SubVel(nm.rg) * ShutterScale;
+    float2 nmVel = BlurVel(nm.rg);
     float nmMagPx = length(nmVel * ScreenSizePx);
 
     if (nmMagPx < 0.5) return centerColor;
 
     float4 cVel4 = tex2Dlod(velocitySampler, float4(uv, 0, 0));
-    float2 cVel = SubVel((cVel4.a < 0.9) ? float2(0.0, 0.0) : cVel4.rg) * ShutterScale; // reactive band = static
+    float2 cVel = BlurVel((cVel4.a < 0.9) ? float2(0.0, 0.0) : cVel4.rg); // reactive band = static
     float cDepth = (cVel4.a < 0.5) ? 1.0 : cVel4.b;          // unwritten center = far bg
     float cMagPx = max(length(cVel * ScreenSizePx), 0.5);
 
@@ -151,7 +163,7 @@ float4 Reconstruction_PS(VSOut input) : COLOR0
         float2 sampUV = uv + nmVel * t;
 
         float4 sVel4 = tex2Dlod(velocitySampler, float4(sampUV, 0, 0));
-        float2 sVel = SubVel((sVel4.a < 0.9) ? float2(0.0, 0.0) : sVel4.rg) * ShutterScale; // reactive band = static
+        float2 sVel = BlurVel((sVel4.a < 0.9) ? float2(0.0, 0.0) : sVel4.rg); // reactive band = static
         float sDepth = (sVel4.a < 0.5) ? 1.0 : sVel4.b;     // unwritten sample = far bg
         float sMagPx = max(length(sVel * ScreenSizePx), 0.5);
 

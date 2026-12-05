@@ -63,6 +63,8 @@ namespace FSO.LotView.Utils
             // shutter fraction 0..1; velocity is per-frame, so blur length tracks frame time
             effect.Parameters["ShutterScale"]?.SetValue(WorldConfig.Current.MotionBlurAmount);
             effect.Parameters["SubPx"]?.SetValue(SubPx);
+            // cap the blur length at 4% of the screen height (never under two tiles' worth of pixels)
+            effect.Parameters["MaxBlurPx"]?.SetValue(System.Math.Max(2f * PPXDepthEngine.MB_TILE_SIZE, 0.04f * gd.Viewport.Height));
             effect.Parameters["TileJitter"]?.SetValue(TileJitter);
             ApplyAndDraw(gd, effect, "Reconstruction", verts);
         }
