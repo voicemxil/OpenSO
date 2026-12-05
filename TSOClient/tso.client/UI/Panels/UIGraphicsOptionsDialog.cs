@@ -75,6 +75,13 @@ namespace FSO.Client.UI.Panels
             ("MSAA 8×",             8, 0, 0),
         };
 
+        // Vista V3 replaces both Cosmic resolves wherever it runs (D3D11 compute on Windows DirectX): the
+        // temporal AA entry and the temporal upscaler are labelled Vista V3 there, and Cosmic TAA Lite is
+        // hidden (Vista ignores TAALite). Elsewhere the Cosmic entries stay as they are.
+        private static bool Vista => FSO.Common.Rendering.VistaUpscaler.Supported(GameFacade.GraphicsDevice);
+        private static string TemporalAAName => Vista ? "Vista V3" : "Cosmic TAA";
+        private static string TemporalUpscalerName => Vista ? "Vista V3" : "Cosmic TAAU";
+
         // --- pages and rows -------------------------------------------------------------------------
         private class Row
         {
@@ -235,8 +242,8 @@ namespace FSO.Client.UI.Panels
             // Upscaler for render scale < 1: FSR 1 (spatial) vs Cosmic TAAU. TAAU needs TAA's
             // history/velocity, so its entry is only selectable while TAA is on.
             UpscalerCombo = ComboRow("Upscaler",
-                "How the lower-resolution 3D image is scaled up to the window. Cosmic TAAU needs Cosmic TAA anti-aliasing.",
-                new[] { "FSR 1", "Sharp Bilinear", "Cosmic TAAU" }, new[] { 0, 2, 1 },
+                $"How the lower-resolution 3D image is scaled up to the window. {TemporalUpscalerName} needs {TemporalAAName} anti-aliasing.",
+                new[] { "FSR 1", "Sharp Bilinear", TemporalUpscalerName }, new[] { 0, 2, 1 },
                 v =>
                 {
                     // TAAU is unselectable while TAA is off; coerce if it slips through (e.g. keys)
@@ -264,11 +271,15 @@ namespace FSO.Client.UI.Panels
             // Unified AA selector; MSAA tiers capped to the GPU max. Value = index into AAModes.
             var aaNames = new List<string>();
             var aaValues = new List<int>();
+            bool vista = Vista;
             for (int i = 0; i < AAModes.Length; i++)
+            {
+                if (vista && AAModes[i].taa == 2) continue; // no Lite tier under Vista
                 if (AAModes[i].msaa == 0 || (FSOEnvironment.MSAASupport && AAModes[i].msaa <= FSOEnvironment.MaxMSAA))
-                { aaNames.Add(AAModes[i].label); aaValues.Add(i); }
+                { aaNames.Add(AAModes[i].taa == 1 ? TemporalAAName : AAModes[i].label); aaValues.Add(i); }
+            }
             AACombo = ComboRow("Method",
-                "Smooths jagged edges. FXAA and SMAA are cheap; Cosmic TAA is temporal and also enables Cosmic TAAU upscaling; MSAA smooths geometry edges only.",
+                $"Smooths jagged edges. FXAA and SMAA are cheap; {TemporalAAName} is temporal and also enables {TemporalUpscalerName} upscaling; MSAA smooths geometry edges only.",
                 aaNames.ToArray(), aaValues.ToArray(), OnAAMode);
             // The engine zeroes 3D MSAA while SSAO is on (World.ChangeAAMode: a multisampled G-buffer
             // resolve averages depth/normals at exactly the silhouettes AO needs clean) — say so, or MSAA
@@ -703,7 +714,7 @@ namespace FSO.Client.UI.Panels
             var s = GlobalSettings.Default;
             if (s.TAA)
                 for (int i = 0; i < AAModes.Length; i++)
-                    if (AAModes[i].taa == (s.TAALite ? 2 : 1)) return i;
+                    if (AAModes[i].taa == ((s.TAALite && !Vista) ? 2 : 1)) return i;
             int postAA = NormalizedPostAA(s.PostAA);
             for (int i = 0; i < AAModes.Length; i++)
                 if (AAModes[i].msaa == s.MSAALevel && AAModes[i].postAA == postAA && AAModes[i].taa == 0) return i;
@@ -778,7 +789,7 @@ namespace FSO.Client.UI.Panels
             {
                 new UIComboboxItem { Name = "FSR 1", Value = 0 },
                 new UIComboboxItem { Name = "Sharp Bilinear", Value = 2 },
-                new UIComboboxItem { Name = "Cosmic TAAU", Value = 1, Disabled = !s.TAA },
+                new UIComboboxItem { Name = TemporalUpscalerName, Value = 1, Disabled = !s.TAA },
             };
             // TAAU displays as FSR 1 while TAA is off (the render path falls back to EASU in that state too)
             Select(UpscalerCombo, (s.Upscaler == 1 && !s.TAA) ? 0 : s.Upscaler);

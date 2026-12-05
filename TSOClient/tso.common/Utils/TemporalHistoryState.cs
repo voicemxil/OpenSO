@@ -34,7 +34,16 @@ namespace FSO.Common.Utils
             Full = 0,  // TAA_Core: meta = N / velocity encode / oscillation pack
             Lite = 1,  // TAALite: lighter meta contract
             Debug = 2, // TAADebug: meta GB+A repurposed for diagnostics
+            External = 3, // Vista V3: history lives in the backend's own textures (see External)
         }
+
+        /// <summary>
+        /// The resolve keeps its history outside this class (Vista V3's backend textures). The
+        /// ping-pong targets stay unallocated, but the bookkeeping still runs: invalidations,
+        /// presenter switches, layout/grid changes and frame gaps all make BeginResolve return true,
+        /// which the external resolve turns into its own reset.
+        /// </summary>
+        public bool External { get; set; }
 
         private RenderTarget2D HistoryA, HistoryB; // RGB color, A packed depth
         private RenderTarget2D MetaA, MetaB;
@@ -117,7 +126,7 @@ namespace FSO.Common.Utils
         /// </summary>
         public bool BeginResolve(GraphicsDevice gd, in TemporalFrameContract c)
         {
-            if (HistoryA == null) return false;
+            if (HistoryA == null && !External) return false;
             if (_HasContents)
             {
                 if (c.Tier != _Tier || c.Upscale != _Upscale)

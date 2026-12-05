@@ -39,6 +39,13 @@
     <EmbeddedResource Include="Icon.bmp">
       <LogicalName>Icon.bmp</LogicalName>
     </EmbeddedResource>
+    <!-- Vista V3 compute shaders, compiled at runtime by d3dcompiler_47 (VistaD3D11.cs) -->
+    <EmbeddedResource Include="Rendering\Vista\vista3.hlsl">
+      <LogicalName>Vista.vista3.hlsl</LogicalName>
+    </EmbeddedResource>
+    <EmbeddedResource Include="Rendering\Vista\VistaIO.hlsl">
+      <LogicalName>Vista.VistaIO.hlsl</LogicalName>
+    </EmbeddedResource>
   </ItemGroup>
 
   <ItemGroup>
