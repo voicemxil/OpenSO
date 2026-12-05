@@ -7,7 +7,7 @@ namespace FSO.LotView.Utils
 {
     /// <summary>
     /// Vista V3 temporal resolve: runs as PPXDepthEngine.TAAFunc in place of TAAResolve when the
-    /// platform has a Vista backend (D3D11 compute on Windows DirectX). Same slots and output plumbing
+    /// platform has a Vista backend (D3D11 compute on DirectX, VistaGL on OpenGL). Same slots and output plumbing
     /// as TAAResolve: in the upscale slot (TAAUpscaleMode) it reconstructs native resolution from the
     /// render-res frame; in the native slot it anti-aliases 1:1.
     ///

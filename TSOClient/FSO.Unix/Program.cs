@@ -30,6 +30,8 @@ namespace FSO.Unix
 
             if ((new FSOProgram()).InitWithArguments(args))
             {
+                // Vista V3 on OpenGL fragment shaders (MonoGame DesktopGL's context)
+                FSO.Common.Rendering.VistaUpscaler.CreateBackend = (gd) => new FSO.Common.Rendering.VistaGL(gd);
                 var startProxy = new GameStartProxy();
                 startProxy.Start(false);
             }

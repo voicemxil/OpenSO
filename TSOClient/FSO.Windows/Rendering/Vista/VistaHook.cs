@@ -14,9 +14,9 @@ namespace FSO.Windows.Rendering.Vista
         [MethodImpl(MethodImplOptions.NoInlining)]
         public static void Register()
         {
-            // D3D11 compute on MonoGame's DirectX device (not under WindowsGL)
+            // D3D11 compute on MonoGame's DirectX device; fragment shaders under WindowsGL (-gl)
             Common.Rendering.VistaUpscaler.CreateBackend = (gd) =>
-                Common.FSOEnvironment.DirectX ? new VistaD3D11(gd) : null;
+                Common.FSOEnvironment.DirectX ? new VistaD3D11(gd) : new Common.Rendering.VistaGL(gd);
         }
     }
 }

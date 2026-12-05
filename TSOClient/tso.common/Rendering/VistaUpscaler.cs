@@ -23,7 +23,7 @@ namespace FSO.Common.Rendering
         public bool Reset;
     }
 
-    /// <summary>A platform implementation of Vista V3 (D3D11 compute on Windows).</summary>
+    /// <summary>A platform implementation of Vista V3 (D3D11 compute on Windows DirectX, fragment shaders on OpenGL).</summary>
     public interface IVistaBackend : IDisposable
     {
         /// <summary>The device can run Vista (it may still be compiling shaders: see Ready).</summary>
@@ -55,7 +55,7 @@ namespace FSO.Common.Rendering
         /// <summary>The backend for this device, created on first use. Null when there is none.</summary>
         public static IVistaBackend Get(GraphicsDevice gd)
         {
-            if (gd == null || CreateBackend == null || _Failed) return null;
+            if (gd == null || CreateBackend == null || _Failed || VistaSettings.Off) return null;
             if (_Backend != null && _BackendGD == gd) return _Backend;
             _Backend?.Dispose();
             _Backend = null;
