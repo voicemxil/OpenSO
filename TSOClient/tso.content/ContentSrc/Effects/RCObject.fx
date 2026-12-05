@@ -306,7 +306,7 @@ VelocityPSOutput psDirRCV(VertexOutV v)
 	float pctAmbient;
 	o.color = rcDirColor(v.base, pctAmbient);
 	o.velocity = VelocityOut(v.currClip, v.prevClip);
-	o.normal = float4(normalize(v.base.normal), 0.5 + 0.5 * pctAmbient);
+	o.normal = AmbientNormal(v.base.normal, pctAmbient);
 	return o;
 }
 

@@ -5,7 +5,11 @@
 // motion blur, AO) asked for the extra targets. C# picks the velocity technique only when one did.
 //
 //   COLOR1 (velocity): rg = screen-space motion in UV units, b = linear view distance, a = 1 (written)
-//   COLOR2 (normal):   rgb = world normal, a = 0 for "no geometry", else 0.5 + 0.5 * ambient light fraction
+//   COLOR2 (normal):   a = 1 for geometry, 0 for none. rgb = world normal scaled by
+//                      0.5 + 0.5 * ambient light fraction (see AmbientNormal).
+//
+// Every extra output has alpha 1 (overwrite) or 0 (leave alone). The draws use ordinary alpha blending
+// on all targets, each with its own alpha, so those are the only two values that survive it intact.
 
 // Current-frame TAA jitter (NDC). It is baked into the current view-projection, so it is subtracted
 // here to keep velocity jitter-free. The previous view-projection is supplied un-jittered.
@@ -30,6 +34,13 @@ float2 ComputeVelocity(float4 curr, float4 prev)
 
 // Normalized linear view distance: clip.w / far plane (BasicCamera.FarPlane = 800).
 float PackDepth(float4 clip) { return saturate(clip.w / 800.0); }
+
+// The fraction of a surface's light that is non-directional rides in the normal's length, so the AO
+// composite can avoid darkening sun- or lamp-lit surfaces. 1 = fully ambient.
+float4 AmbientNormal(float3 normal, float ambientFraction)
+{
+    return float4(normalize(normal) * (0.5 + 0.5 * ambientFraction), 1);
+}
 
 float4 VelocityOut(float4 currClip, float4 prevClip)
 {

@@ -478,7 +478,7 @@ VitaVertexOutV vsVitaboyV(VitaVertexIn v)
     return result;
 }
 
-VelocityPSOutput vitaboyVelocityOut(VitaVertexOutV v, float4 color, float normalAlpha)
+VelocityPSOutput vitaboyVelocityOut(VitaVertexOutV v, float4 color, float ambientFraction)
 {
     // Fringe texels (alpha~0) must not stamp velocity or depth: the colour blend leaves them
     // invisible, but the velocity write is opaque.
@@ -486,7 +486,7 @@ VelocityPSOutput vitaboyVelocityOut(VitaVertexOutV v, float4 color, float normal
     VelocityPSOutput o;
     o.color = color;
     o.velocity = VelocityOut(v.currClip, v.prevClip);
-    o.normal = float4(normalize(v.base.normal), normalAlpha);
+    o.normal = AmbientNormal(v.base.normal, ambientFraction);
     return o;
 }
 
@@ -499,7 +499,7 @@ VelocityPSOutput psVitaboyDirV(VitaVertexOutV v)
 {
     float pctAmbient;
     float4 color = vitaboyDirColor(v.base, pctAmbient);
-    return vitaboyVelocityOut(v, color, 0.5 + 0.5 * pctAmbient);
+    return vitaboyVelocityOut(v, color, pctAmbient);
 }
 
 // With advanced lighting off the lightmap is not maintained, so this uses the flat stock shader.
