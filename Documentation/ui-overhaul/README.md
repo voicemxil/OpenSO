@@ -81,6 +81,8 @@ The owner's answers to the first round of questions:
 9. **Person page actions move to the footer.** For another Sim the old Options tab goes: Message, Find on
    map and Visit lot are footer buttons, Admit, Ban and Invite sit in a "Your lot" card, Bookmark is the star
    in the header and Ignore a link (screen 6). The page keeps Bio, Skills, Jobs and Relationships.
+10. **Simple interaction animations.** Controls and panels respond with short, light motion (see "Motion"
+    under the foundation). Nothing flashy, nothing that slows the player down.
 
 ### Open design questions
 
@@ -144,6 +146,16 @@ its own discussion.
    grid with virtualised scrolling, tooltip, side sheet and drawer, toast.
 5. **Icons**: one vector icon set packed into an atlas, replacing per-button sprites.
 6. **Input**: keyboard focus and navigation, and consistent hover, pressed and disabled states.
+7. **Motion**: simple animations for interaction, built on the existing `UITween` (which already animates
+   any numeric property with easing, and is used in a dozen panels today). Durations and easing live in the
+   theme. The first set:
+   - buttons, tabs and list rows fade their colour on hover and dip slightly when pressed;
+   - side sheets and drawers slide in from their edge; windows and dialogs fade and grow a little on open;
+   - the active tab's highlight slides to the new tab; need and skill bars ease to their new value;
+   - toasts and new-mail badges pop in; queue items keep their current slide-in from the pie menu;
+   - a dragged plug-in panel or chat window snaps to its docking position.
+   Every animation stays under about 200 ms, never blocks input, and can be turned off with a "reduce
+   motion" setting.
 
 ## Phases
 
@@ -167,7 +179,7 @@ design questions").
 
 ### Phase 1: foundation
 
-Build the six pieces listed above, and prove them by rebuilding **one small real panel** end to end (the
+Build the seven pieces listed above, and prove them by rebuilding **one small real panel** end to end (the
 options dialog's audio page is a good size) behind a flag.
 
 Done when: that panel works on Windows (DirectX) and macOS and Linux (OpenGL) at 100%, 150% and 200% scale,
@@ -218,7 +230,9 @@ sprite-skin code paths that nothing uses are removed.
 ## Risks and open questions
 
 - **Performance**: panels are cached to render targets today (`UICachedContainer`). The vector-drawn
-  surfaces must work inside that cache, and layout must not re-run every frame.
+  surfaces must work inside that cache, and layout must not re-run every frame. Animations should move,
+  fade or scale the cached image of a panel rather than redraw its contents each frame; a hover effect that
+  invalidates a whole panel's cache would cost more than it is worth.
 - **Shaders on two backends**: compiled shaders are committed and built by CI on Windows; a local macOS
   build needs CI's OpenGL output. The foundation's shader work follows the same route.
 - **Object plug-in interfaces** are the largest single block and the least uniform. Their cost is unknown
