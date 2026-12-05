@@ -851,7 +851,27 @@ namespace FSO.LotView.Components
                         device.SetVertexBuffer(dg.VertexBuffer);
                         device.Indices = dg.IndexBuffer;
 
-                        Effect.SetTechnique(GrassTechniques.DrawBase);
+                        // Inside the 3D velocity pass roofs write velocity like the terrain does. The
+                        // parallax roof shader writes colour only, so it draws with the extra targets off.
+                        var velocityRT = PPXDepthEngine.GetVelocityTarget();
+                        bool roofVelocity = PPXDepthEngine.VelocityPassActive && velocityRT != null
+                            && world.CameraMode == CameraRenderMode._3D && !enableParallax;
+                        if (roofVelocity)
+                        {
+                            PPXDepthEngine.BindVelocityMRT(device, velocityRT);
+                            Effect.ViewProjection = world.View * world.Projection;
+                            Effect.JitterNDC = world.TAAJitter;
+                            var prevVP = world.PreviousViewProjection;
+                            if (world.Cameras.ModelTranslation.HasValue)
+                                prevVP = Matrix.CreateTranslation(-world.Cameras.ModelTranslation.Value) * prevVP;
+                            Effect.PreviousViewProjection = prevVP;
+                            Effect.SetTechnique(GrassTechniques.DrawBaseWithVelocity);
+                        }
+                        else
+                        {
+                            PPXDepthEngine.ColorOnly(device);
+                            Effect.SetTechnique(GrassTechniques.DrawBase);
+                        }
                         var pass = Effect.CurrentTechnique.Passes[(world.CameraMode == CameraRenderMode._3D)?pass3d:pass2d];
                         pass.Apply();
                         device.DrawIndexedPrimitives(PrimitiveType.TriangleList, 0, 0, dg.NumPrimitives);

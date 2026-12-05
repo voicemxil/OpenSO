@@ -466,6 +466,31 @@ technique DisabledDraw
 	}
 }
 
+// Greyed-out objects drawn while the velocity targets are bound.
+VelocityPSOutput psDisabledRCV(VertexOutV v)
+{
+	VelocityPSOutput o;
+	float4 color = psDisabledRC(v.base);
+	o.color = color;
+	o.velocity = VelocityOut(v.currClip, v.prevClip);
+	o.normal = float4(normalize(v.base.normal), 1);
+	return o;
+}
+
+technique DisabledDrawWithVelocity
+{
+	pass Pass1
+	{
+#if SM4
+		VertexShader = compile vs_4_0_level_9_3 vsRCV();
+		PixelShader = compile ps_4_0_level_9_3 psDisabledRCV();
+#else
+		VertexShader = compile vs_3_0 vsRCV();
+		PixelShader = compile ps_3_0 psDisabledRCV();
+#endif;
+	}
+}
+
 technique WallDraw
 {
 	pass Pass1

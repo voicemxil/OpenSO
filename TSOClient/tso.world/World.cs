@@ -832,6 +832,8 @@ namespace FSO.LotView
             State._2D.ResetMatrices(device.Viewport.Width, device.Viewport.Height);
 
             device.DepthStencilState = DepthStencilState.Default;
+            // One velocity pass for the whole 3D world draw (see PPXDepthEngine.BeginVelocityPass).
+            if (State.CameraMode == CameraRenderMode._3D) PPXDepthEngine.BeginVelocityPass();
             if (State.CameraMode == CameraRenderMode._3D) Static?.DrawBg(State.Device, State, SkyBounds, false);
             Architecture.Draw2D(device, State);
             Static?.Draw(State);
@@ -839,6 +841,7 @@ namespace FSO.LotView
             Entities.DrawAvatars(device, State);
             Entities.Draw(device, State);
             Entities.DrawAvatarTransparency(device, State);
+            PPXDepthEngine.EndVelocityPass(device);
 
             Blueprint?.SM64?.Draw(device, State);
 

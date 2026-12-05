@@ -566,8 +566,7 @@ namespace FSO.LotView.Components
 
             if (terrainUseVelocity)
             {
-                if (savedRTs != null && savedRTs.Length > 0) device.SetRenderTargets(savedRTs);
-                else device.SetRenderTarget(FSO.Common.Utils.PPXDepthEngine.GetBackbuffer());
+                FSO.Common.Utils.PPXDepthEngine.ReleaseVelocityMRT(device, savedRTs);
                 if (savedBlend != null) device.BlendState = savedBlend;
             }
 
@@ -661,6 +660,7 @@ namespace FSO.LotView.Components
 
                 if (GridPrimitives > 0 && world.BuildMode > 0)
                 {
+                    FSO.Common.Utils.PPXDepthEngine.ColorOnly(device); // the grid shader writes colour only
                     RenderTargetBinding[] rts = null;
                     if (FSOEnvironment.UseMRT)
                     {

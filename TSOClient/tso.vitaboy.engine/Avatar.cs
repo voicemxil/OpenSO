@@ -428,7 +428,8 @@ namespace FSO.Vitaboy
                 //effect.Parameters["FloorHeight"].SetValue((float)(Math.Floor(Position.Y/2.95)*2.95 + 0.05));
                 effect.Parameters["LightPosition"].SetValue(light);
                 var oldTech = effect.CurrentTechnique;
-                effect.CurrentTechnique = effect.Techniques[4];
+                // while the velocity targets are bound, use the shadow variant that leaves them untouched
+                effect.CurrentTechnique = (velocityTech ? effect.Techniques["ShadowWithVelocity"] : null) ?? effect.Techniques[4];
                 effect.CurrentTechnique.Passes[0].Apply();
                 device.DepthStencilState = DepthStencilState.DepthRead;
                 device.SetVertexBuffer(ShadBuf);
@@ -450,7 +451,8 @@ namespace FSO.Vitaboy
             var headObj = HeadObject;
             if (headObj == null) return;
             var oldTech = effect.CurrentTechnique;
-            effect.CurrentTechnique = effect.Techniques[6];
+            // while the velocity targets are bound, use the head object variant that writes velocity too
+            effect.CurrentTechnique = (oldTech.Name.StartsWith("DrawWithVelocity") ? effect.Techniques["HeadObjectWithVelocity"] : null) ?? effect.Techniques[6];
             device.RasterizerState = RasterizerState.CullClockwise;
 
             var trans = Matrix.Invert(effect.Parameters["View"].GetValueMatrix()).Translation;

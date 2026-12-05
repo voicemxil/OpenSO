@@ -549,3 +549,63 @@ technique DrawWithVelocityFlat
 #endif;
     }
 }
+
+// ---------------------------------------------------------------------------- pass-safe extras
+// Shadows and head objects draw while the velocity targets are bound (between avatars), so they need
+// three outputs too. Appended last: the techniques above are selected by index, these two by name.
+
+// The shadow only darkens colour. Alpha 0 on the other two outputs leaves velocity and normal as
+// they were under the shadow's alpha blend.
+VelocityPSOutput psShadowV(ShadVertexOut v)
+{
+    VelocityPSOutput o;
+    float4 color = psShadow(v);
+    o.color = color;
+    o.velocity = float4(0, 0, 0, 0);
+    o.normal = float4(0, 0, 0, 0);
+    return o;
+}
+
+technique ShadowWithVelocity
+{
+    pass Pass1
+    {
+#if SM4
+        VertexShader = compile vs_4_0 vsShadow();
+        PixelShader = compile ps_4_0 psShadowV();
+#else
+        VertexShader = compile vs_3_0 vsShadow();
+        PixelShader = compile ps_3_0 psShadowV();
+#endif;
+    }
+}
+
+// Head objects get camera motion only: their own previous transform is not tracked.
+VitaVertexOutV vsHeadObjectV(FSOMVertexIn v)
+{
+    VitaVertexOutV result;
+    result.base = vsHeadObject(v);
+    result.currClip = result.base.position;
+    result.prevClip = mul(result.base.modelPos, PreviousViewProjection);
+    return result;
+}
+
+VelocityPSOutput psHeadObjectV(VitaVertexOutV v)
+{
+    float4 color = psHeadObject(v.base);
+    return vitaboyVelocityOut(v, color, 1);
+}
+
+technique HeadObjectWithVelocity
+{
+    pass Pass1
+    {
+#if SM4
+        VertexShader = compile vs_4_0 vsHeadObjectV();
+        PixelShader = compile ps_4_0 psHeadObjectV();
+#else
+        VertexShader = compile vs_3_0 vsHeadObjectV();
+        PixelShader = compile ps_3_0 psHeadObjectV();
+#endif;
+    }
+}

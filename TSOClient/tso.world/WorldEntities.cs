@@ -81,11 +81,7 @@ namespace FSO.LotView
 
             DrawObjBuf(gd, state, pxOffset, useVelocity);
 
-            if (useVelocity)
-            {
-                if (savedRTs != null && savedRTs.Length > 0) gd.SetRenderTargets(savedRTs);
-                else gd.SetRenderTarget(FSO.Common.Utils.PPXDepthEngine.GetBackbuffer());
-            }
+            if (useVelocity) FSO.Common.Utils.PPXDepthEngine.ReleaseVelocityMRT(gd, savedRTs);
             //if (false)
             //{
                 //foreach (var sub in Blueprint.SubWorlds) sub.SubDraw(gd, state, (pxOffsetSub) => sub.Entities.StaticDraw(gd, state, pxOffsetSub));
@@ -145,10 +141,7 @@ namespace FSO.LotView
                 if (avatar.Level <= state.Level) avatar.Draw(gd, state);
             }
 
-            if (useVelocity)
-            {
-                gd.SetRenderTarget(FSO.Common.Utils.PPXDepthEngine.GetBackbuffer());
-            }
+            if (useVelocity) FSO.Common.Utils.PPXDepthEngine.ReleaseVelocityMRT(gd, null);
 
             gd.RasterizerState = RasterizerState.CullNone;
         }
@@ -224,10 +217,11 @@ namespace FSO.LotView
             _DynamicDrawScratch.AddRange(dyn);
             DrawObjectsBatched(gd, state, _DynamicDrawScratch, useVelocity);
 
+            // 2D sprites, particles and debug lines below write colour only
             if (useVelocity)
             {
-                // restore single-RT so subsequent draws don't write MRT1
-                gd.SetRenderTarget(FSO.Common.Utils.PPXDepthEngine.GetBackbuffer());
+                if (FSO.Common.Utils.PPXDepthEngine.VelocityPassActive) FSO.Common.Utils.PPXDepthEngine.ColorOnly(gd);
+                else gd.SetRenderTarget(FSO.Common.Utils.PPXDepthEngine.GetBackbuffer());
             }
 
             _2d.EndImmediate();

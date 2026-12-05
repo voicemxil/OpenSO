@@ -306,8 +306,60 @@ namespace FSO.Common.Utils
         {
             BindVelocityMRT(gd, Backbuffer, velocityRT);
         }
+        // ---- The velocity pass ----
+        // Switching away from a multisampled target makes MonoGame resolve it, so binding and unbinding
+        // the velocity targets around every draw group costs a full-screen resolve of every bound target
+        // each time. Instead the 3D world draw declares one pass: velocity-writing draws bind the targets
+        // (a no-op when they already are) and leave them bound; a draw whose shader writes colour only
+        // calls ColorOnly first. The targets go back to colour-only once, at the end of the pass.
+        public static bool VelocityPassActive { get; private set; }
+
+        /// <summary>Start of the 3D world draw. Nothing is bound until a draw asks for it.</summary>
+        public static void BeginVelocityPass()
+        {
+            VelocityPassActive = GetVelocityTarget() != null;
+        }
+
+        /// <summary>End of the 3D world draw: back to colour-only.</summary>
+        public static void EndVelocityPass(GraphicsDevice gd)
+        {
+            if (!VelocityPassActive) return;
+            ColorOnly(gd);
+            VelocityPassActive = false;
+        }
+
+        private static bool VelocityMRTBound(GraphicsDevice gd)
+        {
+            if (VelocityTarget == null) return false;
+            var rts = gd.GetRenderTargets();
+            return rts.Length > 1 && rts[1].RenderTarget == VelocityTarget;
+        }
+
+        /// <summary>
+        /// Call before a draw inside the velocity pass whose shader only writes colour (it would
+        /// otherwise put that colour into the velocity and normal targets as well).
+        /// </summary>
+        public static void ColorOnly(GraphicsDevice gd)
+        {
+            if (!VelocityPassActive || !VelocityMRTBound(gd)) return;
+            gd.SetRenderTarget((RenderTarget2D)gd.GetRenderTargets()[0].RenderTarget);
+        }
+
+        /// <summary>
+        /// Call after a velocity-writing draw, with the targets that were bound before it. Inside the
+        /// velocity pass the targets stay bound for the next draw; outside it they are restored.
+        /// </summary>
+        public static void ReleaseVelocityMRT(GraphicsDevice gd, RenderTargetBinding[] saved)
+        {
+            if (VelocityPassActive) return;
+            if (saved != null && saved.Length > 0) gd.SetRenderTargets(saved);
+            else gd.SetRenderTarget(Backbuffer);
+        }
+
         public static void BindVelocityMRT(GraphicsDevice gd, RenderTarget2D colorRT, RenderTarget2D velocityRT)
         {
+            var current = gd.GetRenderTargets();
+            if (current.Length == (NormalTarget != null ? 3 : 2) && current[0].RenderTarget == colorRT && current[1].RenderTarget == velocityRT) return;
             if (NormalTarget != null) gd.SetRenderTargets(colorRT, velocityRT, NormalTarget);
             else gd.SetRenderTargets(colorRT, velocityRT);
         }

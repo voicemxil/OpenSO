@@ -364,7 +364,11 @@ namespace FSO.LotView.RC
             effect.Level = (float)(state.Level - 0.999f);
             //effect.Parameters["CutawayTex"].SetValue(Cutaway);
             //effect.Parameters["CurrentLevel"].SetValue(state.Level - 1);
-            if (GroupsByTexture.Count < state.Level) return;
+            if (GroupsByTexture.Count < state.Level)
+            {
+                if (useVelocity) FSO.Common.Utils.PPXDepthEngine.ReleaseVelocityMRT(gd, savedRTs);
+                return;
+            }
 
             for (int i = 0; i < state.Level; i++)
             {
@@ -390,11 +394,7 @@ namespace FSO.LotView.RC
                     }
                 }
             }
-            if (useVelocity)
-            {
-                if (savedRTs != null && savedRTs.Length > 0) gd.SetRenderTargets(savedRTs);
-                else gd.SetRenderTarget(FSO.Common.Utils.PPXDepthEngine.GetBackbuffer());
-            }
+            if (useVelocity) FSO.Common.Utils.PPXDepthEngine.ReleaseVelocityMRT(gd, savedRTs);
             if (!gd.RasterizerState.ScissorTestEnable) gd.RasterizerState = RasterizerState.CullNone;
         }
 

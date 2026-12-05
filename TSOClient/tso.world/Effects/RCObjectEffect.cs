@@ -172,5 +172,6 @@ namespace FSO.LotView.Effects
         WallDrawWithVelocity, //walls with velocity output for motion blur / TAA
         DrawInstanced, //GPU-instanced variant of Draw - per-instance World read from stream-1 vertex data
         DrawInstancedWithVelocity, //GPU-instanced variant of DrawWithVelocity
+        DisabledDrawWithVelocity, //DisabledDraw for use while the velocity targets are bound
     }
 }

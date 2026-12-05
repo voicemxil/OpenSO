@@ -252,7 +252,7 @@ namespace FSO.LotView.Components
                 bbVel.CurrentTechnique.Passes[0].Apply();
                 gd.SetVertexBuffer(WorldContent.GetTextureVerts(gd));
                 gd.DrawPrimitives(PrimitiveType.TriangleStrip, 0, 2);
-                gd.SetRenderTargets(savedRTs);
+                FSO.Common.Utils.PPXDepthEngine.ReleaseVelocityMRT(gd, savedRTs);
                 gd.BlendState = savedBlend;
                 _PrevHeadlineWorld = newWorld;
                 _PrevHeadlineWorldValid = true;

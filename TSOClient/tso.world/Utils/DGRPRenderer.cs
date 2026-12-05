@@ -348,7 +348,12 @@ namespace FSO.LotView.Utils
                 }
             }
 
-            if (Room == 65533) effect.SetTechnique(RCObjectTechniques.DisabledDraw);
+            if (Room == 65533)
+            {
+                bool disabledVelocity = drawTech == RCObjectTechniques.DrawWithVelocity
+                    && effect.HasTechnique((int)RCObjectTechniques.DisabledDrawWithVelocity);
+                effect.SetTechnique(disabledVelocity ? RCObjectTechniques.DisabledDrawWithVelocity : RCObjectTechniques.DisabledDraw);
+            }
 
             int i = 0;
             foreach (var spr in Mesh.Geoms)

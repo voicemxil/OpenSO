@@ -451,7 +451,9 @@ namespace FSO.LotView.Components
                     gd.SetVertexBuffer(Verts);
                     gd.DrawIndexedPrimitives(PrimitiveType.TriangleList, 0, 0, PrimCount);
                 }
-                gd.SetRenderTargets(savedRTs); // unbind the MRT - the sun/moon below use BasicEffect (no velocity)
+                // the sun/moon below use BasicEffect (colour only)
+                if (PPXDepthEngine.VelocityPassActive) PPXDepthEngine.ColorOnly(gd);
+                else gd.SetRenderTargets(savedRTs);
                 gd.BlendState = BlendState.AlphaBlend;
                 _prevSkyMVP = domeMVPUnjit;
                 _prevSkyMVPValid = true;
