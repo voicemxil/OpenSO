@@ -609,3 +609,95 @@ technique HeadObjectWithVelocity
 #endif;
     }
 }
+
+// ---------------------------------------------------------------------------- Prepass
+// See VelocityCommon.fxh. Selected by name.
+PrepassPSOutput vitaboyPrepassOut(VitaVertexOutV v, float4 color, float ambientFraction)
+{
+    if (color.a < 0.01) discard;
+    PrepassPSOutput o;
+    o.velocity = VelocityOut(v.currClip, v.prevClip);
+    o.normal = AmbientNormal(v.base.normal, ambientFraction);
+    return o;
+}
+
+PrepassPSOutput psVitaboyPrepass(VitaVertexOutV v)
+{
+    float4 color = psVitaboyAdv(v.base);
+    return vitaboyPrepassOut(v, color, 1);
+}
+
+PrepassPSOutput psVitaboyDirPrepass(VitaVertexOutV v)
+{
+    float pctAmbient;
+    float4 color = vitaboyDirColor(v.base, pctAmbient);
+    return vitaboyPrepassOut(v, color, pctAmbient);
+}
+
+PrepassPSOutput psVitaboyFlatPrepass(VitaVertexOutV v)
+{
+    float4 color = psVitaboyNoSSAA(v.base);
+    return vitaboyPrepassOut(v, color, 1);
+}
+
+PrepassPSOutput psHeadObjectPrepass(VitaVertexOutV v)
+{
+    float4 color = psHeadObject(v.base);
+    return vitaboyPrepassOut(v, color, 1);
+}
+
+technique Prepass
+{
+    pass Pass1
+    {
+#if SM4
+        VertexShader = compile vs_4_0 vsVitaboyV();
+        PixelShader = compile ps_4_0 psVitaboyPrepass();
+#else
+        VertexShader = compile vs_3_0 vsVitaboyV();
+        PixelShader = compile ps_3_0 psVitaboyPrepass();
+#endif;
+    }
+}
+
+technique PrepassDirection
+{
+    pass Pass1
+    {
+#if SM4
+        VertexShader = compile vs_4_0 vsVitaboyV();
+        PixelShader = compile ps_4_0 psVitaboyDirPrepass();
+#else
+        VertexShader = compile vs_3_0 vsVitaboyV();
+        PixelShader = compile ps_3_0 psVitaboyDirPrepass();
+#endif;
+    }
+}
+
+technique PrepassFlat
+{
+    pass Pass1
+    {
+#if SM4
+        VertexShader = compile vs_4_0 vsVitaboyV();
+        PixelShader = compile ps_4_0 psVitaboyFlatPrepass();
+#else
+        VertexShader = compile vs_3_0 vsVitaboyV();
+        PixelShader = compile ps_3_0 psVitaboyFlatPrepass();
+#endif;
+    }
+}
+
+technique PrepassHeadObject
+{
+    pass Pass1
+    {
+#if SM4
+        VertexShader = compile vs_4_0 vsHeadObjectV();
+        PixelShader = compile ps_4_0 psHeadObjectPrepass();
+#else
+        VertexShader = compile vs_3_0 vsHeadObjectV();
+        PixelShader = compile ps_3_0 psHeadObjectPrepass();
+#endif;
+    }
+}

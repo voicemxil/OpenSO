@@ -1164,3 +1164,73 @@ technique DrawBladesWithVelocity
     }
 #endif
 }
+
+// ---------------------------------------------------------------------------- Prepass
+// See VelocityCommon.fxh. Terrain, floors, ceilings, pools and roofs. Every pass uses the same shaders:
+// the pass indices mirror DrawBase because callers pick passes by number, and parallax only moves
+// texels, not the surface. Grass blades are not drawn in the prepass; the ground under them is.
+PrepassPSOutput BasePS3DPrepass(GrassPSVTXv input)
+{
+    PrepassPSOutput o;
+    float4 color;
+    BasePS3D(input.base, color);
+    // the lot fades out at its edge; past half way it stops counting as a surface
+    clip(color.a - 0.5);
+    o.velocity = VelocityOut(input.currClip, input.prevClip);
+    o.normal = float4(normalize(input.base.Normal), 1);
+    return o;
+}
+
+technique PrepassBase
+{
+    pass MainPassSimple
+    {
+#if SM4
+        VertexShader = compile vs_4_0_level_9_1 GrassVSv();
+        PixelShader = compile ps_4_0_level_9_3 BasePS3DPrepass();
+#else
+        VertexShader = compile vs_3_0 GrassVSv();
+        PixelShader = compile ps_3_0 BasePS3DPrepass();
+#endif;
+    }
+    pass MainPass
+    {
+#if SM4
+        VertexShader = compile vs_4_0_level_9_1 GrassVSv();
+        PixelShader = compile ps_4_0_level_9_3 BasePS3DPrepass();
+#else
+        VertexShader = compile vs_3_0 GrassVSv();
+        PixelShader = compile ps_3_0 BasePS3DPrepass();
+#endif;
+    }
+    pass MainPass3D
+    {
+#if SM4
+        VertexShader = compile vs_4_0_level_9_1 GrassVSv();
+        PixelShader = compile ps_4_0_level_9_3 BasePS3DPrepass();
+#else
+        VertexShader = compile vs_3_0 GrassVSv();
+        PixelShader = compile ps_3_0 BasePS3DPrepass();
+#endif;
+    }
+    pass RoofParallax3D
+    {
+#if SM4
+        VertexShader = compile vs_4_0_level_9_1 GrassVSv();
+        PixelShader = compile ps_4_0_level_9_3 BasePS3DPrepass();
+#else
+        VertexShader = compile vs_3_0 GrassVSv();
+        PixelShader = compile ps_3_0 BasePS3DPrepass();
+#endif;
+    }
+    pass FloorParallax3D
+    {
+#if SM4
+        VertexShader = compile vs_4_0_level_9_1 GrassVSv();
+        PixelShader = compile ps_4_0_level_9_3 BasePS3DPrepass();
+#else
+        VertexShader = compile vs_3_0 GrassVSv();
+        PixelShader = compile ps_3_0 BasePS3DPrepass();
+#endif;
+    }
+}

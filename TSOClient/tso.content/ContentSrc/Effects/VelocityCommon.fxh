@@ -46,3 +46,13 @@ float4 VelocityOut(float4 currClip, float4 prevClip)
 {
     return float4(ComputeVelocity(currClip, prevClip), PackDepth(currClip), 1);
 }
+
+// ---- Prepass ----
+// The prepass draws the scene once, single-sampled, into velocity (COLOR0) and normal (COLOR1) before
+// the colour pass, which then uses the stock shaders alone. Prepass pixel shaders call the stock pixel
+// shader only for its alpha test.
+struct PrepassPSOutput
+{
+    float4 velocity : COLOR0;
+    float4 normal   : COLOR1;
+};

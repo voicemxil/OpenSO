@@ -69,3 +69,30 @@ technique DrawBillboard
 #endif
     }
 }
+
+// Prepass: velocity (COLOR0) and normal (COLOR1) only; the colour pass draws the stock billboard.
+struct PrepassOut { float4 velocity : COLOR0; float4 normal : COLOR1; };
+
+PrepassOut BillboardPrepassPS(VSOut input)
+{
+    PrepassOut o;
+    float4 c = tex2D(BillboardSampler, input.texCoord);
+    if (c.a < 0.01) discard;
+    o.velocity = float4(ComputeVelocity(input.currClip, input.prevClip), saturate(input.currClip.w / 800.0), 1.0);
+    o.normal = float4(0, 0, 0, 0); // no geometry: AO skips billboards
+    return o;
+}
+
+technique DrawBillboardPrepass
+{
+    pass MainPass
+    {
+#if SM4
+        VertexShader = compile vs_4_0 BillboardVS();
+        PixelShader  = compile ps_4_0 BillboardPrepassPS();
+#else
+        VertexShader = compile vs_3_0 BillboardVS();
+        PixelShader  = compile ps_3_0 BillboardPrepassPS();
+#endif
+    }
+}

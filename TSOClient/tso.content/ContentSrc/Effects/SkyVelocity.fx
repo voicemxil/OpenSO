@@ -94,3 +94,29 @@ technique DrawSky
 #endif
     }
 }
+
+// Prepass: velocity (COLOR0) and normal (COLOR1) only; the colour pass draws the stock sky.
+struct PrepassOut { float4 velocity : COLOR0; float4 normal : COLOR1; };
+
+PrepassOut SkyPrepassPS(VSOut input)
+{
+    PrepassOut o;
+    // depth = 1 (far); normal alpha 0 = no geometry, so AO skips the sky
+    o.velocity = float4(ComputeVelocity(input.currClip, input.prevClip), 1.0, 1.0);
+    o.normal = float4(0, 1, 0, 0);
+    return o;
+}
+
+technique DrawSkyPrepass
+{
+    pass MainPass
+    {
+#if SM4
+        VertexShader = compile vs_4_0 SkyVS();
+        PixelShader  = compile ps_4_0 SkyPrepassPS();
+#else
+        VertexShader = compile vs_3_0 SkyVS();
+        PixelShader  = compile ps_3_0 SkyPrepassPS();
+#endif
+    }
+}

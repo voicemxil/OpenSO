@@ -575,3 +575,118 @@ technique LMapDraw
 #endif;
 	}
 }
+
+// ---------------------------------------------------------------------------- Prepass
+// See VelocityCommon.fxh. Pass layout of Prepass / PrepassInstanced matches Draw / DrawInstanced.
+PrepassPSOutput psRCPrepass(VertexOutV v)
+{
+	PrepassPSOutput o;
+	float4 color = psRC(v.base); // alpha test only
+	o.velocity = VelocityOut(v.currClip, v.prevClip);
+	o.normal = float4(normalize(v.base.normal), 1);
+	return o;
+}
+
+PrepassPSOutput psDirRCPrepass(VertexOutV v)
+{
+	PrepassPSOutput o;
+	float pctAmbient;
+	float4 color = rcDirColor(v.base, pctAmbient); // alpha test and ambient fraction
+	o.velocity = VelocityOut(v.currClip, v.prevClip);
+	o.normal = AmbientNormal(v.base.normal, pctAmbient);
+	return o;
+}
+
+// Greyed-out objects have no alpha test.
+PrepassPSOutput psDisabledRCPrepass(VertexOutV v)
+{
+	PrepassPSOutput o;
+	o.velocity = VelocityOut(v.currClip, v.prevClip);
+	o.normal = float4(normalize(v.base.normal), 1);
+	return o;
+}
+
+PrepassPSOutput psWallRCPrepass(WallVertexOutV v)
+{
+	PrepassPSOutput o;
+	float4 color = psWallRC(v.base); // alpha test only
+	o.velocity = VelocityOut(v.currClip, v.prevClip);
+	o.normal = float4(normalize(cross(ddy(v.base.modelPos.xyz), ddx(v.base.modelPos.xyz))), 1);
+	return o;
+}
+
+technique Prepass
+{
+	pass Pass1
+	{
+#if SM4
+		VertexShader = compile vs_4_0_level_9_3 vsRCV();
+		PixelShader = compile ps_4_0_level_9_3 psRCPrepass();
+#else
+		VertexShader = compile vs_3_0 vsRCV();
+		PixelShader = compile ps_3_0 psRCPrepass();
+#endif;
+	}
+	pass PassDirectional
+	{
+#if SM4
+		VertexShader = compile vs_4_0_level_9_3 vsRCV();
+		PixelShader = compile ps_4_0_level_9_3 psDirRCPrepass();
+#else
+		VertexShader = compile vs_3_0 vsRCV();
+		PixelShader = compile ps_3_0 psDirRCPrepass();
+#endif;
+	}
+}
+
+technique PrepassInstanced
+{
+	pass Pass1
+	{
+#if SM4
+		VertexShader = compile vs_4_0_level_9_3 vsRCInstancedV();
+		PixelShader = compile ps_4_0_level_9_3 psRCPrepass();
+#else
+		VertexShader = compile vs_3_0 vsRCInstancedV();
+		PixelShader = compile ps_3_0 psRCPrepass();
+#endif;
+	}
+	pass PassDirectional
+	{
+#if SM4
+		VertexShader = compile vs_4_0_level_9_3 vsRCInstancedV();
+		PixelShader = compile ps_4_0_level_9_3 psDirRCPrepass();
+#else
+		VertexShader = compile vs_3_0 vsRCInstancedV();
+		PixelShader = compile ps_3_0 psDirRCPrepass();
+#endif;
+	}
+}
+
+technique PrepassDisabled
+{
+	pass Pass1
+	{
+#if SM4
+		VertexShader = compile vs_4_0_level_9_3 vsRCV();
+		PixelShader = compile ps_4_0_level_9_3 psDisabledRCPrepass();
+#else
+		VertexShader = compile vs_3_0 vsRCV();
+		PixelShader = compile ps_3_0 psDisabledRCPrepass();
+#endif;
+	}
+}
+
+technique PrepassWall
+{
+	pass Pass1
+	{
+#if SM4
+		VertexShader = compile vs_4_0_level_9_3 vsWallRCV();
+		PixelShader = compile ps_4_0_level_9_3 psWallRCPrepass();
+#else
+		VertexShader = compile vs_3_0 vsWallRCV();
+		PixelShader = compile ps_3_0 psWallRCPrepass();
+#endif;
+	}
+}
