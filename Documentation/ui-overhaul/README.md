@@ -159,6 +159,9 @@ its own discussion.
 
 Done when: the mock-ups cover those surfaces and the owner has approved them.
 
+**Status: mock-ups approved by the owner on 5 December 2026** (all eleven screens in `mockups/index.html`).
+The open design questions above are not yet answered.
+
 Progress (December 2026): the inventory and the mock-ups for all of the surfaces above are done and
 waiting for approval; the theme values, the icon set and the large-screen behaviour are still open (see "Open
 design questions").
