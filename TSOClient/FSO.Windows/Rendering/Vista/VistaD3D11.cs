@@ -52,6 +52,33 @@ namespace FSO.Windows.Rendering.Vista
         private bool _Disposed;
 
         public bool Supported { get; }
+
+        // Defaults plus any OPENSO_VISTA overrides, read once per backend. For tuning without a rebuild:
+        //   OPENSO_VISTA="ChangeStrength=1.5;ClipTrustK=1.0"
+        // Names are the Vista3Constants setting fields (SigmaMin ... EdgeSeed). Unknown names are ignored.
+        private readonly VistaConstants Tuned = LoadTuning();
+
+        private static VistaConstants LoadTuning()
+        {
+            var k = VistaConstants.Defaults();
+            var env = Environment.GetEnvironmentVariable("OPENSO_VISTA");
+            if (string.IsNullOrWhiteSpace(env)) return k;
+            object boxed = k;
+            foreach (var part in env.Split(new[] { ';', ',' }, StringSplitOptions.RemoveEmptyEntries))
+            {
+                var kv = part.Split('=');
+                if (kv.Length != 2) continue;
+                var field = typeof(VistaConstants).GetField(kv[0].Trim());
+                if (field == null || field.FieldType != typeof(float)) continue;
+                if (float.TryParse(kv[1].Trim(), System.Globalization.NumberStyles.Float,
+                        System.Globalization.CultureInfo.InvariantCulture, out var value))
+                {
+                    field.SetValue(boxed, value);
+                    Console.WriteLine($"Vista V3 tuning: {field.Name} = {value}");
+                }
+            }
+            return (VistaConstants)boxed;
+        }
         public bool Ready => _Ready && !_Disposed;
         public string Status => _Status;
 
@@ -217,7 +244,7 @@ namespace FSO.Windows.Rendering.Vista
                 cs.SetUnorderedAccessViews(0, NoUAVs(3));
 
                 // Vista constants (Vista3Constants in vista3.hlsl)
-                var k = VistaConstants.Defaults();
+                var k = Tuned;
                 k.RenderX = rw; k.RenderY = rh; k.DisplayX = dw; k.DisplayY = dh;
                 k.InvRenderX = 1f / rw; k.InvRenderY = 1f / rh; k.InvDisplayX = 1f / dw; k.InvDisplayY = 1f / dh;
                 k.JitterX = f.Jitter.X; k.JitterY = f.Jitter.Y;
@@ -349,13 +376,16 @@ namespace FSO.Windows.Rendering.Vista
             public float ResampleBlur, BlurBudget, ChangeStrength, BiasRate;
             public float LockDecay, EdgeSeed, ReactiveAmount, Pad0;
 
-            // Vista3Settings defaults (vista3.h)
+            // Vista3Settings defaults (vista3.h), except where OpenSO's content wants otherwise
             public static VistaConstants Defaults() => new VistaConstants
             {
                 SigmaMin = 0.35f, HistorySharpness = 0.65f, BlurComp = 0.45f, FramesN0 = 16f,
                 DepthTol = 0.04f, NoiseFloor = 0.0055f, GammaMin = 1f, GammaSteady = 2.5f,
                 GammaStill = 4f, ClipTrustK = 0.6f, ResampleBlur = 0.35f, BlurBudget = 1f,
-                ChangeStrength = 1f, BiasRate = 0.015f, LockDecay = 0.9f, EdgeSeed = 1f,
+                // 1.0 upstream. The game's fine surface detail (8-bit sRGB textures, high contrast at
+                // small scale) normalises its change score down, so shading changes there were
+                // detected too late and left faint ghosts; 1.25 flushes them sooner.
+                ChangeStrength = 1.25f, BiasRate = 0.015f, LockDecay = 0.9f, EdgeSeed = 1f,
                 ReactiveAmount = 1f, Pad0 = 0f,
             };
         }
