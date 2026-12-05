@@ -315,8 +315,8 @@ float4 ObjShadowMapPS(VertexToShad Input) : COLOR0
 
 // Velocity variants: the stock fog passes plus velocity and normal outputs (see VelocityCommon.fxh).
 // The extra interpolants come from VerShader's matching *V vertex shaders.
-// Flat structs plus a copy into the stock input struct: nesting the stock struct here trips an
-// internal compiler error in fxc.
+// Flat structs plus a copy into the stock input struct, and the stock shader's result held in a
+// local: fxc hits an internal error on this file otherwise.
 struct ObjVertexOutV
 {
 	float4 position : SV_Position0;
@@ -350,12 +350,16 @@ VelocityPSOutput CityVelocityOut(float4 color, float4 currClip, float4 prevClip,
 
 VelocityPSOutput CityObjPSFogV(ObjVertexOutV Input)
 {
-	return CityVelocityOut(CityObjPSFog(ToObjBase(Input)), Input.currClip, Input.prevClip, Input.normal);
+	ObjVertexOut b = ToObjBase(Input);
+	float4 color = CityObjPSFog(b);
+	return CityVelocityOut(color, Input.currClip, Input.prevClip, Input.normal);
 }
 
 VelocityPSOutput CityObjPSFogShadV(ObjVertexOutV Input)
 {
-	return CityVelocityOut(CityObjPSFogShad(ToObjBase(Input)), Input.currClip, Input.prevClip, Input.normal);
+	ObjVertexOut b = ToObjBase(Input);
+	float4 color = CityObjPSFogShad(b);
+	return CityVelocityOut(color, Input.currClip, Input.prevClip, Input.normal);
 }
 
 technique RenderCityObj
@@ -532,12 +536,16 @@ CityVertexOut ToCityBase(CityVertexOutV v)
 
 VelocityPSOutput NCityPSFogV(CityVertexOutV Input)
 {
-	return CityVelocityOut(NCityPSFog(ToCityBase(Input)), Input.currClip, Input.prevClip, Input.NormalTrans.xyz);
+	CityVertexOut b = ToCityBase(Input);
+	float4 color = NCityPSFog(b);
+	return CityVelocityOut(color, Input.currClip, Input.prevClip, Input.NormalTrans.xyz);
 }
 
 VelocityPSOutput NCityPSFogShadV(CityVertexOutV Input)
 {
-	return CityVelocityOut(NCityPSFogShad(ToCityBase(Input)), Input.currClip, Input.prevClip, Input.NormalTrans.xyz);
+	CityVertexOut b = ToCityBase(Input);
+	float4 color = NCityPSFogShad(b);
+	return CityVelocityOut(color, Input.currClip, Input.prevClip, Input.NormalTrans.xyz);
 }
 
 technique RenderNCity
@@ -716,12 +724,16 @@ float4 WCityPSFogShad(CityVertexOut Input) : COLOR0
 
 VelocityPSOutput WCityPSFogV(CityVertexOutV Input)
 {
-	return CityVelocityOut(WCityPSFog(ToCityBase(Input)), Input.currClip, Input.prevClip, Input.NormalTrans.xyz);
+	CityVertexOut b = ToCityBase(Input);
+	float4 color = WCityPSFog(b);
+	return CityVelocityOut(color, Input.currClip, Input.prevClip, Input.NormalTrans.xyz);
 }
 
 VelocityPSOutput WCityPSFogShadV(CityVertexOutV Input)
 {
-	return CityVelocityOut(WCityPSFogShad(ToCityBase(Input)), Input.currClip, Input.prevClip, Input.NormalTrans.xyz);
+	CityVertexOut b = ToCityBase(Input);
+	float4 color = WCityPSFogShad(b);
+	return CityVelocityOut(color, Input.currClip, Input.prevClip, Input.NormalTrans.xyz);
 }
 
 technique RenderWCity
