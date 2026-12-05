@@ -262,8 +262,14 @@ namespace FSO.Common.Utils
             // fp16 velocity halves the biggest bandwidth cost of the TAA path (its .b depth quantization
             // is covered by TAAResolve's disocclusion dead-zone). SSAO needs better: its estimator and
             // packed blur key read .b as a true linear depth buffer, so AO upgrades the target to fp32.
-            var velFormat = AOPreciseDepth ? SurfaceFormat.Vector4 : SurfaceFormat.HalfVector4;
-            if (VelocityTarget == null || VelocityTarget.Width != Backbuffer.Width || VelocityTarget.Height != Backbuffer.Height || VelocityTarget.Format != velFormat)
+            // Under MSAA every sample of every bound target is stored and resolved, so the fp32 upgrade
+            // is skipped there: 16 bytes per sample is too much to pay for AO depth precision.
+            var velFormat = (AOPreciseDepth && MSAA == 0) ? SurfaceFormat.Vector4 : SurfaceFormat.HalfVector4;
+            // Only AO reads the normal target. With AO off it still has to be bound (see below), so it is
+            // allocated in the smallest safe format instead.
+            var normalFormat = AOPreciseDepth ? SurfaceFormat.HalfVector4 : SurfaceFormat.Color;
+            if (VelocityTarget == null || VelocityTarget.Width != Backbuffer.Width || VelocityTarget.Height != Backbuffer.Height || VelocityTarget.Format != velFormat
+                || NormalTarget == null || NormalTarget.Format != normalFormat)
             {
                 if (VelocityTarget != null || NormalTarget != null) UnbindTargets(); // never dispose a bound target
                 VelocityTarget?.Dispose();
@@ -274,10 +280,10 @@ namespace FSO.Common.Utils
                 // bound, but OpenGL/MojoShader does NOT — with 3 shader outputs and 2 bound draw buffers it
                 // corrupts the COLOR1 (velocity) write, which silently broke every temporal effect on GL
                 // (TAA warble, FSR, and the packed-depth debug view showing raw velocity) while DirectX was
-                // fine. Bind the real 3rd target so the output/target counts always match. Costs 8 bytes/px
-                // of bandwidth; consumed by SSAO (validity mask + debug view) and required for GL correctness
-                // even when AO is off.
-                NormalTarget = new RenderTarget2D(GD, Backbuffer.Width, Backbuffer.Height, false, SurfaceFormat.HalfVector4, DepthFormat.None, MSAA, RenderTargetUsage.PreserveContents);
+                // fine. Bind the real 3rd target so the output/target counts always match. Consumed by SSAO
+                // (validity mask + debug view) and required for GL correctness even when AO is off, when it
+                // is 8-bit to keep that cost down.
+                NormalTarget = new RenderTarget2D(GD, Backbuffer.Width, Backbuffer.Height, false, normalFormat, DepthFormat.None, MSAA, RenderTargetUsage.PreserveContents);
                 // Tile targets: ceil(res / K). Reallocated here whenever the velocity target is (re)sized.
                 int tw = System.Math.Max(1, (Backbuffer.Width + MB_TILE_SIZE - 1) / MB_TILE_SIZE);
                 int th = System.Math.Max(1, (Backbuffer.Height + MB_TILE_SIZE - 1) / MB_TILE_SIZE);
@@ -500,15 +506,25 @@ namespace FSO.Common.Utils
                 // since non-velocity-aware shaders would write garbage to MRT1
                 if (color == Backbuffer && VelocityTarget != null)
                 {
-                    gd.SetRenderTarget(VelocityTarget);
                     // (vel=0, depth=1 FAR, mask=0): unwritten pixels read as static far background.
                     // depth must be far or the motion-blur depth test treats them as foreground.
-                    gd.Clear(new Color(0f, 0f, 1f, 0f));
-                    if (NormalTarget != null)
+                    if (NormalTarget != null && !AOPreciseDepth)
                     {
-                        gd.SetRenderTarget(NormalTarget);
-                        // up-vector default + invalid mask (SSAO treats alpha<0.5 as no-geometry)
-                        gd.Clear(new Color(0.5f, 1f, 0.5f, 0f));
+                        // Nothing reads the normal target with AO off, so it shares the velocity clear:
+                        // one target switch (and one MSAA resolve) fewer per frame.
+                        gd.SetRenderTargets(VelocityTarget, NormalTarget);
+                        gd.Clear(new Color(0f, 0f, 1f, 0f));
+                    }
+                    else
+                    {
+                        gd.SetRenderTarget(VelocityTarget);
+                        gd.Clear(new Color(0f, 0f, 1f, 0f));
+                        if (NormalTarget != null)
+                        {
+                            gd.SetRenderTarget(NormalTarget);
+                            // up-vector default + invalid mask (SSAO treats alpha<0.5 as no-geometry)
+                            gd.Clear(new Color(0.5f, 1f, 0.5f, 0f));
+                        }
                     }
                     gd.SetRenderTarget(color);
                 }
