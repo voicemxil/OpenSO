@@ -61,31 +61,35 @@ Caveats: portraits and object thumbnails are placeholders, and the names and num
 original panels lay themselves out from the game's own UI scripts, which are not in the repository, so the
 inventory describes them from the code rather than from screenshots.
 
+### Design decisions (December 2026)
+
+The owner's answers to the first round of questions:
+
+1. **Options is the gear icon**, opening one settings window as mocked. Four mode tabs stay.
+2. **Friends, bookmarks and the ignore list** probably merge into one "People" sheet with three tabs.
+3. **Empty House mode pages** (House info, Statistics, Log, Bills) stay visible but greyed out, to be
+   filled in one day.
+4. **Object plug-ins** dock above the live-mode bar so needs stay visible, and the player can **drag them
+   elsewhere**. (In the original you had to hide the plug-in to see your needs.)
+5. **Map zoom** can be simple: +/- with a dropdown that keeps the five original steps.
+6. **The lot page lists who is there now**, by name, but only Sims whose privacy setting lets you find them
+   (the existing "Find Sim" privacy switch on the person page). Sims who hide are counted, not named, so the
+   page cannot be used to track where someone goes.
+7. **Chat history stays a free window** that can also snap to a fixed docking position (left edge by
+   default).
+8. **Minimum window size is 1024×768.** 800×600 is no longer a target for the new interface.
+
 ### Open design questions
 
-For the owner to decide before Phase 1:
-
-1. **Options as a tab or an icon.** Options is a fifth mode in the old panel (F5). The mock-ups make it the
-   gear icon and keep four mode tabs. Keep F5 either way?
-2. **The person page's actions.** The mock-up moves the old Options tab (message, find, visit, admit, ban,
-   invite, bookmark, ignore) into the sheet's footer and a "Your lot" card, and drops Options as a tab for
-   other Sims. Agree, or keep the four original tabs?
-3. **Friends, bookmarks and ignore list.** Today these are two windows (friendship web; bookmarks with an
-   ignore tab). Merge them into one "People" sheet with three tabs?
-4. **Empty House mode pages.** House info, Statistics, Log and Bills have buttons but no content. Hide them,
-   show them greyed (as mocked), or fill them as part of the overhaul (which would go beyond "views only")?
-5. **Object plug-ins.** Dock above the live bar so needs stay visible (as mocked), or let tall plug-ins (card
-   tables, the gameshow host) take over the bottom of the screen? And which families get rebuilt rather than
-   re-skinned in Phase 5?
-6. **Map zoom.** Keep the five named zoom steps as a visible list, or just +/- with the steps as tooltips?
-7. **Visitors on the lot page.** The old page has visitor scroll buttons that show nothing. Show who is on
-   the lot now (a server data question), or only the count?
-8. **Chat history placement.** Today the history is a free, resizable window. Fixed left panel (as mocked),
-   or keep it free-floating and remembered?
-9. **Theme values and icon set** (Phase 0 items not yet done): confirm the colours, radii and the icon style
-   used in the mock-ups, or commission a set.
-10. **Window sizes**: the minimum supported size (800×600 is still handled by the old panels) and how the
-    layout grows at 4K and ultrawide.
+1. **Person page actions.** The mock-up of another Sim's person page (screen 6) moves the old Options tab
+   (message, find on map, visit their lot, admit, ban, invite to move in, bookmark, ignore) into the sheet's
+   footer and a "Your lot" card, so the page has three tabs instead of four. Keep that, or keep a separate
+   Options tab as in the original?
+2. **Theme values and icon set**: the colours, radii and icon style used in the mock-ups are a starting
+   point; confirm them or commission a set.
+3. **Large screens**: how the layout grows at 4K and ultrawide (scale everything, or keep panels at a fixed
+   size and add space).
+4. **Plug-in rebuilds**: which plug-in families get rebuilt rather than re-skinned in Phase 5.
 
 ## Where we start from
 
@@ -151,12 +155,12 @@ its own discussion.
 - Extend the mock-ups to cover: Build mode, House mode, the person page and lot page, inbox and messaging,
   the map view and its search, the options dialogs, and one representative object plug-in interface.
 - Settle the theme values and the icon set.
-- Decide how the layout behaves from 800×600 up to 4K and ultrawide.
+- Decide how the layout behaves from 1024×768 (the minimum) up to 4K and ultrawide.
 
 Done when: the mock-ups cover those surfaces and the owner has approved them.
 
 Progress (December 2026): the inventory and the mock-ups for all of the surfaces above are done and
-waiting for approval; the theme values, the icon set and the window-size behaviour are still open (see "Open
+waiting for approval; the theme values, the icon set and the large-screen behaviour are still open (see "Open
 design questions").
 
 ### Phase 1: foundation
@@ -220,5 +224,5 @@ sprite-skin code paths that nothing uses are removed.
 - **Touch and mobile** are not a target. The iOS and Android projects are not maintained here.
 - **Localisation**: Rubik lacks Greek, Thai and Vietnamese accents; those fall back to the original font and
   look mixed. A matching fallback font is needed before the overhaul ships to those players.
-- **Open**: the minimum supported window size, and whether the classic interface is kept permanently as an
+- **Open**: whether the classic interface is kept permanently as an
   option or retired after the switch.
