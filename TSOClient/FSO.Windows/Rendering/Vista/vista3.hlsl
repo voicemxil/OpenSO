@@ -1,4 +1,6 @@
 // VISTA v3: lean two-pass analytical temporal upscaler & anti-aliasing core.
+// OpenSO copy of Prism-Reconstruction-Lab PrismLab/shaders/vista3.hlsl @ 0c6417fb, with two local
+// changes marked "OpenSO:" in PrepCS (still-surface disocclusion for slow movers at high frame rates).
 //
 // Pass 1 — PrepCS (render resolution, 8x8 TG, 12x12 LDS = 6.19 KiB, single barrier):
 //   * Converts linear HDR to soft-knee accumulation space (K = 4) and exact [0, 1)
@@ -242,6 +244,11 @@ void PrepCS(uint3 tid : SV_DispatchThreadID, uint3 gid : SV_GroupID, uint lane :
             float moveDiff = smoothstep(0.42, 1.25, diffSpd);
             float movePan  = smoothstep(0.60 * maxScale, 1.80 * maxScale, 0.5 * max(curSpd, prevSpd));
             float moveFrac = max(moveDiff, movePan);
+            // OpenSO: on a still surface, any stored motion of the nearer previous surface counts.
+            // The pixel-per-frame gates above miss slow movers at high frame rates (a walking Sim
+            // under 0.35 px/frame at ~600 fps left a trail on the uncovered background). Engine
+            // velocity is rasterised and jitter-free, so still geometry stores exactly zero speed.
+            if (curSpd < 0.02) moveFrac = max(moveFrac, smoothstep(0.015, 0.040, prevSpd));
             nearMovingMass += bw * nearFrac * moveFrac;
 
             if (curSpd > 1.5)
@@ -288,6 +295,8 @@ void PrepCS(uint3 tid : SV_DispatchThreadID, uint3 gid : SV_GroupID, uint lane :
         {
             float anyMove = max(smoothstep(0.35, 1.05, maxDiffSpd),
                                 smoothstep(0.45 * maxScale, 1.35 * maxScale, max(curSpd, maxPrevSpd)));
+            // OpenSO: same still-surface rule for the whole-footprint test (see nearMovingMass above)
+            if (curSpd < 0.02) anyMove = max(anyMove, smoothstep(0.015, 0.040, maxPrevSpd));
             float wholeDisocc = anyMove * smoothstep(0.85 * zTol, 1.85 * zTol, zSelf - zPrevFar);
             disocc = saturate(max(wholeDisocc, max(nearMovingMass, speedMismatchMass)));
         }
