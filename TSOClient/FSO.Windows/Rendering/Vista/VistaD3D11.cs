@@ -25,9 +25,11 @@ namespace FSO.Windows.Rendering.Vista
     public sealed class VistaD3D11 : IVistaBackend
     {
         // depth range used to encode (VistaIO InputCS) and decode (vista3 LinearDepth) the same way;
-        // only relative depth reaches Vista's tests, so these needn't match the camera
+        // only relative depth reaches Vista's tests, so these needn't match the camera. FAR_Z is where the
+        // sky and empty pixels land: far past the 800-unit range geometry can write, so a silhouette
+        // against the sky always reads as a large depth step (disocclusion) even at the horizon.
         private const float NEAR_Z = 1f;
-        private const float FAR_Z = 800f;
+        private const float FAR_Z = 100000f;
 
         private readonly D3D.Device Device;
         private readonly D3D.DeviceContext Context;
@@ -157,23 +159,36 @@ namespace FSO.Windows.Rendering.Vista
                 var outputTex = (D3D.Resource)GetNativeTexture.Invoke(output, null);
                 if (colorSRV == null || velocitySRV == null || outputTex == null) return false;
 
-                bool resize = HistColor[0].W != dw || HistColor[0].H != dh || Obs[0].W != rw || Obs[0].H != rh;
-                if (resize)
+                // A display-size change invalidates the accumulated image. A render-size change alone
+                // (dynamic resolution, render-scale steps) does not: the colour/stat history lives on the
+                // display grid and is sampled by UV, so only the render-res observation/evidence textures
+                // are rebuilt, cleared to "no previous observation" (valid bit 0), and accumulation carries on.
+                bool displayResize = HistColor[0].W != dw || HistColor[0].H != dh;
+                bool renderResize = Obs[0].W != rw || Obs[0].H != rh;
+                if (displayResize)
                 {
                     for (int i = 0; i < 2; i++)
                     {
                         HistColor[i].Ensure(Device, dw, dh, DXGI.Format.R16G16B16A16_Float);
                         HistStat[i].Ensure(Device, dw, dh, DXGI.Format.R16G16B16A16_Float);
-                        Obs[i].Ensure(Device, rw, rh, DXGI.Format.R32G32_UInt);
                     }
-                    Evidence.Ensure(Device, rw, rh, DXGI.Format.R16G16B16A16_Float);
-                    InColor.Ensure(Device, rw, rh, DXGI.Format.R16G16B16A16_Float);
-                    InMotion.Ensure(Device, rw, rh, DXGI.Format.R16G16_Float);
-                    InDepth.Ensure(Device, rw, rh, DXGI.Format.R32_Float);
                     Result.Ensure(Device, dw, dh, DXGI.Format.R16G16B16A16_Float);
                     ResultLdr.Ensure(Device, dw, dh, DXGI.Format.R8G8B8A8_UNorm);
                 }
-                bool reset = resize || f.Reset;
+                if (renderResize)
+                {
+                    for (int i = 0; i < 2; i++)
+                    {
+                        Obs[i].Ensure(Device, rw, rh, DXGI.Format.R32G32_UInt);
+                        Context.ClearUnorderedAccessView(Obs[i].UAV, new SharpDX.Mathematics.Interop.RawInt4(0, 0, 0, 0));
+                    }
+                    Evidence.Ensure(Device, rw, rh, DXGI.Format.R16G16B16A16_Float);
+                    Context.ClearUnorderedAccessView(Evidence.UAV, new SharpDX.Mathematics.Interop.RawVector4(0, 0, 0, 0));
+                    InColor.Ensure(Device, rw, rh, DXGI.Format.R16G16B16A16_Float);
+                    InMotion.Ensure(Device, rw, rh, DXGI.Format.R16G16_Float);
+                    InDepth.Ensure(Device, rw, rh, DXGI.Format.R32_Float);
+                }
+                bool reset = displayResize || f.Reset;
 
                 // A texture bound for output can't also be read: the runtime silently nulls the read.
                 // The engine may still have the scene color/velocity bound as render targets, so unbind

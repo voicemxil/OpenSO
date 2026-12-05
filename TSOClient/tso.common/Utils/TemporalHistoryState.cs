@@ -131,7 +131,10 @@ namespace FSO.Common.Utils
             {
                 if (c.Tier != _Tier || c.Upscale != _Upscale)
                     Invalidate($"layout change ({_Tier}{(_Upscale ? "+U" : "")} -> {c.Tier}{(c.Upscale ? "+U" : "")})");
-                else if (c.Color.Width != _InputW || c.Color.Height != _InputH || (int)c.JitterPhases != _Phases)
+                // (an External resolve handles input-grid changes itself: Vista keeps its display-res
+                // history across dynamic-resolution steps and only rebuilds its render-res state)
+                else if (c.Tier != ResolveTier.External
+                         && (c.Color.Width != _InputW || c.Color.Height != _InputH || (int)c.JitterPhases != _Phases))
                     // the TAAU render-scale case: history stays native-sized, but the input grid,
                     // reconstruction footprint and jitter cycle all changed underneath it
                     Invalidate($"input grid change ({_InputW}x{_InputH}/{_Phases}ph -> {c.Color.Width}x{c.Color.Height}/{(int)c.JitterPhases}ph)");

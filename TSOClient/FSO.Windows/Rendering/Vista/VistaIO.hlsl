@@ -50,11 +50,18 @@ void InputCS(uint3 id : SV_DispatchThreadID)
     float4 v = SrcVelocity.SampleLevel(PointClamp, (float2(id.xy) + 0.5) * InvSize, 0);
     // rg: current - previous, UV units (Vista's MotionPixels = -Display turns it into previous - current px)
     OutMotion[id.xy] = v.rg;
-    // b: linear view distance / DepthScale (0 where nothing was drawn) -> reverse-Z device depth,
-    // the inverse of vista3.hlsl's LinearDepth(d) = NearZ * FarZ / (NearZ + d * (FarZ - NearZ))
-    float z = v.b * DepthScale;
+    // b: linear view distance / DepthScale -> reverse-Z device depth, the inverse of vista3.hlsl's
+    // LinearDepth(d) = NearZ * FarZ / (NearZ + d * (FarZ - NearZ)).
+    // The sky writes b = 1 exactly and unwritten pixels hold 0; both become d = 0, i.e. FarZ, which sits
+    // far beyond DepthScale. Geometry saturates at b = 1 only at its own far plane (the next fp16 value
+    // below 1 is 0.99951), so distant terrain against the sky keeps a real depth gap and Vista can see
+    // the sky being uncovered behind it instead of smearing terrain colour over it.
     float d = 0.0;
-    if (z > 1e-4) d = saturate((NearZ * FarZ / max(z, NearZ) - NearZ) / (FarZ - NearZ));
+    if (v.b > 1e-6 && v.b < 0.9999)
+    {
+        float z = v.b * DepthScale;
+        d = saturate((NearZ * FarZ / max(z, NearZ) - NearZ) / (FarZ - NearZ));
+    }
     OutDepth[id.xy] = d;
 }
 #endif
