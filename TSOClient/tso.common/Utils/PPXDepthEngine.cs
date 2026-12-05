@@ -65,19 +65,21 @@ namespace FSO.Common.Utils
         public static RenderTarget2D GetBloomMip(int i) => (BloomMip != null && i < BloomMip.Length) ? BloomMip[i] : null;
         public static int BloomMipCount => (BloomMip != null) ? BloomMip.Length : 0;
 
-        // SSAO: noisy AO buffer, blur ping-pong, temporal history ping-pong. Color format (R8 isn't
-        // universal): .r = AO, .gb = SAO packed depth key for the bilateral blur.
-        // while true, EnableVelocityTarget allocates the velocity/depth MRT as fp32 (Vector4) so SSAO
-        // reads a full-precision linear depth buffer. Set by World.ChangeAAMode BEFORE EnableVelocityTarget.
+        // Ambient occlusion (XeGTAO, AOPass): two working buffers (.r = AO term, .g = packed depth edges), the
+        // depth MIP atlas the horizon search reads, and the four small targets its MIP levels are built in.
+        // while true, EnableVelocityTarget allocates the velocity/depth target as fp32 (Vector4) so AO reads a
+        // full-precision linear depth buffer. Set by World.ChangeAAMode BEFORE EnableVelocityTarget.
         public static bool AOPreciseDepth;
-        private static RenderTarget2D AOTarget, AOTarget2;
-        private static RenderTarget2D AOHistoryA, AOHistoryB;
-        private static bool _AOHistoryAIsPrev;
+        public const int AO_DEPTH_MIPS = 5;
+        private static RenderTarget2D AOTarget, AOTarget2, AODepthAtlas;
+        private static RenderTarget2D[] AODepthMip; // levels 1..4 at [0..3]
         public static RenderTarget2D GetAOTarget() => AOTarget;
         public static RenderTarget2D GetAOTarget2() => AOTarget2;
-        public static RenderTarget2D GetAOHistoryPrev() => _AOHistoryAIsPrev ? AOHistoryA : AOHistoryB;
-        public static RenderTarget2D GetAOHistoryCurr() => _AOHistoryAIsPrev ? AOHistoryB : AOHistoryA;
-        public static void SwapAOHistory() { _AOHistoryAIsPrev = !_AOHistoryAIsPrev; }
+        public static RenderTarget2D GetAODepthAtlas() => AODepthAtlas;
+        /// <summary>Depth MIP level 1-4, the size of its rectangle in the atlas.</summary>
+        public static RenderTarget2D GetAODepthMip(int level) => (AODepthMip != null && level >= 1 && level < AO_DEPTH_MIPS) ? AODepthMip[level - 1] : null;
+        /// <summary>Size of atlas level 0: the AO grid rounded up to a multiple of 16, so each level halves exactly.</summary>
+        public static Point AODepthBase { get; private set; }
 
         public static void InitGD(GraphicsDevice gd)
         {
@@ -215,26 +217,21 @@ namespace FSO.Common.Utils
             }
         }
 
-        // SSAO targets (four screen-res Color buffers, ~32MB at 1080p). Allocated only while AO is
-        // enabled (World.ChangeAAMode passes the AO predicate). Both consumers null-check: AOPass.Draw
-        // passes through and DrawBackbuffer's doAO gates off while any target is missing.
+        // AO targets: two AO-grid Color buffers plus the fp32 depth atlas (1.5x the AO grid) and its four
+        // small build targets (~22MB at 1080p). Allocated only while AO is enabled (World.ChangeAAMode passes the
+        // AO predicate). Both consumers null-check: AOPass.Draw passes through and DrawBackbuffer's doAO gates off
+        // while any target is missing.
         public static void EnableAOTargets(bool enable)
         {
             if (!enable)
             {
-                AOTarget?.Dispose(); AOTarget = null;
-                AOTarget2?.Dispose(); AOTarget2 = null;
-                AOHistoryA?.Dispose(); AOHistoryA = null;
-                AOHistoryB?.Dispose(); AOHistoryB = null;
+                DisposeAOTargets();
                 return;
             }
             if (GD == null) return;
-            // AO computes on the depth/velocity G-buffer's grid when upscaling (render scale < 1): the
-            // SAO pass derives face normals from screen-space derivatives of reconstructed position, and
-            // a depth source coarser than the compute grid duplicates texels -> zero derivatives ->
-            // broken normals. Capped at viewport res when supersampling (SSAA > 1): subsampled depth
-            // still yields valid derivatives, and native-res AO avoids the supersample cost. The
-            // composite upsamples the (low-frequency) AO buffer bilinearly to the output grid.
+            // AO computes on the depth/velocity G-buffer's grid when upscaling (render scale < 1), capped at
+            // the output size when supersampling (SSAA > 1). The composite upsamples the (low-frequency) AO
+            // buffer bilinearly to the output grid.
             var screenR = ScreenSize();
             int rw = screenR.X, rh = screenR.Y;
             if (Backbuffer != null)
@@ -242,16 +239,26 @@ namespace FSO.Common.Utils
                 rw = System.Math.Min(rw, Backbuffer.Width);
                 rh = System.Math.Min(rh, Backbuffer.Height);
             }
-            if (AOTarget != null && AOTarget.Width == rw && AOTarget.Height == rh) return; //already correct size
-            AOTarget?.Dispose(); AOTarget2?.Dispose(); AOHistoryA?.Dispose(); AOHistoryB?.Dispose();
-            // Working pair: DiscardContents. Every bind is a full-screen quad under Opaque blending
-            // (AOPass: SAO -> horizontal blur -> vertical blur), so nothing is ever read back from what
-            // was there before. The history pair below is the opposite case and must preserve.
+            if (AOTarget != null && AOTarget.Width == rw && AOTarget.Height == rh && AODepthAtlas != null) return; //already correct size
+            DisposeAOTargets();
+            // Every bind of these is fully rewritten by full-screen Opaque passes and none is read on a later
+            // frame, so all of them can discard (the atlas is bound once per frame and drawn region by region).
             AOTarget = new RenderTarget2D(GD, rw, rh, false, SurfaceFormat.Color, DepthFormat.None, 0, RenderTargetUsage.DiscardContents);
             AOTarget2 = new RenderTarget2D(GD, rw, rh, false, SurfaceFormat.Color, DepthFormat.None, 0, RenderTargetUsage.DiscardContents);
-            AOHistoryA = new RenderTarget2D(GD, rw, rh, false, SurfaceFormat.Color, DepthFormat.None, 0, RenderTargetUsage.PreserveContents);
-            AOHistoryB = new RenderTarget2D(GD, rw, rh, false, SurfaceFormat.Color, DepthFormat.None, 0, RenderTargetUsage.PreserveContents);
-            _AOHistoryAIsPrev = true;
+            int bw = (rw + 15) & ~15, bh = (rh + 15) & ~15;
+            AODepthBase = new Point(bw, bh);
+            AODepthAtlas = new RenderTarget2D(GD, bw + bw / 2, bh, false, SurfaceFormat.Single, DepthFormat.None, 0, RenderTargetUsage.DiscardContents);
+            AODepthMip = new RenderTarget2D[AO_DEPTH_MIPS - 1];
+            for (int i = 1; i < AO_DEPTH_MIPS; i++)
+                AODepthMip[i - 1] = new RenderTarget2D(GD, bw >> i, bh >> i, false, SurfaceFormat.Single, DepthFormat.None, 0, RenderTargetUsage.DiscardContents);
+        }
+
+        private static void DisposeAOTargets()
+        {
+            AOTarget?.Dispose(); AOTarget = null;
+            AOTarget2?.Dispose(); AOTarget2 = null;
+            AODepthAtlas?.Dispose(); AODepthAtlas = null;
+            if (AODepthMip != null) { foreach (var m in AODepthMip) m?.Dispose(); AODepthMip = null; }
         }
 
         // Allocate / dispose the velocity MRT (+ motion-blur tile intermediates) on demand. Engine binds
@@ -273,8 +280,8 @@ namespace FSO.Common.Utils
             }
             if (Backbuffer == null) return null;
             // fp16 velocity halves the biggest bandwidth cost of the TAA path (its .b depth quantization
-            // is covered by TAAResolve's disocclusion dead-zone). SSAO needs better: its estimator and
-            // packed blur key read .b as a true linear depth buffer, so AO upgrades the target to fp32.
+            // is covered by TAAResolve's disocclusion dead-zone). AO needs better: XeGTAO reconstructs
+            // normals and horizons from .b as a linear depth buffer, so AO upgrades the target to fp32.
             // Under MSAA every sample of every bound target is stored and resolved, so the fp32 upgrade
             // is skipped there: 16 bytes per sample is too much to pay for AO depth precision.
             // The prepass targets are never multisampled, so they can always afford it.
@@ -648,7 +655,7 @@ namespace FSO.Common.Utils
         public static float TAAMipBias;
         // true only while DrawBackbuffer invokes TAAFunc as the upscaler stage (TAAResolve binds native history)
         public static bool TAAUpscaleMode;
-        // ambient occlusion (SSAO); runs before bloom. null = off
+        // ambient occlusion (XeGTAO, AOPass); runs before bloom. null = off
         public static Action<GraphicsDevice, RenderTarget2D> AOFunc;
         // bloom; runs after post-AA, before sharpen. null = off
         public static Action<GraphicsDevice, RenderTarget2D> BloomFunc;
@@ -695,7 +702,7 @@ namespace FSO.Common.Utils
             bool anyPost = nonNative || doMotionBlur || doPost || doTAA
                 || (AOFunc != null && postOk) || (BloomFunc != null && postOk) || (SharpenFunc != null && postOk);
             if (anyPost) EnsureResolveTargets();
-            bool doAO = AOFunc != null && AOTarget != null && AOTarget2 != null && AOHistoryA != null && AOHistoryB != null && VelocityTarget != null && postOk;
+            bool doAO = AOFunc != null && AOTarget != null && AOTarget2 != null && AODepthAtlas != null && VelocityTarget != null && postOk;
             bool doBloom = BloomFunc != null && ResolveTarget != null && ResolveTarget2 != null && postOk;
             bool doSharpen = SharpenFunc != null && ResolveTarget != null && ResolveTarget2 != null && postOk;
 

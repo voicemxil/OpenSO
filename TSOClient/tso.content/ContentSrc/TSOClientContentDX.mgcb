@@ -114,11 +114,11 @@
 /processorParam:DebugMode=Auto
 /build:Effects/Bloom.fx
 
-#begin Effects/SSAO.fx
+#begin Effects/XeGTAO.fx
 /importer:EffectImporter
 /processor:EffectProcessor
 /processorParam:DebugMode=Auto
-/build:Effects/SSAO.fx
+/build:Effects/XeGTAO.fx
 
 #begin Effects/ParticleShader.fx
 /importer:EffectImporter
