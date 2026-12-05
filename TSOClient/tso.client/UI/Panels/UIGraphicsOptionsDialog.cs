@@ -114,7 +114,7 @@ namespace FSO.Client.UI.Panels
         private UISlider SharpenSlider, MotionBlurSlider, BloomThresholdSlider,
             BloomIntensitySlider, AORadiusSlider, AOIntensitySlider;
         private UILabel RenderScaleValue, SharpenValue, MotionBlurValue, BloomThresholdValue, BloomIntensityValue,
-            AORadiusValue, AOIntensityValue, MSAANote;
+            AORadiusValue, AOIntensityValue;
         private UIButton SwitchModeButton;
 
         public UIGraphicsOptionsDialog() : base(UIDialogStyle.OK, true)
@@ -270,12 +270,6 @@ namespace FSO.Client.UI.Panels
             AACombo = ComboRow("Method",
                 "Smooths jagged edges. FXAA and SMAA are cheap; Cosmic TAA is temporal and also enables Cosmic TAAU upscaling; MSAA smooths geometry edges only.",
                 aaNames.ToArray(), aaValues.ToArray(), OnAAMode);
-            // The engine zeroes 3D MSAA while SSAO is on (World.ChangeAAMode: a multisampled G-buffer
-            // resolve averages depth/normals at exactly the silhouettes AO needs clean) — say so, or MSAA
-            // appears to silently stop working after enabling AO.
-            MSAANote = new UILabel() { Caption = "MSAA is off in 3D mode while ambient occlusion is on." };
-            NoteRow(MSAANote, "Ambient occlusion needs clean depth at edges, so it turns hardware MSAA off in 3D.",
-                () => { var s = GlobalSettings.Default; return s.MSAALevel > 0 && s.AO && s.AOIntensity > 0 && FSOEnvironment.Enable3D; });
 
             Header("Shadows and Lighting");
             ShadowCombo = ComboRow(GameFacade.Strings.GetString("f103", "4"), "Shadow map resolution (Low 512 / Medium 1024 / High 2048).",
