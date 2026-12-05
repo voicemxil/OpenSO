@@ -654,6 +654,14 @@ namespace FSO.Common.Utils
         {
             if (Backbuffer == null) return; //this gfx mode does not use a rendertarget backbuffer
             FrameId++;
+            if (GfxStats.Enabled)
+            {
+                GfxStats.Mark("before-resolve");
+                GfxStats.Context = Backbuffer.Width + "x" + Backbuffer.Height + " msaa" + MSAA + " scale" + SSAA.ToString("0.##")
+                    + (PrepassMode ? " prepass" : (VelocityTarget != null ? " mrt-velocity" : ""))
+                    + (TAAFunc != null ? " taa" : "") + (MotionBlurFunc != null ? " mblur" : "") + (PostProcessFunc != null ? " postaa" : "")
+                    + (AOFunc != null ? " ao" : "") + (BloomFunc != null ? " bloom" : "") + (SharpenFunc != null ? " sharpen" : "");
+            }
             // velocity-debug override: skip the whole chain and visualize MRT1 instead
             if (VelocityDebugFunc != null && VelocityTarget != null && scale == 1f && (!WithOpacity || opacity >= 1f))
             {
@@ -706,6 +714,7 @@ namespace FSO.Common.Utils
                     GD.SetRenderTarget(RenderPostTarget);
                     PostProcessFunc(GD, src);
                     src = RenderPostTarget;
+                    GfxStats.Mark("postaa");
                 }
 
                 if (taaFirst)
@@ -716,6 +725,7 @@ namespace FSO.Common.Utils
                     TAAFunc(GD, src);
                     TAASkipFinalBlit = false;
                     if (TAAOutput != null) { src = TAAOutput; TAAOutput = null; }
+                    GfxStats.Mark("taa");
                 }
 
                 if (nonNative)
@@ -745,6 +755,7 @@ namespace FSO.Common.Utils
                         }
                     }
                     else { SSAAFunc(GD, src); src = dst; }
+                    GfxStats.Mark("scale");
                 }
                 // native/supersample TAA slot: AFTER the downsample (history is native-sized, so at
                 // SSAA>1 the resolve consumes the resolved native grid), BEFORE motion blur (above)
@@ -769,6 +780,7 @@ namespace FSO.Common.Utils
                         TAAFunc(GD, src);
                         src = null;
                     }
+                    GfxStats.Mark("taa");
                 }
                 if (doMotionBlur)
                 {
@@ -777,6 +789,7 @@ namespace FSO.Common.Utils
                     GD.SetRenderTarget(dst);
                     MotionBlurFunc(GD, src);
                     src = dst;
+                    GfxStats.Mark("mblur");
                 }
                 if (doPost && !postFirst)
                 {
@@ -785,6 +798,7 @@ namespace FSO.Common.Utils
                     GD.SetRenderTarget(dst);
                     PostProcessFunc(GD, src);
                     src = dst;
+                    GfxStats.Mark("postaa");
                 }
                 if (doAO)
                 {
@@ -793,6 +807,7 @@ namespace FSO.Common.Utils
                     GD.SetRenderTarget(dst);
                     AOFunc(GD, src);
                     src = dst;
+                    GfxStats.Mark("ao");
                 }
                 if (doBloom)
                 {
@@ -801,11 +816,13 @@ namespace FSO.Common.Utils
                     GD.SetRenderTarget(dst);
                     BloomFunc(GD, src);
                     src = dst;
+                    GfxStats.Mark("bloom");
                 }
                 if (doSharpen)
                 {
                     GD.SetRenderTarget(null);
                     SharpenFunc(GD, src);
+                    GfxStats.Mark("sharpen");
                 }
 
                 return;
@@ -829,6 +846,7 @@ namespace FSO.Common.Utils
                 SB.Draw(Backbuffer, new Vector2(Backbuffer.Width * (1 - scale) / 2, Backbuffer.Height * (1 - scale) / 2), null, Color.White * opacity, 0f, new Vector2(), scale,
                     SpriteEffects.None, 0);
                 SB.End();
+                GfxStats.Mark("blit");
             }
         }
 

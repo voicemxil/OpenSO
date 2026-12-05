@@ -769,16 +769,19 @@ namespace FSO.LotView
 
             if (UseBackbuffer && Visible)
             {
+                GfxStats.Mark("world-setup");
                 // Velocity and normals come from a single-sampled prepass of the 3D lot, drawn before
                 // the colour pass (see PPXDepthEngine.BeginPrepass).
                 if (State.CameraMode == CameraRenderMode._3D && PPXDepthEngine.BeginPrepass(device))
                 {
                     InternalDraw(device);
                     PPXDepthEngine.EndPrepass(device);
+                    GfxStats.Mark("prepass");
                 }
                 PPXDepthEngine.SetPPXTarget(null, null, true);
                 InternalDraw(device);
                 device.SetRenderTarget(null);
+                GfxStats.Mark("colour");
             }
 
             return;
