@@ -677,8 +677,12 @@ namespace FSO.LotView
             base.PreDraw(device);
             if (HasInit == false) { return; }
             // a dynamic-resolution step re-runs the AA config (same path as the render-scale slider)
-            // ...and so does Vista V3 dropping out at runtime (shader compile or device error): fall back to Cosmic TAA
+            // The lot and the city view share one PPXDepthEngine and each configures it for itself. When
+            // the city was the last to do so (coming back from the map), the lot's settings - prepass
+            // mode, AO, the MSAA level - must be applied again before it draws.
+            // Vista V3 dropping out at runtime (shader compile or device error) also re-applies: fall back to Cosmic TAA.
             if (AAModeDirty || _AppliedDynamicScale != PPXDepthEngine.DynamicScale
+                || (Visible && UseBackbuffer && PPXDepthEngine.ConfigOwner != this)
                 || (PPXDepthEngine.TAAHistory.External && !FSO.Common.Rendering.VistaUpscaler.Supported(device)))
             {
                 ChangeAAMode(device);
@@ -771,16 +775,19 @@ namespace FSO.LotView
 
             if (UseBackbuffer && Visible)
             {
+                GfxStats.Mark("world-setup");
                 // Velocity and normals come from a single-sampled prepass of the 3D lot, drawn before
                 // the colour pass (see PPXDepthEngine.BeginPrepass).
                 if (State.CameraMode == CameraRenderMode._3D && PPXDepthEngine.BeginPrepass(device))
                 {
                     InternalDraw(device);
                     PPXDepthEngine.EndPrepass(device);
+                    GfxStats.Mark("prepass");
                 }
                 PPXDepthEngine.SetPPXTarget(null, null, true);
                 InternalDraw(device);
                 device.SetRenderTarget(null);
+                GfxStats.Mark("colour");
             }
 
             return;
@@ -1222,6 +1229,7 @@ namespace FSO.LotView
             // a hidden world must not reconfigure the shared PPXDepthEngine (it would fight the city's
             // config) - Draw() re-applies our config on visibility regain
             if (!Visible) return;
+            PPXDepthEngine.ConfigOwner = this;
             var lastm = PPXDepthEngine.MSAA;
             var lasts = PPXDepthEngine.SSAA;
             var cfg = WorldConfig.Current;
@@ -1381,6 +1389,12 @@ namespace FSO.LotView
         public static void ConfigureCityAA(GraphicsDevice gd)
         {
             PPXDepthEngine.InitGD(gd);
+            // A lot view configured the engine since the city last did. Its backbuffer can differ from
+            // what the city wants in ways the cache below cannot see (AO turns MSAA off in the lot only),
+            // and velocity targets allocated at the city's sample count beside a backbuffer at the lot's
+            // make an invalid target: the terrain then draws nothing and only the sky shows.
+            bool takeover = PPXDepthEngine.ConfigOwner != _CityTAAOwner;
+            PPXDepthEngine.ConfigOwner = _CityTAAOwner;
             var cfg = WorldConfig.Current;
 
             var msaa = cfg.MSAA;
@@ -1440,7 +1454,7 @@ namespace FSO.LotView
             var bb = PPXDepthEngine.GetBackbuffer();
             int wantW = System.Math.Max(1, (int)System.Math.Round(scale * w));
             int wantH = System.Math.Max(1, (int)System.Math.Round(scale * h));
-            if (bb == null || _CityLastMSAA != msaa || _CityLastSSAA != scale || _CityLastW != w || _CityLastH != h
+            if (takeover || bb == null || _CityLastMSAA != msaa || _CityLastSSAA != scale || _CityLastW != w || _CityLastH != h
                 || bb.Width != wantW || bb.Height != wantH)
             {
                 PPXDepthEngine.InitScreenTargets();
