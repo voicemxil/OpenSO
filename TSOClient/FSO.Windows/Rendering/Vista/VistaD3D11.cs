@@ -47,6 +47,9 @@ namespace FSO.Windows.Rendering.Vista
         private int Current;
         private float PrevJitterX, PrevJitterY;
 
+        // per-pass GPU timing, only with OPENSO_GFXSTATS set (a [vista] line next to the [gfx] ones)
+        private readonly GpuTimer Timer;
+
         private volatile string _Status = "compiling shaders";
         private volatile bool _Ready;
         private bool _Disposed;
@@ -101,6 +104,7 @@ namespace FSO.Windows.Rendering.Vista
                 return;
             }
             Supported = true;
+            if (FSO.Common.Utils.GfxStats.Enabled) Timer = new GpuTimer(Device);
 
             VistaCB = new D3D.Buffer(Device, Marshal.SizeOf<VistaConstants>(), D3D.ResourceUsage.Default,
                 D3D.BindFlags.ConstantBuffer, D3D.CpuAccessFlags.None, D3D.ResourceOptionFlags.None, 0);
@@ -147,6 +151,7 @@ namespace FSO.Windows.Rendering.Vista
                 OutputCS = new D3D.ComputeShader(Device, output);
                 _Status = "ready";
                 _Ready = true;
+                Console.WriteLine("Vista V3 ready (shaders compiled or loaded from ShaderCache)");
             }
             catch (Exception e)
             {
@@ -226,6 +231,8 @@ namespace FSO.Windows.Rendering.Vista
 
                 var cs = Context.ComputeShader;
                 int prev = Current ^ 1;
+                long cpuStart = Timer != null ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
+                Timer?.Begin(Context);
 
                 // Pass 0: engine inputs -> Vista inputs (render res)
                 var io = new IOConstants
@@ -242,6 +249,7 @@ namespace FSO.Windows.Rendering.Vista
                 Context.Dispatch((rw + 7) / 8, (rh + 7) / 8, 1);
                 cs.SetShaderResources(0, NoSRVs(2));
                 cs.SetUnorderedAccessViews(0, NoUAVs(3));
+                Timer?.Stamp(Context, 1);
 
                 // Vista constants (Vista3Constants in vista3.hlsl)
                 var k = Tuned;
@@ -266,6 +274,7 @@ namespace FSO.Windows.Rendering.Vista
                 cs.SetUnorderedAccessViews(0, new[] { Evidence.UAV, Obs[Current].UAV });
                 Context.Dispatch((rw + 7) / 8, (rh + 7) / 8, 1);
                 cs.SetUnorderedAccessViews(0, NoUAVs(2));
+                Timer?.Stamp(Context, 2);
 
                 // Pass 2: ResolveCS (display res)
                 cs.Set(ResolveCS);
@@ -275,6 +284,7 @@ namespace FSO.Windows.Rendering.Vista
                 Context.Dispatch((dw + 7) / 8, (dh + 7) / 8, 1);
                 cs.SetShaderResources(0, NoSRVs(8));
                 cs.SetUnorderedAccessViews(0, NoUAVs(3));
+                Timer?.Stamp(Context, 3);
 
                 // Pass 3: linear result -> gamma-encoded RGBA8, then into the engine's target
                 io.SizeX = dw; io.SizeY = dh; io.InvSizeX = 1f / dw; io.InvSizeY = 1f / dh;
@@ -287,13 +297,20 @@ namespace FSO.Windows.Rendering.Vista
                 cs.SetShaderResource(2, null);
                 cs.SetUnorderedAccessView(0, null);
                 cs.Set(null);
+                Timer?.Stamp(Context, 4);
                 Context.CopyResource(ResultLdr.Texture, outputTex);
+                Timer?.Stamp(Context, 5);
 
                 Context.OutputMerger.SetRenderTargets(savedDSV, savedRTVs);
                 savedDSV?.Dispose();
                 if (savedRTVs != null) foreach (var v in savedRTVs) v?.Dispose();
 
                 Current = prev;
+                if (Timer != null)
+                {
+                    Timer.End(Context, System.Diagnostics.Stopwatch.GetTimestamp() - cpuStart);
+                    Timer.Report(rw, rh, dw, dh);
+                }
                 return true;
             }
             catch (Exception e)
@@ -320,6 +337,98 @@ namespace FSO.Windows.Rendering.Vista
             Result.Dispose(); ResultLdr.Dispose();
             InputCS?.Dispose(); PrepCS?.Dispose(); ResolveCS?.Dispose(); OutputCS?.Dispose();
             VistaCB?.Dispose(); IOCB?.Dispose(); Linear?.Dispose(); Point?.Dispose();
+            Timer?.Dispose();
+        }
+
+        /// <summary>
+        /// D3D11 timestamp queries around each pass, read back a few frames later without stalling.
+        /// Stamps: 0 start, 1 InputCS, 2 PrepCS, 3 ResolveCS, 4 OutputCS, 5 CopyResource.
+        /// </summary>
+        private sealed class GpuTimer : IDisposable
+        {
+            private const int RING = 6, STAMPS = 6, REPORT_EVERY = 120;
+            private static readonly string[] PassNames = { "input", "prep", "resolve", "output", "copy" };
+            private readonly D3D.Query[] Disjoint = new D3D.Query[RING];
+            private readonly D3D.Query[,] Stamps = new D3D.Query[RING, STAMPS];
+            private readonly long[] CpuTicks = new long[RING];
+            private readonly bool[] Pending = new bool[RING];
+            private int Slot;
+            private readonly double[] SumMs = new double[STAMPS - 1];
+            private double SumTotal, WorstTotal, SumCpu;
+            private int Samples;
+
+            public GpuTimer(D3D.Device device)
+            {
+                for (int i = 0; i < RING; i++)
+                {
+                    Disjoint[i] = new D3D.Query(device, new D3D.QueryDescription { Type = D3D.QueryType.TimestampDisjoint });
+                    for (int j = 0; j < STAMPS; j++)
+                        Stamps[i, j] = new D3D.Query(device, new D3D.QueryDescription { Type = D3D.QueryType.Timestamp });
+                }
+            }
+
+            public void Begin(D3D.DeviceContext ctx)
+            {
+                Collect(ctx, Slot); // this slot's previous frame, if it is still unread
+                ctx.Begin(Disjoint[Slot]);
+                ctx.End(Stamps[Slot, 0]);
+            }
+
+            public void Stamp(D3D.DeviceContext ctx, int n) => ctx.End(Stamps[Slot, n]);
+
+            public void End(D3D.DeviceContext ctx, long cpuTicks)
+            {
+                ctx.End(Disjoint[Slot]);
+                CpuTicks[Slot] = cpuTicks;
+                Pending[Slot] = true;
+                Slot = (Slot + 1) % RING;
+                // read whatever has finished (oldest first) without waiting on the GPU
+                for (int k = 0; k < RING - 1; k++) Collect(ctx, (Slot + k) % RING, wait: false);
+            }
+
+            private void Collect(D3D.DeviceContext ctx, int i, bool wait = true)
+            {
+                if (!Pending[i]) return;
+                var flags = D3D.AsynchronousFlags.DoNotFlush;
+                if (!ctx.GetData(Disjoint[i], flags, out D3D.QueryDataTimestampDisjoint dj))
+                {
+                    if (!wait) return;
+                    while (!ctx.GetData(Disjoint[i], D3D.AsynchronousFlags.None, out dj)) { }
+                }
+                Pending[i] = false;
+                if (dj.Disjoint || dj.Frequency == 0) return;
+                var t = new long[STAMPS];
+                for (int j = 0; j < STAMPS; j++)
+                    if (!ctx.GetData(Stamps[i, j], D3D.AsynchronousFlags.None, out t[j])) return;
+                double toMs = 1000.0 / dj.Frequency;
+                for (int j = 0; j < STAMPS - 1; j++) SumMs[j] += (t[j + 1] - t[j]) * toMs;
+                double total = (t[STAMPS - 1] - t[0]) * toMs;
+                SumTotal += total;
+                WorstTotal = Math.Max(WorstTotal, total);
+                SumCpu += CpuTicks[i] * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
+                Samples++;
+            }
+
+            public void Report(int rw, int rh, int dw, int dh)
+            {
+                if (Samples < REPORT_EVERY) return;
+                var sb = new StringBuilder($"[vista] {rw}x{rh}->{dw}x{dh} gpu {SumTotal / Samples:0.000} ms (worst {WorstTotal:0.000}):");
+                for (int j = 0; j < PassNames.Length; j++) sb.Append($" {PassNames[j]} {SumMs[j] / Samples:0.000}");
+                sb.Append($" | cpu {SumCpu / Samples:0.000} ms");
+                Console.WriteLine(sb.ToString());
+                Array.Clear(SumMs);
+                SumTotal = WorstTotal = SumCpu = 0;
+                Samples = 0;
+            }
+
+            public void Dispose()
+            {
+                for (int i = 0; i < RING; i++)
+                {
+                    Disjoint[i]?.Dispose();
+                    for (int j = 0; j < STAMPS; j++) Stamps[i, j]?.Dispose();
+                }
+            }
         }
 
         /// <summary>A texture Vista reads and writes: SRV + UAV, one mip, no MSAA.</summary>
