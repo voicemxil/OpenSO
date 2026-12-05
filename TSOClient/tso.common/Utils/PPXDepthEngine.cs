@@ -14,7 +14,8 @@ namespace FSO.Common.Utils
         private static RenderTarget2D VelocityTarget; //3D-mode per-pixel screen-space velocity, MRT1 for TAA / motion blur / AO depth
         private static RenderTarget2D NormalTarget; //world-space normal MRT2 (HalfVector4: .xyz normal, .a = 0 invalid else 0.5+0.5*ambient light fraction), for SSAO
         // motion blur tile intermediates (McGuire 2012), at velocity-res / MB_TILE_SIZE
-        private static RenderTarget2D MBTileMax, MBNeighborMax;
+        // MBTileMaxX is the first, horizontal half of the separable TileMax reduction (tiles wide, velocity high)
+        private static RenderTarget2D MBTileMaxX, MBTileMax, MBNeighborMax;
         public const int MB_TILE_SIZE = 20;
         // TAA history/meta ping-pong + explicit layout/invalidation state (see TemporalHistoryState).
         // The Get*/Swap/EnableHistoryTargets members below are thin forwards kept for existing callers.
@@ -162,6 +163,7 @@ namespace FSO.Common.Utils
             // velocity target is (re)allocated on demand by EnableVelocityTarget
             if (VelocityTarget != null) { VelocityTarget.Dispose(); VelocityTarget = null; }
             if (MBTileMax != null) { MBTileMax.Dispose(); MBTileMax = null; }
+            if (MBTileMaxX != null) { MBTileMaxX.Dispose(); MBTileMaxX = null; }
             if (MBNeighborMax != null) { MBNeighborMax.Dispose(); MBNeighborMax = null; }
         }
 
@@ -211,7 +213,10 @@ namespace FSO.Common.Utils
             {
                 int mw = System.Math.Max(1, rw >> (i + 1));
                 int mh = System.Math.Max(1, rh >> (i + 1));
-                BloomMip[i] = new RenderTarget2D(GD, mw, mh, false, SurfaceFormat.HalfVector4, DepthFormat.None, 0, RenderTargetUsage.PreserveContents);
+                // Every mip but the smallest is bound twice (downsample, then the additive upsample onto it)
+                // and must preserve. The smallest is only written once, so a tile-based GPU can skip loading it.
+                var usage = (i == BLOOM_MIPS - 1) ? RenderTargetUsage.DiscardContents : RenderTargetUsage.PreserveContents;
+                BloomMip[i] = new RenderTarget2D(GD, mw, mh, false, SurfaceFormat.HalfVector4, DepthFormat.None, 0, usage);
             }
         }
 
@@ -268,6 +273,7 @@ namespace FSO.Common.Utils
                 if (VelocityTarget != null) { VelocityTarget.Dispose(); VelocityTarget = null; }
                 if (NormalTarget != null) { NormalTarget.Dispose(); NormalTarget = null; }
                 if (MBTileMax != null) { MBTileMax.Dispose(); MBTileMax = null; }
+            if (MBTileMaxX != null) { MBTileMaxX.Dispose(); MBTileMaxX = null; }
                 if (MBNeighborMax != null) { MBNeighborMax.Dispose(); MBNeighborMax = null; }
                 return null;
             }
@@ -307,9 +313,11 @@ namespace FSO.Common.Utils
                 int tw = System.Math.Max(1, (Backbuffer.Width + MB_TILE_SIZE - 1) / MB_TILE_SIZE);
                 int th = System.Math.Max(1, (Backbuffer.Height + MB_TILE_SIZE - 1) / MB_TILE_SIZE);
                 MBTileMax?.Dispose();
+                MBTileMaxX?.Dispose();
                 MBNeighborMax?.Dispose();
                 // DiscardContents: both are computed fresh each frame by a single full-screen Opaque
                 // pass (PerPixelMotionBlur TileMax -> NeighborMax) and never read across frames.
+                MBTileMaxX = new RenderTarget2D(GD, tw, Backbuffer.Height, false, SurfaceFormat.HalfVector4, DepthFormat.None, 0, RenderTargetUsage.DiscardContents);
                 MBTileMax = new RenderTarget2D(GD, tw, th, false, SurfaceFormat.HalfVector4, DepthFormat.None, 0, RenderTargetUsage.DiscardContents);
                 MBNeighborMax = new RenderTarget2D(GD, tw, th, false, SurfaceFormat.HalfVector4, DepthFormat.None, 0, RenderTargetUsage.DiscardContents);
             }
@@ -367,6 +375,7 @@ namespace FSO.Common.Utils
             InPrepass = false;
         }
         public static RenderTarget2D GetMBTileMax() => MBTileMax;
+        public static RenderTarget2D GetMBTileMaxX() => MBTileMaxX;
 
         /// <summary>
         /// Bind color + velocity (+ normal if allocated) as MRTs for velocity-aware draws (city view).

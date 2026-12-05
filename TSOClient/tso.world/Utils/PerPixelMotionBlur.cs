@@ -27,7 +27,7 @@ namespace FSO.LotView.Utils
             var velocity = PPXDepthEngine.GetVelocityTarget();
             var tileMax = PPXDepthEngine.GetMBTileMax();
             var neighborMax = PPXDepthEngine.GetMBNeighborMax();
-            if (effect == null || velocity == null || tileMax == null || neighborMax == null)
+            if (effect == null || velocity == null || tileMax == null || neighborMax == null || PPXDepthEngine.GetMBTileMaxX() == null)
             {
                 // anything missing - plain blit
                 gd.BlendState = BlendState.Opaque;
@@ -45,10 +45,19 @@ namespace FSO.LotView.Utils
             var verts = WorldContent.GetTextureVerts(gd);
             gd.BlendState = BlendState.Opaque;
 
-            gd.SetRenderTarget(tileMax);
+            // TileMax, separable: K taps across into TileMaxX, then K taps down into TileMax
+            var tileMaxX = PPXDepthEngine.GetMBTileMaxX();
+            var sourceTexel = new Vector2(1f / velocity.Width, 1f / velocity.Height);
+            var tileCount = new Vector2(tileMax.Width, tileMax.Height);
+            effect.Parameters["SourceTexel"]?.SetValue(sourceTexel);
+            effect.Parameters["TileCount"]?.SetValue(tileCount);
+            gd.SetRenderTarget(tileMaxX);
             effect.Parameters["velocityTex"]?.SetValue(velocity);
-            effect.Parameters["SourceTexel"]?.SetValue(new Vector2(1f / velocity.Width, 1f / velocity.Height));
-            ApplyAndDraw(gd, effect, "TileMax", verts);
+            ApplyAndDraw(gd, effect, "TileMaxX", verts);
+
+            gd.SetRenderTarget(tileMax);
+            effect.Parameters["tileMaxTex"]?.SetValue(tileMaxX);
+            ApplyAndDraw(gd, effect, "TileMaxY", verts);
 
             gd.SetRenderTarget(neighborMax);
             effect.Parameters["tileMaxTex"]?.SetValue(tileMax);
@@ -66,6 +75,10 @@ namespace FSO.LotView.Utils
             // cap the blur length at 4% of the screen height (never under two tiles' worth of pixels)
             effect.Parameters["MaxBlurPx"]?.SetValue(System.Math.Max(2f * PPXDepthEngine.MB_TILE_SIZE, 0.04f * gd.Viewport.Height));
             effect.Parameters["TileJitter"]?.SetValue(TileJitter);
+            // the tile grid overhangs the velocity buffer by up to K-1 texels; map screen uv onto it
+            effect.Parameters["TileUVScale"]?.SetValue(new Vector2(
+                velocity.Width / (float)(PPXDepthEngine.MB_TILE_SIZE * tileMax.Width),
+                velocity.Height / (float)(PPXDepthEngine.MB_TILE_SIZE * tileMax.Height)));
             ApplyAndDraw(gd, effect, "Reconstruction", verts);
         }
 
