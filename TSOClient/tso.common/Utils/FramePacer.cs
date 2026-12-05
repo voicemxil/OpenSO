@@ -81,8 +81,8 @@ namespace FSO.Common.Utils
     /// </summary>
     public static class DynamicResolution
     {
-        // Multipliers on the user's render scale. The effective scale never drops below 0.5 (or the
-        // user's own scale, if that is already lower) - see PPXDepthEngine.ApplyDynamicScale.
+        // Multipliers on the user's render scale. The effective scale never drops below a quarter of the
+        // window (or the user's own scale, if that is already lower) - see PPXDepthEngine.ApplyDynamicScale.
         private static readonly float[] Steps = { 1f, 0.9f, 0.8f, 0.7f, 0.6f, 0.5f };
 
         private const double WindowSec = 0.5;        // evaluation window

@@ -271,7 +271,7 @@ namespace FSO.Client.UI.Panels
                     Apply(light: true);
                 }, allowDecimals: false);
             DynResCombo = ComboRow("Dynamic Resolution",
-                "Lowers the render resolution (down to 50% of the window) to hold the frame rate limit, and raises it again when there is headroom. The output resolution stays put; temporal AA or the spatial upscaler makes up the difference.",
+                "Lowers the render resolution (down to half of what it would be, and never below 25% of the window) to hold the frame rate limit, and raises it again when there is headroom. The output resolution stays put; temporal AA or the spatial upscaler makes up the difference.",
                 new[] { "Off", "On" }, new[] { 0, 1 },
                 v => { GlobalSettings.Default.DynamicResolution = v == 1; ApplyFrameSettings(); });
             UpscalerCombo = ComboRow("Spatial Upscaler",
