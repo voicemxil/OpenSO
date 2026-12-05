@@ -11,7 +11,10 @@
 #define HALF_PI 1.5707963
 
 float2 SourceTexel;       // 1 / velocity-buffer resolution      (TileMax)
+float2 TileCount;         // TileMax resolution: ceil(velocity resolution / TILEK)
 float2 TileTexel;         // 1 / TileMax resolution              (NeighborMax)
+float2 TileUVScale;       // screen uv -> tile uv: velocity resolution / (TILEK * TileCount). The last tile row and
+                          // column overhang the screen, so the tile grid is slightly larger than the screen.
 float2 ScreenSizePx;      // reconstruction output resolution in px
 float  ShutterScale;      // shutter fraction (0..1): velocity is per-frame, * this = exposure motion
 float  SubPx;             // "sub" dead zone: per-frame motion below this many output px produces no blur
@@ -60,22 +63,36 @@ VSOut VS(VSIn input)
 
 // ----------------------------------------------------------------------------- Pass 1: TileMax
 // Reduce velocity to KxK tiles, keeping the max-magnitude velocity. Output .b = magnitude (UV units).
-float4 TileMax_PS(VSOut input) : COLOR0
+// Separable: a horizontal pass (TileMaxX: tiles wide, velocity high) then a vertical one (TileMaxY), each
+// K taps per pixel. Tile i covers velocity texels [i*K, i*K + K). Taps sit on texel centres: a point
+// sample on a texel boundary may land on either neighbour.
+float4 TileMaxTap(float2 uv, float4 best)
 {
-    float2 best = float2(0, 0);
-    float bestMag2 = 0;
-    [loop] for (int x = 0; x < TILEK; x++)
+    float4 s = tex2Dlod(velocitySampler, float4(uv, 0, 0));
+    // unwritten OR reactive-band (self-depicting) = skip
+    float m = (s.a < 0.9) ? 0.0 : length(s.rg);
+    return (m > best.b) ? float4(s.rg, m, 1) : best;
+}
+
+float4 TileMaxX_PS(VSOut input) : COLOR0
+{
+    float x0 = floor(input.Coord.x * TileCount.x) * TILEK + 0.5;
+    float4 best = float4(0, 0, 0, 1);
+    [unroll] for (int k = 0; k < TILEK; k++)
+        best = TileMaxTap(float2((x0 + k) * SourceTexel.x, input.Coord.y), best);
+    return best;
+}
+
+float4 TileMaxY_PS(VSOut input) : COLOR0
+{
+    float y0 = floor(input.Coord.y * TileCount.y) * TILEK + 0.5;
+    float4 best = float4(0, 0, 0, 1);
+    [unroll] for (int k = 0; k < TILEK; k++)
     {
-        [loop] for (int y = 0; y < TILEK; y++)
-        {
-            float2 off = (float2(x, y) - (TILEK * 0.5)) * SourceTexel;
-            float4 s = tex2Dlod(velocitySampler, float4(input.Coord + off, 0, 0));
-            if (s.a < 0.9) continue;            // unwritten OR reactive-band (self-depicting) = skip
-            float m2 = dot(s.rg, s.rg);
-            if (m2 > bestMag2) { bestMag2 = m2; best = s.rg; }
-        }
+        float4 s = tex2Dlod(tileMaxSampler, float4(input.Coord.x, (y0 + k) * SourceTexel.y, 0, 0));
+        best = (s.b > best.b) ? s : best;
     }
-    return float4(best, sqrt(bestMag2), 1);
+    return best;
 }
 
 // ----------------------------------------------------------------------------- Pass 2: NeighborMax
@@ -141,7 +158,7 @@ float4 Reconstruction_PS(VSOut input) : COLOR0
     // lookup by up to +/-TileJitter tiles per pixel turns the seam into noise the reconstruction
     // filter absorbs. Second IGN decorrelates the axes so the dither isn't a diagonal streak.
     float2 tileOfs = float2(jitter, IGN(uv * ScreenSizePx + 59.0) - 0.5) * (2.0 * TileJitter) * TileTexel;
-    float4 nm = tex2Dlod(neighborMaxSampler, float4(uv + tileOfs, 0, 0));
+    float4 nm = tex2Dlod(neighborMaxSampler, float4(uv * TileUVScale + tileOfs, 0, 0));
     float2 nmVel = BlurVel(nm.rg);
     float nmMagPx = length(nmVel * ScreenSizePx);
 
@@ -187,16 +204,30 @@ float4 Reconstruction_PS(VSOut input) : COLOR0
     return sum / max(weight, 1e-4);
 }
 
-technique TileMax
+technique TileMaxX
 {
     pass MainPass
     {
 #if SM4
         VertexShader = compile vs_4_0 VS();
-        PixelShader  = compile ps_4_0 TileMax_PS();
+        PixelShader  = compile ps_4_0 TileMaxX_PS();
 #else
         VertexShader = compile vs_3_0 VS();
-        PixelShader  = compile ps_3_0 TileMax_PS();
+        PixelShader  = compile ps_3_0 TileMaxX_PS();
+#endif
+    }
+}
+
+technique TileMaxY
+{
+    pass MainPass
+    {
+#if SM4
+        VertexShader = compile vs_4_0 VS();
+        PixelShader  = compile ps_4_0 TileMaxY_PS();
+#else
+        VertexShader = compile vs_3_0 VS();
+        PixelShader  = compile ps_3_0 TileMaxY_PS();
 #endif
     }
 }
