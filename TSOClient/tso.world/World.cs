@@ -1273,15 +1273,21 @@ namespace FSO.LotView
             // EnableHistoryTargets below (it sizes history to the native grid in TAAU mode).
             // Supported on ALL backends: DirectX runs TAA_Core's TAAU reconstruction; GL runs TAALite,
             // which is now upscale-general (native 1:1 is its degenerate case — see TAA.fx).
-            PPXDepthEngine.TAAUEnabled = taaOn && cfg.Upscaler == 1;
+            // Temporal AA is also the super-resolution upscaler: it reconstructs the output resolution
+            // whenever the input is below it (quality modes, dynamic resolution). Temporal output below
+            // the window (cfg.OutputScale) runs the post chain at output size, then a spatial upscale.
+            float outScale = (taaOn && cfg.OutputScale > 0f && cfg.OutputScale < 0.999f) ? cfg.OutputScale : 1f;
+            PPXDepthEngine.OutputScale = outScale;
+            PPXDepthEngine.TAAUEnabled = taaOn;
             // Vista V3 replaces the Cosmic resolve wherever the platform can run it (D3D11 compute on
             // DirectX, GL fragment shaders elsewhere); same slots, jitter and velocity, with its own history (External).
             bool vista = taaOn && FSO.Common.Rendering.VistaUpscaler.Supported(gd);
             PPXDepthEngine.TAAHistory.External = vista;
             // mip bias under TAA. The -2 spec floor assumes anisotropic sampling, which the SM4 object
             // path now uses; if a non-SM4 (trilinear) target ever shows leaf flicker, re-blunt there.
-            PPXDepthEngine.TAAMipBias = (taaOn && scale < 0.999f && scale > 0f)
-                ? System.Math.Max(-2f, (float)System.Math.Log(scale, 2.0)) : 0f;
+            // (relative to the temporal output: that's the grid detail is reconstructed for)
+            PPXDepthEngine.TAAMipBias = (taaOn && scale < outScale - 0.001f && scale > 0f)
+                ? System.Math.Max(-2f, (float)System.Math.Log(scale / outScale, 2.0)) : 0f;
 
             PPXDepthEngine.MSAA = msaa;
             PPXDepthEngine.SSAA = scale;
@@ -1331,7 +1337,7 @@ namespace FSO.LotView
                 // key the ramp off the grid the image lives on: TAAU output is native-res, so use the
                 // output height - the render-res backbuffer height overdrives RCAS at low scale
                 float bbH = PPXDepthEngine.TAAUEnabled
-                    ? gd.Viewport.Height
+                    ? gd.Viewport.Height * PPXDepthEngine.OutputScale
                     : (PPXDepthEngine.GetBackbuffer()?.Height ?? gd.Viewport.Height);
                 // 0.25 at 1080p, ramping to 0.5 by 540p; floor 0.2 at high res
                 // A/B REVERT (2026-07-11): back to main's output-res-only ramp while the 07-10
@@ -1339,7 +1345,8 @@ namespace FSO.LotView
                 // display-keyed amount under-compensates heavy TAAU (sub-pixel stochastic detail — sand
                 // grains, raindrops — reads blurred-over at 0.33x). Boost kept moderate (x1.5 at 0.33x,
                 // ceiling 0.55): the stronger x1.8/0.6 variant drew highlight-ringing complaints.
-                float upsRatio = (PPXDepthEngine.SSAA > 0f && PPXDepthEngine.SSAA < 1f) ? 1f / PPXDepthEngine.SSAA : 1f;
+                float upsRatio = (PPXDepthEngine.SSAA > 0f && PPXDepthEngine.SSAA < PPXDepthEngine.OutputScale)
+                    ? PPXDepthEngine.OutputScale / PPXDepthEngine.SSAA : 1f;
                 float upsBoost = MathHelper.Lerp(1f, 1.5f, MathHelper.Clamp((upsRatio - 1f) / 2f, 0f, 1f));
                 RCASSharpen.OverrideAmount = MathHelper.Clamp(0.25f * (1080f / System.Math.Max(bbH, 1f)) * upsBoost, 0.2f, 0.55f);
             }
@@ -1416,13 +1423,16 @@ namespace FSO.LotView
             // reconstruction valid sample positions here. Mirrors ChangeAAMode; set before
             // EnableHistoryTargets below (history sizes to the native grid in TAAU mode).
             // All backends: see ChangeAAMode — TAALite (GL) is upscale-general now.
-            PPXDepthEngine.TAAUEnabled = cityTaaOn && cfg.Upscaler == 1;
+            // temporal AA upscales to the output whenever the input is below it (mirrors ChangeAAMode)
+            float outScale = (cityTaaOn && cfg.OutputScale > 0f && cfg.OutputScale < 0.999f) ? cfg.OutputScale : 1f;
+            PPXDepthEngine.OutputScale = outScale;
+            PPXDepthEngine.TAAUEnabled = cityTaaOn;
             // Vista V3 where available, mirrors ChangeAAMode
             bool vista = cityTaaOn && FSO.Common.Rendering.VistaUpscaler.Supported(gd);
             PPXDepthEngine.TAAHistory.External = vista;
             // mip bias mirrors ChangeAAMode
-            PPXDepthEngine.TAAMipBias = (cityTaaOn && scale < 0.999f && scale > 0f)
-                ? System.Math.Max(-2f, (float)System.Math.Log(scale, 2.0)) : 0f;
+            PPXDepthEngine.TAAMipBias = (cityTaaOn && scale < outScale - 0.001f && scale > 0f)
+                ? System.Math.Max(-2f, (float)System.Math.Log(scale / outScale, 2.0)) : 0f;
 
             PPXDepthEngine.MSAA = msaa;
             PPXDepthEngine.SSAA = scale;

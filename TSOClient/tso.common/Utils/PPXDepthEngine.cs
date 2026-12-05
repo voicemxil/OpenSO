@@ -23,6 +23,14 @@ namespace FSO.Common.Utils
         public static bool HistoryIsFP16 => TAAHistory.IsFP16;
         private static SpriteBatch SB;
         public static float SSAA = 1f; //render scale: >1 supersample (downsample resolve), <1 upscale, 1 native
+        /// <summary>
+        /// Output resolution for temporal AA, as a fraction of the window (&lt;= 1; 1 otherwise). With a
+        /// temporal resolve below 1, the post chain runs at this size: the resolve upscales render -> output
+        /// (or anti-aliases 1:1), the later stages (motion blur, post-AA, AO, bloom) stay at output size,
+        /// and a final spatial pass (SSAAFunc: FSR 1 / sharp bilinear) takes it to the window. Set by
+        /// World.ChangeAAMode / ConfigureCityAA; SSAA (the render/input scale) is still relative to the window.
+        /// </summary>
+        public static float OutputScale = 1f;
         public static int MSAA = 0;
         // Dynamic resolution multiplier on the user's render scale (DynamicResolution sets it; 1 = off).
         // Folded into SSAA by World.ChangeAAMode / ConfigureCityAA via ApplyDynamicScale.
@@ -97,6 +105,15 @@ namespace FSO.Common.Utils
         // (world sized to points -> quarter-cropped render + 2x-offset picking). Zero = use Viewport.
         public static Point ForcedBackbufferSize = Point.Zero;
 
+        /// <summary>The size the post chain works at: the window, or the temporal output size (OutputScale).</summary>
+        public static Point ChainSize()
+        {
+            var screen = ScreenSize();
+            if (OutputScale >= 0.999f) return screen;
+            return new Point(System.Math.Max(1, (int)System.Math.Round(screen.X * OutputScale)),
+                             System.Math.Max(1, (int)System.Math.Round(screen.Y * OutputScale)));
+        }
+
         private static Point ScreenSize()
         {
             if (ForcedBackbufferSize.X > 0 && ForcedBackbufferSize.Y > 0) return ForcedBackbufferSize;
@@ -169,11 +186,10 @@ namespace FSO.Common.Utils
         // the first frame a post stage actually runs (DrawBackbuffer, before the ResolveTarget-dependent
         // doBloom/doSharpen guards), sized to the viewport; size-checked so a resize reallocates. When AA /
         // post is entirely off they're never created (~16MB saved at 1080p).
-        private static void EnsureResolveTargets()
+        private static void EnsureResolveTargets(Point size)
         {
             if (GD == null) return;
-            var screen = ScreenSize();
-            int rw = screen.X, rh = screen.Y;
+            int rw = size.X, rh = size.Y;
             // discard: the resolve chain only ever blits THROUGH these — each stage is a full-screen
             // Opaque pass covering the whole target, and neither is read on a later frame.
             if (ResolveTarget == null || ResolveTarget.Width != rw || ResolveTarget.Height != rh)
@@ -188,6 +204,16 @@ namespace FSO.Common.Utils
             }
         }
 
+        // Window-size target the output stage's spatial upscale writes when sharpening follows it.
+        private static RenderTarget2D SpatialTarget;
+        private static void EnsureSpatialTarget()
+        {
+            var screen = ScreenSize();
+            if (SpatialTarget != null && SpatialTarget.Width == screen.X && SpatialTarget.Height == screen.Y) return;
+            SpatialTarget?.Dispose();
+            SpatialTarget = CreateRenderTarget(GD, 1, 0, SurfaceFormat.Color, screen.X, screen.Y, DepthFormat.None, discard: true);
+        }
+
         // Bloom mip chain (half, quarter, ... of viewport, HalfVector4). Allocated only while bloom is
         // enabled (World.ChangeAAMode / ConfigureCityAA pass the bloom flag); size-checked so a resize
         // reallocates. BloomPass.Draw passes the scene through untouched when the chain is absent
@@ -200,7 +226,7 @@ namespace FSO.Common.Utils
                 return;
             }
             if (GD == null) return;
-            var screenR = ScreenSize();
+            var screenR = ChainSize(); // bloom runs after the resolve, at the chain's size
             int rw = screenR.X, rh = screenR.Y;
             int m0w = System.Math.Max(1, rw >> 1), m0h = System.Math.Max(1, rh >> 1);
             if (BloomMip != null && BloomMip.Length == BLOOM_MIPS && BloomMip[0] != null
@@ -448,10 +474,11 @@ namespace FSO.Common.Utils
             int w = 1, h = 1;
             if (enable)
             {
-                var screenH = ScreenSize();
+                // the temporal output size: the window, or OutputScale of it
+                var screenH = ChainSize();
                 w = screenH.X;
                 h = screenH.Y;
-                if (SSAA < 0.999f && !TAAUEnabled && Backbuffer != null)
+                if (SSAA < OutputScale - 0.001f && !TAAUEnabled && Backbuffer != null)
                 {
                     w = Backbuffer.Width;
                     h = Backbuffer.Height;
@@ -681,12 +708,19 @@ namespace FSO.Common.Utils
                 VelocityDebugFunc(GD, Backbuffer);
                 return;
             }
-            bool nonNative = (SSAA > 1.001f || SSAA < 0.999f);
             // post stages only run outside fade/zoom transitions (those use the alpha blit below)
             bool postOk = scale == 1f && (!WithOpacity || opacity >= 1f);
             bool doMotionBlur = MotionBlurFunc != null && postOk;
             bool doPost = PostProcessFunc != null && postOk;
             bool doTAA = TAAFunc != null && postOk;
+            // temporal output below the window: the chain runs at output size and ends in a spatial
+            // upscale to the window (the "output" stage). Otherwise the chain is window-sized as before.
+            bool outputStage = doTAA && OutputScale < 0.999f && SSAAFunc != null;
+            float chainScale = outputStage ? OutputScale : 1f;
+            var chainSize = outputStage ? ChainSize() : ScreenSize();
+            // render scale relative to the chain (1 = the scene is drawn at the chain's size)
+            float relScale = SSAA / chainScale;
+            bool nonNative = (relScale > 1.001f || relScale < 0.999f);
             // Lazily allocate the resolve ping-pong the moment any post stage could run. Done BEFORE the
             // ResolveTarget-dependent doBloom/doSharpen guards so they see the freshly-allocated targets
             // (otherwise a bloom/sharpen-only frame would never allocate them and stay off forever). anyPost
@@ -694,7 +728,8 @@ namespace FSO.Common.Utils
             // exist -> no NRE; when everything is off they're never created.
             bool anyPost = nonNative || doMotionBlur || doPost || doTAA
                 || (AOFunc != null && postOk) || (BloomFunc != null && postOk) || (SharpenFunc != null && postOk);
-            if (anyPost) EnsureResolveTargets();
+            if (anyPost) EnsureResolveTargets(chainSize);
+            if (outputStage && SharpenFunc != null) EnsureSpatialTarget(); // spatial -> sharpen needs a window-size target
             bool doAO = AOFunc != null && AOTarget != null && AOTarget2 != null && AOHistoryA != null && AOHistoryB != null && VelocityTarget != null && postOk;
             bool doBloom = BloomFunc != null && ResolveTarget != null && ResolveTarget2 != null && postOk;
             bool doSharpen = SharpenFunc != null && ResolveTarget != null && ResolveTarget2 != null && postOk;
@@ -710,16 +745,17 @@ namespace FSO.Common.Utils
 
                 // upscaling + TAA: TAAU = the TAA resolve is the upscaler (runs in the nonNative slot);
                 // FSR1 (taaFirst) = TAA runs first at render-res, then EASU upscales
-                bool taau = doTAA && SSAA < 0.999f && TAAUEnabled;
-                bool taaFirst = doTAA && SSAA < 0.999f && !taau;
+                bool taau = doTAA && relScale < 0.999f && TAAUEnabled;
+                bool taaFirst = doTAA && relScale < 0.999f && !taau;
 
                 // under TAAU the doTAA slot never runs (the resolve occupies the nonNative slot) - counting
                 // it would leave `remaining` above zero and the last real stage would miss the screen
-                int remaining = (nonNative ? 1 : 0) + (doMotionBlur ? 1 : 0) + (doPost ? 1 : 0) + ((doTAA && !taau) ? 1 : 0) + (doAO ? 1 : 0) + (doBloom ? 1 : 0) + (doSharpen ? 1 : 0);
+                int remaining = (nonNative ? 1 : 0) + (doMotionBlur ? 1 : 0) + (doPost ? 1 : 0) + ((doTAA && !taau) ? 1 : 0) + (doAO ? 1 : 0) + (doBloom ? 1 : 0) + (doSharpen ? 1 : 0)
+                    + (outputStage ? 1 : 0);
                 int pong = 0;
 
                 // when upscaling, spatial AA runs first at render-res (EASU/TAAU want anti-aliased input)
-                bool postFirst = doPost && SSAA < 0.999f && RenderPostTarget != null;
+                bool postFirst = doPost && relScale < 0.999f && RenderPostTarget != null;
                 if (postFirst)
                 {
                     remaining--;
@@ -829,6 +865,17 @@ namespace FSO.Common.Utils
                     BloomFunc(GD, src);
                     src = dst;
                     GfxStats.Mark("bloom");
+                }
+                if (outputStage)
+                {
+                    // output -> window: FSR 1 EASU or sharp bilinear (the spatial upscaler). Sharpening,
+                    // if on, follows at window size (FSR's EASU -> RCAS order).
+                    remaining--;
+                    var dst = (remaining == 0) ? null : SpatialTarget;
+                    GD.SetRenderTarget(dst);
+                    SSAAFunc(GD, src);
+                    src = dst;
+                    GfxStats.Mark("spatial");
                 }
                 if (doSharpen)
                 {

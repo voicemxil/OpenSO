@@ -287,9 +287,15 @@ namespace FSO.Client
 
             // a fresh install starts on the graphics preset its GPU should hold (never Ultra or Battery
             // Saver); existing configs are left alone and show as Custom unless they match a preset
+            // presets cap the output resolution on integrated GPUs driving large windows (Retina Macs);
+            // worked out once here from the GPU and the window's pixel count
+            var gpu = Utils.GraphicsPresets.QueryGPUName(GraphicsDevice);
+            var pp = GraphicsDevice.PresentationParameters;
+            Utils.GraphicsPresets.DetectHardware(gpu, pp.BackBufferWidth * pp.BackBufferHeight);
+            if (Utils.GraphicsPresets.OutputCap < 1f)
+                Console.WriteLine($"Graphics presets: output capped at {Utils.GraphicsPresets.OutputCap:P0} ({pp.BackBufferWidth}x{pp.BackBufferHeight}, {gpu})");
             if (GlobalSettings.IsNewInstall)
             {
-                var gpu = Utils.GraphicsPresets.QueryGPUName(GraphicsDevice);
                 var preset = Utils.GraphicsPresets.PickForHardware(gpu);
                 Utils.GraphicsPresets.Write(settings, preset);
                 settings.Save();
@@ -343,7 +349,8 @@ namespace FSO.Client
                 AA = settings.AntiAlias,
                 MSAA = settings.MSAALevel,
                 SuperSampling = settings.SuperSampling,
-                RenderScale = settings.RenderScale,
+                RenderScale = settings.GetInputScale(),
+                OutputScale = settings.GetTemporalOutputScale(),
                 PostAA = settings.PostAA,
                 TAA = settings.TAA,
                 TAALite = settings.TAALite,

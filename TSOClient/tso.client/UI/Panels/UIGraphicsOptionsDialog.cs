@@ -32,25 +32,21 @@ namespace FSO.Client.UI.Panels
         private const ulong CheckboxImage = 0x0000049300000001; // options_checkBoxBtn.bmp (stock)
         private const ulong SliderImage = 0x42500000001;
 
-        // Render scale tiers: the standard upscaler ratios (display / render = 3.0, 2.0, 1.7, 1.5, 1.3),
-        // native, and two supersampling steps. key = scale in thousandths (combo values are ints).
-        private static readonly (string name, int key, float scale)[] RenderScaleTiers =
+        // Temporal AA quality modes: input / output ratio, the standard upscaler tiers (output / input =
+        // 1.0, 1.3, 1.5, 1.7, 2.0, 3.0). key = ratio in thousandths (combo values are ints).
+        private static readonly (string name, int key, float ratio)[] TemporalModes =
         {
-            ("Ultra Performance (33%)", 333,  1f / 3.0f),
-            ("Performance (50%)",       500,  1f / 2.0f),
-            ("Balanced (59%)",          588,  1f / 1.7f),
-            ("Quality (67%)",           667,  1f / 1.5f),
+            ("Native AA (100%)",        1000, 1f),
             ("Ultra Quality (77%)",     769,  1f / 1.3f),
-            ("Native (100%)",           1000, 1f),
-            ("Supersample (150%)",      1500, 1.5f),
-            ("Supersample (200%)",      2000, 2f),
+            ("Quality (67%)",           667,  1f / 1.5f),
+            ("Balanced (59%)",          588,  1f / 1.7f),
+            ("Performance (50%)",       500,  1f / 2.0f),
+            ("Ultra Performance (33%)", 333,  1f / 3.0f),
         };
 
-        private static float ScaleForKey(int key)
-        {
-            foreach (var t in RenderScaleTiers) if (t.key == key) return t.scale;
-            return key / 1000f; // a "Custom" entry carries its own value
-        }
+        // Output resolution slider range, percent of the window (above 100 supersamples).
+        private const int OUTPUT_MIN = 25, OUTPUT_MAX = 200;
+
         private const int FRAME_LIMIT_DISPLAY = -1; // GlobalSettings.FrameRateLimit: match display refresh
         private const int VIEW_VELOCITY = 1, VIEW_DEPTH = 2;  // debug buffer view combo values
         private const int MOTION_BLUR_STEPS = 10;            // strength slider 0..10
@@ -60,7 +56,7 @@ namespace FSO.Client.UI.Panels
         // never enabled together. The dropdown value is the index into this table. MSAA tiers above the GPU's
         // FSOEnvironment.MaxMSAA are filtered out when the dropdown is built (so 8× is hidden on Apple Silicon).
         // PostAA: 0=none, 1=FXAA, 3=SMAA (high). (PostAA 2 "SMAA Low" was dropped — it hit the same shader.)
-        // taa: 0=off, 1=Cosmic TAA (our temporal AA; enables the Upscaler row's Cosmic TAAU), 2=Cosmic TAA
+        // taa: 0=off, 1=Cosmic TAA (our temporal AA; also the temporal upscaler, see Quality), 2=Cosmic TAA
         // Lite (same pipeline — jitter/velocity/history/TAAU all identical — but the lighter TAALite resolve
         // technique: fewer fetches, no lock/evidence machinery; for weaker GPUs).
         // Mutually exclusive with the other modes here (the engine composes spatial+temporal internally, but
@@ -80,11 +76,10 @@ namespace FSO.Client.UI.Panels
         };
 
         // Vista V3 replaces both Cosmic resolves wherever it runs (D3D11 compute on DirectX, GL fragment shaders elsewhere): the
-        // temporal AA entry and the temporal upscaler are labelled Vista V3 there, and Cosmic TAA Lite is
+        // temporal AA entry is labelled Vista V3 there, and Cosmic TAA Lite is
         // hidden (Vista ignores TAALite). Elsewhere the Cosmic entries stay as they are.
         private static bool Vista => FSO.Common.Rendering.VistaUpscaler.Supported(GameFacade.GraphicsDevice);
         private static string TemporalAAName => Vista ? "Vista V3" : "Cosmic TAA";
-        private static string TemporalUpscalerName => Vista ? "Vista V3" : "Cosmic TAAU";
 
         // --- pages and rows -------------------------------------------------------------------------
         private class Row
@@ -121,10 +116,10 @@ namespace FSO.Client.UI.Panels
             SkyboxCheck, DirectionalCheck, ComplexShadersCheck;
         private UICombobox VSyncCombo, FrameLimitCombo, DynResCombo, UpscalerCombo, AACombo, ShadowCombo,
             LightingCombo, BloomCombo, MotionBlurCombo, AOCombo, SurroundingCombo, TAADebugCombo, BufferViewCombo;
-        private UICombobox RenderScaleCombo, PresetCombo;
-        private UISlider SharpenSlider, MotionBlurSlider, BloomThresholdSlider,
+        private UICombobox TemporalQualityCombo, PresetCombo;
+        private UISlider OutputSlider, SharpenSlider, MotionBlurSlider, BloomThresholdSlider,
             BloomIntensitySlider, AORadiusSlider, AOIntensitySlider;
-        private UILabel RenderScaleValue, SharpenValue, MotionBlurValue, BloomThresholdValue, BloomIntensityValue,
+        private UILabel OutputValue, TemporalQualityValue, SharpenValue, MotionBlurValue, BloomThresholdValue, BloomIntensityValue,
             AORadiusValue, AOIntensityValue, MSAANote;
         private UIButton SwitchModeButton;
 
@@ -249,7 +244,7 @@ namespace FSO.Client.UI.Panels
 
         private void BuildPerformancePage()
         {
-            BeginPage("Performance", "Frame rate and render resolution. Lower settings run cooler and save battery.");
+            BeginPage("Performance", "Frame rate and output resolution. Lower settings run cooler and save battery.");
 
             Header("Frame Rate");
             VSyncCombo = ComboRow("Vertical Sync", "Syncs frames to the display refresh to avoid tearing.",
@@ -262,37 +257,37 @@ namespace FSO.Client.UI.Panels
                 v => { GlobalSettings.Default.FrameRateLimit = v; ApplyFrameSettings(); });
 
             Header("Resolution (3D)");
-            // the standard upscaler tiers (FSR/DLSS ratios 3.0/2.0/1.7/1.5/1.3), native, and supersampling
-            RenderScaleCombo = ComboRow("Render Scale",
-                "Resolution the 3D world renders at, using the standard upscaler tiers (Ultra performance renders a third of the width and height). Above native it supersamples. The interface always stays sharp.",
-                RenderScaleTiers.Select(t => t.name).ToArray(), RenderScaleTiers.Select(t => t.key).ToArray(),
-                key =>
+            // Output resolution: what anti-aliasing and the post effects work at. Below 100% the spatial
+            // upscaler takes it to the window; above 100% it supersamples. The interface stays native.
+            OutputSlider = SliderRow("Output Resolution",
+                "Resolution the 3D world is finished at, before it is scaled to the window. Below 100% the spatial upscaler fills the window; above 100% it supersamples. Temporal AA can render below this and reconstruct it (Quality, on the Quality page). The interface always stays sharp.",
+                OUTPUT_MIN, OUTPUT_MAX, out OutputValue, v =>
                 {
                     var s = GlobalSettings.Default;
-                    s.RenderScale = ScaleForKey(key);
-                    s.SuperSampling = (s.RenderScale > 1f) ? 2 : 1;
+                    float o = (float)Math.Round(v) / 100f;
+                    if (Math.Abs(o - s.OutputScale) < 0.001f) return;
+                    s.OutputScale = o;
+                    s.SyncRenderScale();
                     Apply(light: true);
-                });
-            RenderScaleValue = new UILabel() { Caption = "" };
-            Place(BuildingPage.Rows[BuildingPage.Rows.Count - 1], RenderScaleValue, CONTROL_X + COMBO_W + 12, 2);
+                }, allowDecimals: false);
             DynResCombo = ComboRow("Dynamic Resolution",
-                "Lowers the render scale (down to 0.5×) to hold the frame rate limit, and raises it again when there is headroom.",
+                "Lowers the render resolution (down to 50% of the window) to hold the frame rate limit, and raises it again when there is headroom. The output resolution stays put; temporal AA or the spatial upscaler makes up the difference.",
                 new[] { "Off", "On" }, new[] { 0, 1 },
                 v => { GlobalSettings.Default.DynamicResolution = v == 1; ApplyFrameSettings(); });
-            // Upscaler for render scale < 1: FSR 1 (spatial) vs Cosmic TAAU. TAAU needs TAA's
-            // history/velocity, so its entry is only selectable while TAA is on.
-            UpscalerCombo = ComboRow("Upscaler",
-                $"How the lower-resolution 3D image is scaled up to the window. {TemporalUpscalerName} needs {TemporalAAName} anti-aliasing.",
-                new[] { "FSR 1", "Sharp Bilinear", TemporalUpscalerName }, new[] { 0, 2, 1 },
+            UpscalerCombo = ComboRow("Spatial Upscaler",
+                "How the output image is scaled up to the window when it is smaller. FSR 1 is smooth and sharp; Sharp Bilinear keeps crisp pixel blocks.",
+                new[] { "FSR 1", "Sharp Bilinear" }, new[] { 0, 2 },
                 v =>
                 {
-                    // TAAU is unselectable while TAA is off; coerce if it slips through (e.g. keys)
-                    if (v == 1 && !GlobalSettings.Default.TAA) v = 0;
                     GlobalSettings.Default.Upscaler = v;
                     Apply(light: false);
                 },
                 indented: true,
-                visibleWhen: () => GlobalSettings.Default.RenderScale < 0.999f || GlobalSettings.Default.DynamicResolution);
+                visibleWhen: () =>
+                {
+                    var g = GlobalSettings.Default;
+                    return g.OutputScale < 0.999f || (g.DynamicResolution && !g.TAA);
+                });
             SharpenSlider = SliderRow("Sharpening", "FSR RCAS sharpening, applied at any render scale.",
                 0f, 1f, out SharpenValue, v =>
                 {
@@ -307,7 +302,7 @@ namespace FSO.Client.UI.Panels
         {
             BeginPage("Quality", "Image quality: anti-aliasing, shadows, lighting and shaders.");
 
-            Header("Anti-Aliasing");
+            Header("Anti-Aliasing and Super Resolution");
             // Unified AA selector; MSAA tiers capped to the GPU max. Value = index into AAModes.
             var aaNames = new List<string>();
             var aaValues = new List<int>();
@@ -319,8 +314,24 @@ namespace FSO.Client.UI.Panels
                 { aaNames.Add(AAModes[i].taa == 1 ? TemporalAAName : AAModes[i].label); aaValues.Add(i); }
             }
             AACombo = ComboRow("Method",
-                $"Smooths jagged edges. FXAA and SMAA are cheap; {TemporalAAName} is temporal and also enables {TemporalUpscalerName} upscaling; MSAA smooths geometry edges only.",
+                $"Smooths jagged edges. FXAA and SMAA are cheap; {TemporalAAName} is temporal and can also render below the output resolution and reconstruct it (Quality); MSAA smooths geometry edges only.",
                 aaNames.ToArray(), aaValues.ToArray(), OnAAMode);
+            // temporal super resolution: the input / output ratio. Above 100% output it supersamples
+            // instead, so the row hides there.
+            TemporalQualityCombo = ComboRow("Quality",
+                $"{TemporalAAName} renders at this fraction of the output resolution and reconstructs the rest over several frames. Native AA renders at the output resolution.",
+                TemporalModes.Select(t => t.name).ToArray(), TemporalModes.Select(t => t.key).ToArray(),
+                key =>
+                {
+                    var s = GlobalSettings.Default;
+                    s.TemporalScale = RatioForKey(key);
+                    s.SyncRenderScale();
+                    Apply(light: true);
+                },
+                indented: true,
+                visibleWhen: () => GlobalSettings.Default.TAA && GlobalSettings.Default.OutputScale <= 1.001f);
+            TemporalQualityValue = new UILabel() { Caption = "" };
+            Place(BuildingPage.Rows[BuildingPage.Rows.Count - 1], TemporalQualityValue, CONTROL_X + COMBO_W + 12, 2);
             // The engine zeroes 3D MSAA while SSAO is on (World.ChangeAAMode: a multisampled G-buffer
             // resolve averages depth/normals at exactly the silhouettes AO needs clean) — say so, or MSAA
             // appears to silently stop working after enabling AO.
@@ -662,7 +673,8 @@ namespace FSO.Client.UI.Panels
                 AA = s.AntiAlias,
                 MSAA = s.MSAALevel,
                 SuperSampling = s.SuperSampling,
-                RenderScale = s.RenderScale,
+                RenderScale = s.GetInputScale(),
+                OutputScale = s.GetTemporalOutputScale(),
                 PostAA = s.PostAA,
                 TAA = s.TAA,
                 TAALite = s.TAALite,
@@ -731,15 +743,13 @@ namespace FSO.Client.UI.Panels
         {
             if (index < 0 || index >= AAModes.Length) return;
             var s = GlobalSettings.Default;
-            bool taaWasOff = !s.TAA;
             s.MSAALevel = AAModes[index].msaa;
             s.PostAA = AAModes[index].postAA;
             s.TAA = AAModes[index].taa >= 1;
             s.TAALite = AAModes[index].taa == 2; // lighter resolve technique; false for all other AA modes
             if (!s.TAA) s.TAADebug = false; // debug rides on TAA
-            // Enabling Cosmic TAA auto-selects Cosmic TAAU as the upscaler (the Upscaler row's Cosmic entry
-            // un-grays); disabling leaves the stored preference (engine falls back to FSR 1 without TAA).
-            if (taaWasOff && s.TAA) s.Upscaler = 1;
+            // the render resolution depends on TAA (output x temporal ratio with it, output without)
+            s.SyncRenderScale();
             Apply(light: false);
         }
 
@@ -780,6 +790,23 @@ namespace FSO.Client.UI.Panels
             if (combo.Items.Count > 0) combo.SelectedItem = combo.Items[0].Value;
         }
 
+        private static float RatioForKey(int key)
+        {
+            foreach (var t in TemporalModes) if (t.key == key) return t.ratio;
+            return key / 1000f; // a "Custom" entry carries its own value
+        }
+
+        /// <summary>"W×H" for a fraction of the window, or "" before there is a device.</summary>
+        private static string ResolutionText(float scale)
+        {
+            var gd = GameFacade.GraphicsDevice;
+            if (gd == null) return "";
+            if (scale <= 0f) scale = 1f;
+            int w = Math.Max(1, (int)Math.Round(gd.Viewport.Width * scale));
+            int h = Math.Max(1, (int)Math.Round(gd.Viewport.Height * scale));
+            return w + "×" + h;
+        }
+
         private static void SetSlider(UISlider slider, UILabel value, float v, string caption)
         {
             if (slider == null) return;
@@ -811,35 +838,23 @@ namespace FSO.Client.UI.Panels
             Select(VSyncCombo, s.VSync ? 1 : 0);
             Select(FrameLimitCombo, s.FrameRateLimit);
             Select(DynResCombo, s.DynamicResolution ? 1 : 0);
-            string res = "";
-            var gd = GameFacade.GraphicsDevice;
-            if (gd != null)
+            int outPct = (int)Math.Round((s.OutputScale > 0f ? s.OutputScale : 1f) * 100);
+            SetSlider(OutputSlider, OutputValue, Math.Clamp(outPct, OUTPUT_MIN, OUTPUT_MAX),
+                outPct + "%  " + ResolutionText(s.OutputScale));
+            Select(UpscalerCombo, s.Upscaler == 2 ? 2 : 0);
+            // a ratio that is not one of the modes (hand-edited, migrated) shows as its own Custom entry
+            var modeItems = TemporalModes.Select(t => new UIComboboxItem { Name = t.name, Value = t.key }).ToList();
+            float ratio = (s.TemporalScale > 0f && s.TemporalScale <= 1f) ? s.TemporalScale : 1f;
+            int modeKey = -1;
+            foreach (var t in TemporalModes) if (Math.Abs(t.ratio - ratio) < 0.005f) modeKey = t.key;
+            if (modeKey < 0)
             {
-                int w = Math.Max(1, (int)Math.Round(gd.Viewport.Width * s.RenderScale));
-                int h = Math.Max(1, (int)Math.Round(gd.Viewport.Height * s.RenderScale));
-                res = "  " + w + "×" + h;
+                modeKey = (int)Math.Round(ratio * 1000);
+                modeItems.Add(new UIComboboxItem { Name = "Custom (" + Math.Round(ratio * 100) + "%)", Value = modeKey });
             }
-            // a scale saved before the tiers existed (or hand-edited) shows as its own Custom entry
-            var scaleItems = RenderScaleTiers.Select(t => new UIComboboxItem { Name = t.name, Value = t.key }).ToList();
-            int scaleKey = -1;
-            foreach (var t in RenderScaleTiers) if (Math.Abs(t.scale - s.RenderScale) < 0.005f) scaleKey = t.key;
-            if (scaleKey < 0)
-            {
-                scaleKey = (int)Math.Round(s.RenderScale * 1000);
-                scaleItems.Add(new UIComboboxItem { Name = "Custom (" + Math.Round(s.RenderScale * 100) + "%)", Value = scaleKey });
-            }
-            RenderScaleCombo.Items = scaleItems;
-            Select(RenderScaleCombo, scaleKey);
-            if (RenderScaleValue != null) RenderScaleValue.Caption = res.Trim();
-            // the Cosmic TAAU entry is only selectable while TAA is on (grayed out otherwise)
-            UpscalerCombo.Items = new List<UIComboboxItem>
-            {
-                new UIComboboxItem { Name = "FSR 1", Value = 0 },
-                new UIComboboxItem { Name = "Sharp Bilinear", Value = 2 },
-                new UIComboboxItem { Name = TemporalUpscalerName, Value = 1, Disabled = !s.TAA },
-            };
-            // TAAU displays as FSR 1 while TAA is off (the render path falls back to EASU in that state too)
-            Select(UpscalerCombo, (s.Upscaler == 1 && !s.TAA) ? 0 : s.Upscaler);
+            TemporalQualityCombo.Items = modeItems;
+            Select(TemporalQualityCombo, modeKey);
+            TemporalQualityValue.Caption = ResolutionText(s.GetInputScale());
             SetSlider(SharpenSlider, SharpenValue, s.SharpenAmount, (s.SharpenAmount > 0f) ? s.SharpenAmount.ToString("0.0#") : "Off");
 
             // quality
