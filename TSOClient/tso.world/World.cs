@@ -677,7 +677,11 @@ namespace FSO.LotView
             base.PreDraw(device);
             if (HasInit == false) { return; }
             // a dynamic-resolution step re-runs the AA config (same path as the render-scale slider)
-            if (AAModeDirty || _AppliedDynamicScale != PPXDepthEngine.DynamicScale)
+            // The lot and the city view share one PPXDepthEngine and each configures it for itself. When
+            // the city was the last to do so (coming back from the map), the lot's settings - prepass
+            // mode, AO, the MSAA level - must be applied again before it draws.
+            if (AAModeDirty || _AppliedDynamicScale != PPXDepthEngine.DynamicScale
+                || (Visible && UseBackbuffer && PPXDepthEngine.ConfigOwner != this))
             {
                 ChangeAAMode(device);
             }
@@ -1223,6 +1227,7 @@ namespace FSO.LotView
             // a hidden world must not reconfigure the shared PPXDepthEngine (it would fight the city's
             // config) - Draw() re-applies our config on visibility regain
             if (!Visible) return;
+            PPXDepthEngine.ConfigOwner = this;
             var lastm = PPXDepthEngine.MSAA;
             var lasts = PPXDepthEngine.SSAA;
             var cfg = WorldConfig.Current;
@@ -1375,6 +1380,7 @@ namespace FSO.LotView
         public static void ConfigureCityAA(GraphicsDevice gd)
         {
             PPXDepthEngine.InitGD(gd);
+            PPXDepthEngine.ConfigOwner = _CityTAAOwner;
             var cfg = WorldConfig.Current;
 
             var msaa = cfg.MSAA;

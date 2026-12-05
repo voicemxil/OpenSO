@@ -330,6 +330,11 @@ namespace FSO.Common.Utils
         // and nothing is resolved mid-frame. Draw code checks InPrepass to pick its Prepass technique and
         // to skip anything that should not write velocity (blended effects, overlays, 2D sprites).
         /// <summary>The velocity target is filled by a prepass rather than bound beside the backbuffer.</summary>
+        /// <summary>
+        /// Whoever configured the engine last (a lot view, or the city view's token). A presenter that
+        /// finds someone else here must apply its own configuration before drawing.
+        /// </summary>
+        public static object ConfigOwner;
         public static bool PrepassMode { get; private set; }
         /// <summary>True while the prepass is drawing.</summary>
         public static bool InPrepass { get; private set; }
