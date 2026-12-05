@@ -78,18 +78,17 @@ The owner's answers to the first round of questions:
 7. **Chat history stays a free window** that can also snap to a fixed docking position (left edge by
    default).
 8. **Minimum window size is 1024×768.** 800×600 is no longer a target for the new interface.
+9. **Person page actions move to the footer.** For another Sim the old Options tab goes: Message, Find on
+   map and Visit lot are footer buttons, Admit, Ban and Invite sit in a "Your lot" card, Bookmark is the star
+   in the header and Ignore a link (screen 6). The page keeps Bio, Skills, Jobs and Relationships.
 
 ### Open design questions
 
-1. **Person page actions.** The mock-up of another Sim's person page (screen 6) moves the old Options tab
-   (message, find on map, visit their lot, admit, ban, invite to move in, bookmark, ignore) into the sheet's
-   footer and a "Your lot" card, so the page has three tabs instead of four. Keep that, or keep a separate
-   Options tab as in the original?
-2. **Theme values and icon set**: the colours, radii and icon style used in the mock-ups are a starting
+1. **Theme values and icon set**: the colours, radii and icon style used in the mock-ups are a starting
    point; confirm them or commission a set.
-3. **Large screens**: how the layout grows at 4K and ultrawide (scale everything, or keep panels at a fixed
+2. **Large screens**: how the layout grows at 4K and ultrawide (scale everything, or keep panels at a fixed
    size and add space).
-4. **Plug-in rebuilds**: which plug-in families get rebuilt rather than re-skinned in Phase 5.
+3. **Plug-in rebuilds**: which plug-in families get rebuilt rather than re-skinned in Phase 5.
 
 ## Where we start from
 
