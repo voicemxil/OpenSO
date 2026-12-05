@@ -25,14 +25,15 @@ namespace FSO.Client.UI.Screens
             GameFacade.Cursor.SetCursor(Common.Rendering.Framework.CursorType.Hourglass);
             m_Background = new UISetupBackground();
 
+            this.Add(m_Background);
+
             VersionLabel = new UILabel
             {
                 Caption = "Version " + GlobalSettings.Default.ClientVersion,
                 X = 20,
-                Y = 558
+                Y = ScreenHeight - 34
             };
-            m_Background.BackgroundCtnr.Add(VersionLabel);
-            this.Add(m_Background);
+            this.Add(VersionLabel);
 
             m_LoginProgress = new UILoginProgress();
             m_LoginProgress.X = (ScreenWidth - (m_LoginProgress.Width + 20));
@@ -47,6 +48,7 @@ namespace FSO.Client.UI.Screens
         public override void GameResized()
         {
             base.GameResized();
+            VersionLabel.Y = ScreenHeight - 34;
             m_LoginProgress.X = (ScreenWidth - (m_LoginProgress.Width + 20));
             m_LoginProgress.Y = (ScreenHeight - (m_LoginProgress.Height + 20));
         }
@@ -84,8 +86,8 @@ namespace FSO.Client.UI.Screens
             SandboxModeButton = new UIButton(ui.Get("mode_sandboxbtn.png").Get(gd))
             {
                 Tooltip = GameFacade.Strings.GetString("f133", "1"),
-                Y = 10,
-                X = 10
+                Y = 20,
+                X = 20
             };
             this.Add(SandboxModeButton);
             SandboxModeButton.OnButtonClick += new ButtonClickDelegate(gameplayButton_OnButtonClick);

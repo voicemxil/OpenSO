@@ -13,18 +13,21 @@ namespace FSO.Client.UI.Panels
 {
     public class UISetupBackground : UIContainer
     {
+        /// <summary>
+        /// A virtual 800x600 canvas, scaled to the window height and centred, for screens that overlay
+        /// their own captions on the background.
+        /// </summary>
         public UIContainer BackgroundCtnr;
         public UIImage Background;
 
+        /// <summary>
+        /// The point of the background image (as a fraction of its size) that stays closest to the middle
+        /// of the window when the image is cropped: the snow-capped peak and river bend of the Genesis map.
+        /// </summary>
+        private static readonly Vector2 FocalPoint = new Vector2(0.55f, 0.38f);
+
         public UISetupBackground()
         {
-            var ScreenWidth = GlobalSettings.Default.GraphicsWidth;
-            var ScreenHeight = GlobalSettings.Default.GraphicsHeight;
-
-            BackgroundCtnr = new UIContainer();
-            var scale = ScreenHeight / 600.0f;
-            BackgroundCtnr.ScaleX = BackgroundCtnr.ScaleY = scale;
-
             /** Background image **/
             Texture2D setupTex;
 
@@ -74,52 +77,49 @@ namespace FSO.Client.UI.Panels
 
             else setupTex = GetTexture((ulong)FileIDs.UIFileIDs.setup);
             Background = new UIImage(setupTex);
-            var bgScale = 600f / setupTex.Height;
-            Background.SetSize(setupTex.Width * bgScale, 600);
-            Background.X = (800 - bgScale * setupTex.Width) / 2;
-            BackgroundCtnr.Add(Background);
-            BackgroundCtnr.X = (ScreenWidth - (800 * scale)) / 2;
+            Add(Background);
 
-            Texture2D splashSeg;
-            using (var logostrm = File.Open("Content/Textures/splashSeg.png", FileMode.Open, FileAccess.Read, FileShare.Read))
-                splashSeg = ImageLoader.FromStream(GameFacade.GraphicsDevice, logostrm);
-
-            BgEdge = new UIImage(splashSeg).With9Slice(64, 64, 1, 1);
-            BackgroundCtnr.AddAt(0, BgEdge);
-            BgEdge.Y = -1;
-            BgEdge.X = Background.X - 64;
-            BgEdge.SetSize(Background.Width + 64 * 2, ScreenHeight + 2);
-
+            BackgroundCtnr = new UIContainer();
             Add(BackgroundCtnr);
+
+            Layout();
         }
 
-        private UIImage BgEdge;
+        /// <summary>
+        /// Cover-crops the image over the whole window (never letterboxed, never stretched) and
+        /// re-centres the caption canvas.
+        /// </summary>
+        private void Layout()
+        {
+            var screenWidth = GlobalSettings.Default.GraphicsWidth;
+            var screenHeight = GlobalSettings.Default.GraphicsHeight;
+
+            var tex = Background.Texture;
+            var cover = Math.Max(screenWidth / (float)tex.Width, screenHeight / (float)tex.Height);
+            var width = tex.Width * cover;
+            var height = tex.Height * cover;
+
+            Background.SetSize(width, height);
+            Background.X = MathHelper.Clamp(screenWidth / 2f - FocalPoint.X * width, screenWidth - width, 0);
+            Background.Y = MathHelper.Clamp(screenHeight / 2f - FocalPoint.Y * height, screenHeight - height, 0);
+
+            var scale = screenHeight / 600.0f;
+            BackgroundCtnr.ScaleX = BackgroundCtnr.ScaleY = scale;
+            BackgroundCtnr.X = (screenWidth - (800 * scale)) / 2;
+        }
 
         public override void GameResized()
         {
             base.GameResized();
-
-            var ScreenWidth = GlobalSettings.Default.GraphicsWidth;
-            var ScreenHeight = GlobalSettings.Default.GraphicsHeight;
-
-            var scale = ScreenHeight / 600.0f;
-            var setupTex = Background.Texture;
-            BackgroundCtnr.ScaleX = BackgroundCtnr.ScaleY = scale;
-            var bgScale = 600f / setupTex.Height;
-            Background.SetSize(setupTex.Width * bgScale, 600);
-            Background.X = (800 - bgScale * setupTex.Width) / 2;
-            BackgroundCtnr.X = (ScreenWidth - (800 * scale)) / 2;
-
-            BgEdge.X = Background.X - 64;
-            BgEdge.SetSize(Background.Width + 64 * 2, ScreenHeight + 2);
+            Layout();
         }
-        
+
         public override void Draw(UISpriteBatch batch)
         {
             var ScreenWidth = GlobalSettings.Default.GraphicsWidth;
             var ScreenHeight = GlobalSettings.Default.GraphicsHeight;
 
-            DrawLocalTexture(batch, TextureGenerator.GetPxWhite(batch.GraphicsDevice), null, Vector2.Zero, new Vector2(ScreenWidth, ScreenHeight), new Color(0x09, 0x18, 0x2F), 0f);
+            DrawLocalTexture(batch, TextureGenerator.GetPxWhite(batch.GraphicsDevice), null, Vector2.Zero, new Vector2(ScreenWidth, ScreenHeight), new Color(0x0A, 0x16, 0x26), 0f);
             base.Draw(batch);
         }
 
