@@ -630,7 +630,9 @@ namespace FSO.Client
                 if (vp.Width != tw || vp.Height != th)
                     GraphicsDevice.Viewport = new Viewport(0, 0, tw, th);
             }
+            FSO.Common.Utils.GfxStats.Mark("present+update");
             base.Draw(gameTime);
+            FSO.Common.Utils.GfxStats.EndFrame(GraphicsDevice);
 
             if (_frameTimer == null) { _frameTimer = System.Diagnostics.Stopwatch.StartNew(); return; }
             double ms = _frameTimer.Elapsed.TotalMilliseconds;
