@@ -154,6 +154,9 @@ namespace FSO.Client
             { "CitySelectorUrl", "https://api.openso.org" },
 
             { "TargetRefreshRate", "60" },
+            { "VSync", "true" },             //sync presents to the display refresh
+            { "FrameRateLimit", "0" },       //render frame cap: 0 = unlimited, -1 = display refresh, else fps
+            { "DynamicResolution", "false" },//lower the 3D render scale to hold the frame-rate target
 
             { "TTSMode", "1" }, //disable/allow/force
             { "CompatState", "-1" },
@@ -252,6 +255,9 @@ namespace FSO.Client
         public string CitySelectorUrl { get; set; }
 
         public int TargetRefreshRate { get; set; }
+        public bool VSync { get; set; }
+        public int FrameRateLimit { get; set; } //0 = unlimited, -1 = display refresh, else fps
+        public bool DynamicResolution { get; set; }
         public int TTSMode { get; set; } //disable/allow/force
         public int SurroundingLotMode { get; set; }
         public int CompatState { get; set; }

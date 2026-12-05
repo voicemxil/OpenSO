@@ -40,7 +40,7 @@ namespace FSO.Client
             GameFacade.Game = this;
             //if (GameFacade.DirectX) TimedReferenceController.SetMode(CacheType.PERMANENT);
             Content.RootDirectory = FSOEnvironment.GFXContentDir;
-            Graphics.SynchronizeWithVerticalRetrace = true;
+            Graphics.SynchronizeWithVerticalRetrace = GlobalSettings.Default.VSync;
 
             if (GraphicsAdapter.DefaultAdapter.IsProfileSupported(GraphicsProfile.HiDef))
             {
@@ -430,6 +430,7 @@ namespace FSO.Client
             // false + VSync lets Draw run at the display's true refresh rate; the sim stays at 30Hz
             // because VM.GameTickRate tracks FSOEnvironment.RefreshRate (measured in Draw below).
             this.IsFixedTimeStep = false;
+            ApplyFrameSettings();
 
             WorldContent.Init(this.Services, Content.RootDirectory);
             DGRP3DMesh.InitRCWorkers();
@@ -587,6 +588,7 @@ namespace FSO.Client
         /// <param name="gameTime">Provides a snapshot of timing values.</param>
         protected override void Update(GameTime gameTime)
         {
+            PaceFrame();
             // wall-clock frame delta (IsFixedTimeStep=false); clamped so a hitch can't step huge
             FSOEnvironment.DeltaTime = System.Math.Min(0.25f, System.Math.Max(1e-5f, (float)gameTime.ElapsedGameTime.TotalSeconds));
             GameThread.UpdateExecuting = true;
@@ -653,6 +655,114 @@ namespace FSO.Client
             // Present when a render target is active"). Force the real backbuffer first.
             GraphicsDevice.SetRenderTarget(null);
             base.EndDraw();
+            EndFramePacing();
+        }
+
+        // ---- Frame pacing: VSync, frame-rate limit, unfocused cap, dynamic resolution ----------------
+        // Only the render loop is paced. The sim advances on its own wall clock (VM.Update) and network
+        // traffic is server-driven, so none of these settings change game logic or tick rates.
+
+        private readonly FramePacer _Pacer = new FramePacer();
+        private long _FrameStart, _PrevFrameStart;
+        private double _FrameIntervalMs;
+        private bool _FrameFocused;
+        private int _DisplayHz = 60;
+        private long _NextDisplayQuery;
+
+        /// <summary>
+        /// Apply the VSync and dynamic-resolution settings live. VSync goes straight to the present
+        /// interval (read on every Present under DirectX) and, on SDL/OpenGL, to the swap interval -
+        /// no GraphicsDeviceManager.ApplyChanges, which on macOS Retina would resize the window.
+        /// SynchronizeWithVerticalRetrace is kept in step so a later ApplyChanges (resize) keeps it.
+        /// </summary>
+        public void ApplyFrameSettings()
+        {
+            var settings = GlobalSettings.Default;
+            bool vsync = settings.VSync;
+            Graphics.SynchronizeWithVerticalRetrace = vsync;
+            if (GraphicsDevice != null)
+            {
+                GraphicsDevice.PresentationParameters.PresentationInterval = vsync ? PresentInterval.One : PresentInterval.Immediate;
+                if (!OperatingSystem.IsWindows())
+                {
+                    try { FSO.Common.Utils.Interop.SDL2Interop.GLSetSwapInterval?.Invoke(vsync ? 1 : 0); }
+                    catch { /* no SDL (non-desktop targets) */ }
+                }
+            }
+            DynamicResolution.Enabled = settings.DynamicResolution;
+            _NextDisplayQuery = 0;
+        }
+
+        private int QueryDisplayHz()
+        {
+            try
+            {
+                var info = FSO.Common.Utils.Interop.NativeWindow.GetDisplayInfo(Window.Handle);
+                if (info.RefreshRate > 0) return info.RefreshRate;
+                if (!OperatingSystem.IsWindows())
+                {
+                    var getIndex = FSO.Common.Utils.Interop.SDL2Interop.GetWindowDisplayIndex;
+                    var getMode = FSO.Common.Utils.Interop.SDL2Interop.GetCurrentDisplayMode;
+                    if (getIndex != null && getMode != null)
+                    {
+                        int index = getIndex(Window.Handle);
+                        if (index >= 0 && getMode(index, out var mode) == 0 && mode.RefreshRate > 0) return mode.RefreshRate;
+                    }
+                }
+            }
+            catch { }
+            return 60;
+        }
+
+        /// <summary>The display's refresh rate, re-read every couple of seconds (the window can move).</summary>
+        private int DisplayHz
+        {
+            get
+            {
+                long now = System.Diagnostics.Stopwatch.GetTimestamp();
+                if (now >= _NextDisplayQuery)
+                {
+                    _DisplayHz = QueryDisplayHz();
+                    _NextDisplayQuery = now + System.Diagnostics.Stopwatch.Frequency * 2;
+                }
+                return _DisplayHz;
+            }
+        }
+
+        /// <summary>The user's frame cap in fps (0 = unlimited).</summary>
+        private int UserFrameCap()
+        {
+            int limit = GlobalSettings.Default.FrameRateLimit;
+            if (limit == -1) return DisplayHz;
+            return Math.Max(0, limit);
+        }
+
+        /// <summary>Called at the top of Update: hold the frame until it is due, then stamp its start.</summary>
+        private void PaceFrame()
+        {
+            // unfocused or minimized: cap at 30 regardless of settings (an external editor view drawing
+            // through this window counts as focused). The user's settings return on refocus.
+            _FrameFocused = IsActive || FramePacer.ExternalViewActive;
+            int target = UserFrameCap();
+            if (!_FrameFocused) target = (target > 0) ? Math.Min(target, FramePacer.UnfocusedFps) : FramePacer.UnfocusedFps;
+            _Pacer.WaitForNextFrame(target);
+
+            _PrevFrameStart = _FrameStart;
+            _FrameStart = System.Diagnostics.Stopwatch.GetTimestamp();
+            _FrameIntervalMs = (_PrevFrameStart == 0) ? 0 : (_FrameStart - _PrevFrameStart) * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
+        }
+
+        /// <summary>Called after Present: feed the frame's timing to dynamic resolution.</summary>
+        private void EndFramePacing()
+        {
+            if (!DynamicResolution.Enabled || _FrameStart == 0) return;
+            double busyMs = (System.Diagnostics.Stopwatch.GetTimestamp() - _FrameStart) * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
+            // the rate to hold: the cap, else the display refresh; VSync can never exceed the display
+            int hz = DisplayHz;
+            int target = UserFrameCap();
+            if (target <= 0) target = hz;
+            if (GlobalSettings.Default.VSync) target = Math.Min(target, hz);
+            DynamicResolution.Frame(_FrameIntervalMs, busyMs, target, hold: !_FrameFocused);
         }
     }
 }

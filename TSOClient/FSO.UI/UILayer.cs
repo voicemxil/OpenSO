@@ -652,7 +652,11 @@ namespace FSO.Client.UI
                 }
             }
 
-            GameFacade.Game.InactiveSleepTime = fastRender ? TimeSpan.Zero : TimeSpan.FromMilliseconds(20);
+            // Unfocused throttling is TSOGame's frame pacer (30fps cap); MonoGame's own inactive sleep
+            // would stack on top of it. External views keep the window unfocused while in use, so they
+            // lift the cap instead.
+            GameFacade.Game.InactiveSleepTime = TimeSpan.Zero;
+            FSO.Common.Utils.FramePacer.ExternalViewActive = fastRender;
 
             SpriteBatch.UIBegin(BlendState.AlphaBlend, SpriteSortMode.Immediate);
             this.PreDraw(SpriteBatch);

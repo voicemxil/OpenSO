@@ -47,5 +47,9 @@ namespace FSO.Common.Utils.Interop
         [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
         public delegate int d_sdl_getcurrentdisplaymode(int index, out SDL2DisplayMode mode);
         public static d_sdl_getcurrentdisplaymode GetCurrentDisplayMode = FuncLoader.LoadFunction<d_sdl_getcurrentdisplaymode>(NativeLibrary, "SDL_GetCurrentDisplayMode");
+
+        [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+        public delegate int d_sdl_gl_setswapinterval(int interval);
+        public static d_sdl_gl_setswapinterval GLSetSwapInterval = FuncLoader.LoadFunction<d_sdl_gl_setswapinterval>(NativeLibrary, "SDL_GL_SetSwapInterval");
     }
 }

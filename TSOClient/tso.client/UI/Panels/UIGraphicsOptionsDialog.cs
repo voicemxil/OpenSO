@@ -65,6 +65,10 @@ namespace FSO.Client.UI.Panels
         // --- Anti-aliasing / resolution controls (merged in from the former separate dialog) ---
         private UICombobox AACombo, MotionBlurCombo, BloomCombo, AOCombo, UpscalerCombo, TAADebugCombo;
         private object[] _aaObjs, _mblurObjs, _bloomObjs, _aoObjs, _upscalerObjs, _taaDbgObjs;
+        // --- Frame rate controls (left column, under the DPI / mode buttons) ---
+        private UICombobox VSyncCombo, FrameLimitCombo, DynResCombo;
+        private object[] _vsyncObjs, _frameLimitObjs, _dynResObjs;
+        private const int FRAME_LIMIT_DISPLAY = -1; // GlobalSettings.FrameRateLimit: match display refresh
         private UILabel TAADebugRowLabel; // row hides when Cosmic TAA isn't the AA mode
         private UILabel MSAANoteLabel;    // "MSAA is off in 3D while SSAO is on" — see ctor comment
         private UISlider RenderScaleSlider, SharpenSlider, MotionBlurSlider, BloomThresholdSlider, BloomIntensitySlider, AORadiusSlider, AOIntensitySlider;
@@ -158,6 +162,7 @@ namespace FSO.Client.UI.Panels
             AAHighButton.Visible = false;
             aa.Item4.Visible = false;
             BuildAAColumn();
+            BuildFrameRateColumn();
 
             var clone = CloneCheckbox();
             Wall3DButton = clone.Item1; Wall3DLabel = clone.Item2;
@@ -587,11 +592,48 @@ namespace FSO.Client.UI.Panels
             RefreshSelections();
         }
 
+        private void BuildFrameRateColumn()
+        {
+            // Rows bottom-to-top so each drop-down renders over the rows beneath it (as in BuildAAColumn).
+            DynResCombo = AddRow("Dynamic resolution", 388,
+                new[] { "Off", "On (3D)" }, new[] { 0, 1 }, out _dynResObjs,
+                v => { GlobalSettings.Default.DynamicResolution = v == 1; ApplyFrameSettings(); }, 0);
+            _LastRowLabel.Tooltip = "Lowers the 3D render scale (down to 0.5×) to hold the frame-rate target, and raises it again when there is headroom.";
+            FrameLimitCombo = AddRow("Frame rate limit", 356,
+                new[] { "Unlimited", "Display refresh", "30 fps", "60 fps", "90 fps", "120 fps", "144 fps" },
+                new[] { 0, FRAME_LIMIT_DISPLAY, 30, 60, 90, 120, 144 }, out _frameLimitObjs,
+                v => { GlobalSettings.Default.FrameRateLimit = v; ApplyFrameSettings(); }, 0);
+            _LastRowLabel.Tooltip = "Caps the render frame rate with even frame pacing; lower caps save heat and battery. The game always drops to 30 fps while its window is in the background.";
+            VSyncCombo = AddRow("Vertical sync", 324,
+                new[] { "Off", "On" }, new[] { 0, 1 }, out _vsyncObjs,
+                v => { GlobalSettings.Default.VSync = v == 1; ApplyFrameSettings(); }, 0);
+            _LastRowLabel.Tooltip = "Syncs frames to the display refresh to avoid tearing.";
+            AddGroupHeader("Frame rate", 298, 0);
+            RefreshFrameRateSelections();
+        }
+
+        private void ApplyFrameSettings()
+        {
+            GlobalSettings.Default.Save();
+            (GameFacade.Game as TSOGame)?.ApplyFrameSettings();
+            RefreshFrameRateSelections();
+        }
+
+        private void RefreshFrameRateSelections()
+        {
+            var s = GlobalSettings.Default;
+            InternalChange = true;
+            SelectValue(VSyncCombo, _vsyncObjs, s.VSync ? 1 : 0);
+            SelectValue(FrameLimitCombo, _frameLimitObjs, s.FrameRateLimit);
+            SelectValue(DynResCombo, _dynResObjs, s.DynamicResolution ? 1 : 0);
+            InternalChange = false;
+        }
+
         private UILabel _LastRowLabel; // label created by the most recent AddRow (for rows that hide/show)
 
-        private UICombobox AddRow(string label, int y, string[] names, int[] values, out object[] valueObjs, Action<int> onPick)
+        private UICombobox AddRow(string label, int y, string[] names, int[] values, out object[] valueObjs, Action<int> onPick, int x = AAX)
         {
-            var lbl = new UILabel() { Caption = label, Position = new Vector2(AAX + 25, y + 2) };
+            var lbl = new UILabel() { Caption = label, Position = new Vector2(x + 25, y + 2) };
             DynamicOverlay.Add(lbl);
             _LastRowLabel = lbl;
 
@@ -604,7 +646,7 @@ namespace FSO.Client.UI.Panels
             }
             valueObjs = objs;
 
-            var combo = new UICombobox() { Width = 230, Position = new Vector2(AAX + 175, y) };
+            var combo = new UICombobox() { Width = 230, Position = new Vector2(x + 175, y) };
             combo.Items = items;
             combo.OnSelect += (o) => { if (!InternalChange && o != null) onPick((int)o); };
             DynamicOverlay.Add(combo);
@@ -886,11 +928,11 @@ namespace FSO.Client.UI.Panels
             return 0; // Off
         }
 
-        private void AddGroupHeader(string caption, int y)
+        private void AddGroupHeader(string caption, int y, int x = AAX)
         {
             var style = TextStyle.DefaultTitle.Clone();
             style.Size = 11;
-            DynamicOverlay.Add(new UILabel() { CaptionStyle = style, Caption = caption, Position = new Vector2(AAX + 25, y) });
+            DynamicOverlay.Add(new UILabel() { CaptionStyle = style, Caption = caption, Position = new Vector2(x + 25, y) });
         }
 
         private void ApplyAndRefresh(bool light = false)
