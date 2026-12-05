@@ -211,7 +211,7 @@ namespace FSO.Client.Rendering.City
             // sequence (so the shared depth buffer stays continuous — switching render targets per-draw
             // discards depth and makes trees/terrain depth-fight). Trees are static -> camera-induced
             // velocity from PrevBaseMatrix. velocity.a=1 makes NonPremultiplied overwrite MRT1.
-            bool useVel = FSO.Common.Utils.PPXDepthEngine.GetVelocityTarget() != null;
+            bool useVel = FSO.Common.Utils.PPXDepthEngine.GetMRTVelocityTarget() != null;
 
             PixelShader.CurrentTechnique = PixelShader.Techniques[1];
             PixelShader.Parameters["ObjTex"].SetValue(content.TreeTex);

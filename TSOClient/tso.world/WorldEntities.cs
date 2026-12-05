@@ -64,28 +64,11 @@ namespace FSO.LotView
                 prevVP = Matrix.CreateTranslation(-state.Cameras.ModelTranslation.Value) * prevVP;
             effect.PreviousViewProjection = prevVP;
 
-            // in 3D StaticDraw renders live (including subworld objects) - bind the velocity MRT here too
-            var velocityRT = FSO.Common.Utils.PPXDepthEngine.GetVelocityTarget();
-            bool useVelocity = velocityRT != null && state.CameraMode == CameraRenderMode._3D;
-            RenderTargetBinding[] savedRTs = null;
-            if (useVelocity)
-            {
-                savedRTs = gd.GetRenderTargets();
-                FSO.Common.Utils.PPXDepthEngine.BindVelocityMRT(gd, velocityRT);
-                effect.SetTechnique(RCObjectTechniques.DrawWithVelocity);
-            }
-            else
-            {
-                effect.SetTechnique(RCObjectTechniques.Draw);
-            }
+            // in 3D StaticDraw renders live (including subworld objects), so the prepass covers it too
+            bool useVelocity = FSO.Common.Utils.PPXDepthEngine.InPrepass;
+            effect.SetTechnique(useVelocity ? RCObjectTechniques.Prepass : RCObjectTechniques.Draw);
 
             DrawObjBuf(gd, state, pxOffset, useVelocity);
-
-            if (useVelocity)
-            {
-                if (savedRTs != null && savedRTs.Length > 0) gd.SetRenderTargets(savedRTs);
-                else gd.SetRenderTarget(FSO.Common.Utils.PPXDepthEngine.GetBackbuffer());
-            }
             //if (false)
             //{
                 //foreach (var sub in Blueprint.SubWorlds) sub.SubDraw(gd, state, (pxOffsetSub) => sub.Entities.StaticDraw(gd, state, pxOffsetSub));
@@ -103,17 +86,14 @@ namespace FSO.LotView
 
             var effect = WorldContent.AvatarEffect;
 
-            // velocity MRT scoped around the avatar loop. DrawWithVelocity uses a pre-combined
-            // ViewProjection so the in-DrawGeometry shadow technique switch still rebinds vsShadow.
-            var velocityRT = FSO.Common.Utils.PPXDepthEngine.GetVelocityTarget();
-            bool useVelocity = velocityRT != null;
+            // The prepass techniques use a pre-combined ViewProjection.
+            bool useVelocity = FSO.Common.Utils.PPXDepthEngine.InPrepass;
             if (useVelocity)
             {
-                FSO.Common.Utils.PPXDepthEngine.BindVelocityMRT(gd, velocityRT);
-                // mirror the non-velocity lighting choice: the lightmap-sampling velocity techniques are
-                // only valid with Advanced Lighting on; otherwise use the flat DrawWithVelocityFlat
-                int velTech = !WorldConfig.Current.AdvancedLighting ? 9 : (advDir ? 8 : 7);
-                effect.CurrentTechnique = effect.Techniques[velTech]; //last three techniques in Vitaboy.fx
+                // mirror the colour pass's lighting choice: the lightmap-sampling techniques are only
+                // valid with Advanced Lighting on
+                var velTech = !WorldConfig.Current.AdvancedLighting ? "PrepassFlat" : (advDir ? "PrepassDirection" : "Prepass");
+                effect.CurrentTechnique = effect.Techniques[velTech];
                 effect.Parameters["ViewProjection"]?.SetValue(state.View * state.Projection);
                 // fold subworld ModelTranslation into the prev VP (see StaticDraw)
                 var prevVP = state.PreviousViewProjection;
@@ -143,11 +123,6 @@ namespace FSO.LotView
             foreach (var avatar in Blueprint.Avatars)
             {
                 if (avatar.Level <= state.Level) avatar.Draw(gd, state);
-            }
-
-            if (useVelocity)
-            {
-                gd.SetRenderTarget(FSO.Common.Utils.PPXDepthEngine.GetBackbuffer());
             }
 
             gd.RasterizerState = RasterizerState.CullNone;
@@ -183,19 +158,8 @@ namespace FSO.LotView
             effect.PreviousViewProjection = prevVP;
             gd.RasterizerState = RasterizerState.CullNone;
 
-            // bind VelocityTarget as MRT1 only around the object loop - non-velocity-aware shaders
-            // would write garbage to MRT1
-            var velocityRT = FSO.Common.Utils.PPXDepthEngine.GetVelocityTarget();
-            bool useVelocity = velocityRT != null;
-            if (useVelocity)
-            {
-                FSO.Common.Utils.PPXDepthEngine.BindVelocityMRT(gd, velocityRT);
-                effect.SetTechnique(RCObjectTechniques.DrawWithVelocity);
-            }
-            else
-            {
-                effect.SetTechnique(RCObjectTechniques.Draw);
-            }
+            bool useVelocity = FSO.Common.Utils.PPXDepthEngine.InPrepass;
+            effect.SetTechnique(useVelocity ? RCObjectTechniques.Prepass : RCObjectTechniques.Draw);
 
             //Draw dynamic objects.
             
@@ -224,13 +188,10 @@ namespace FSO.LotView
             _DynamicDrawScratch.AddRange(dyn);
             DrawObjectsBatched(gd, state, _DynamicDrawScratch, useVelocity);
 
-            if (useVelocity)
-            {
-                // restore single-RT so subsequent draws don't write MRT1
-                gd.SetRenderTarget(FSO.Common.Utils.PPXDepthEngine.GetBackbuffer());
-            }
-
             _2d.EndImmediate();
+
+            // particles and debug lines write colour only
+            if (useVelocity) return;
 
             //object particles are always dynamic
             if (!state.TransitioningToCity)

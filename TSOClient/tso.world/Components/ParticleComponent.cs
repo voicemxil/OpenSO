@@ -364,7 +364,9 @@ namespace FSO.LotView.Components
             // the velocity buffer. Custom BlendState restricts MRT1 to its alpha channel so MRT1.rg
             // (the actual velocity values written by objects beneath) is preserved while the alpha-mask
             // (which motion blur uses to gate the blur) gets reduced where particles cover.
-            var velocityRT = FSO.Common.Utils.PPXDepthEngine.GetVelocityTarget();
+            // Only where velocity is bound beside the backbuffer (not the lot view, whose velocity comes
+            // from a prepass that particles are not part of).
+            var velocityRT = FSO.Common.Utils.PPXDepthEngine.GetMRTVelocityTarget();
             bool useVelocity = velocityRT != null;
             if (useVelocity)
             {

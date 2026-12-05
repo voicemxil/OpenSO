@@ -1,4 +1,5 @@
 #include "LightingCommon.fx"
+#include "VelocityCommon.fxh"
 
 float4x4 Projection;
 float4x4 View;
@@ -257,10 +258,10 @@ float RectangleFade(float2 xz, float extend) {
 	return min(sqrt(dx * dx + dy * dy) / (FadeWidth - extend), 1.0);
 }
 
-GrassPSVTX GrassVS(GrassVTX input)
+GrassPSVTX GrassVSCore(GrassVTX input, float4x4 viewProj)
 {
     GrassPSVTX output = (GrassPSVTX)0;
-    float4x4 Temp4x4 = mul(World, mul(View, Projection));
+    float4x4 Temp4x4 = mul(World, viewProj);
     float4 position = mul(input.Position, Temp4x4);
     output.Position = position;
 	output.ModelPos = mul(input.Position, World);
@@ -290,6 +291,11 @@ GrassPSVTX GrassVS(GrassVTX input)
     //if (output.GrassInfo.x == -1.2 && output.GrassInfo.y == -1.2 && output.GrassInfo.z == -1.2 && output.GrassInfo.w < -1.0 && output.ScreenPos.x < -200 && output.ScreenPos.y < -300) output.Color *= 0.5; 
 
     return output;
+}
+
+GrassPSVTX GrassVS(GrassVTX input)
+{
+    return GrassVSCore(input, mul(View, Projection));
 }
 	
 float4 CM(float mult) {
@@ -816,121 +822,46 @@ void BasePSLMap(GrassPSVTX input, out float4 color:COLOR0)
 }
 
 // ---------------------------------------------------------------------------- DrawWithVelocity (terrain)
-// GrassVS/BasePS3D variants that also emit screen-space velocity (COLOR1) and normal (COLOR2) for
-// TAA/motion blur; math mirrors RCObject's DrawWithVelocity.
+// The stock 3D terrain shaders plus velocity and normal outputs (see VelocityCommon.fxh).
 struct GrassPSVTXv {
-    float4 Position : SV_Position0;
-    float4 Color : COLOR0;
-    float4 GrassInfo : TEXCOORD0;
-    float3 ScreenPos : TEXCOORD1;
-    float4 ModelPos : TEXCOORD2;
-    float3 Normal : TEXCOORD3;
+    GrassPSVTX base;
     float4 currClip : TEXCOORD4;
     float4 prevClip : TEXCOORD5;
 };
-struct GrassPSOutputV { float4 color : COLOR0; float4 velocity : COLOR1; float4 normal : COLOR2; };
 
 GrassPSVTXv GrassVSv(GrassVTX input)
 {
-    GrassPSVTXv output = (GrassPSVTXv)0;
-    float4x4 Temp4x4 = mul(World, ViewProjection);
-    float4 position = mul(input.Position, Temp4x4);
-    output.Position = position;
-    output.ModelPos = mul(input.Position, World);
-    output.Color = input.Color;
-    output.GrassInfo = input.GrassInfo;
-    output.GrassInfo.yz = output.GrassInfo.yz*TexMatrix.xw + output.GrassInfo.zy*TexMatrix.zy + TexOffset;
-    output.GrassInfo.w = position.z / position.w;
-    output.Normal = input.Normal;
-
-    float4 position2 = mul(float4(input.Position.x, 0, input.Position.z, input.Position.w), Temp4x4);
-    output.ScreenPos.xy = ((position2.xy*float2(0.5, -0.5)) + float2(0.5, 0.5)) * ScreenSize;
-    output.ScreenPos.z = position.z;
-
-    if (ScreenAlignUV == true) {
-        output.GrassInfo.yz = round((output.GrassInfo.yz * TexSize) + output.ScreenPos.xy);
-        output.GrassInfo.yz = (output.GrassInfo.yz - output.ScreenPos.xy) / TexSize;
-    }
-
-    output.ScreenPos.xy -= ScreenRotCenter;
-    output.ScreenPos.xy = output.ScreenPos.xy*ScreenMatrix.xw + output.ScreenPos.yx*ScreenMatrix.zy;
-    output.ScreenPos.xy += ScreenRotCenter;
-
+    GrassPSVTXv output;
+    // ViewProjection is pre-combined CPU-side so this fits the level_9_1 budget.
+    output.base = GrassVSCore(input, ViewProjection);
     // Deliberately World (not PreviousWorld) on both sides: terrain is static, and FloorGeom.DrawFloor
     // rewrites e.World per floor without updating PreviousWorld, which would give spurious velocity.
-    output.currClip = position;
-    float4 prevWPos = mul(input.Position, World);
-    output.prevClip = mul(prevWPos, PreviousViewProjection);
-
+    output.currClip = output.base.Position;
+    output.prevClip = mul(output.base.ModelPos, PreviousViewProjection);
     return output;
 }
 
-// Current-frame TAA sub-pixel jitter (NDC), subtracted so velocity is jitter-free.
-float2 JitterNDC;
-
-float2 ComputeGrassVelocity(float4 curr, float4 prev)
+VelocityPSOutput GrassVelocityOut(GrassPSVTXv input, float4 color)
 {
-    float currW = max(curr.w, 1e-4);
-    float prevW = max(prev.w, 1e-4);
-    float2 currNDC = curr.xy / currW - JitterNDC;
-    float2 prevNDC = prev.xy / prevW;
-    float2 v = (currNDC - prevNDC) * float2(0.5, -0.5);
-    return clamp(v, -0.5, 0.5); // fp16 buffer holds +/-0.5 losslessly; the meta encode saturates itself on store
+    VelocityPSOutput o;
+    o.color = color;
+    o.velocity = VelocityOut(input.currClip, input.prevClip);
+    o.normal = float4(normalize(input.base.Normal), 1);
+    return o;
 }
 
-// Color logic duplicated from BasePS3D.
-GrassPSOutputV BasePS3DV(GrassPSVTXv input)
+VelocityPSOutput BasePS3DV(GrassPSVTXv input)
 {
-    GrassPSOutputV o;
-    float d = input.GrassInfo.w;
-    float4 color = float4(1,1,1,1);
-    if (IgnoreColor == false) color *= input.Color;
-    if (UseTexture == true) {
-        if (Ceiling == false) {
-#if SIMPLE
-            color *= tex2D(TexSampler, LoopUV(input.GrassInfo.yz));
-#else
-#if SM4
-            color *= tex2Dgrad(AnisoTexSampler, LoopUV(input.GrassInfo.yz), ddx(input.GrassInfo.yz) * exp2(MipBias), ddy(input.GrassInfo.yz) * exp2(MipBias));
-#else
-            color *= tex2Dgrad(TexSampler, LoopUV(input.GrassInfo.yz), ddx(input.GrassInfo.yz) * exp2(MipBias), ddy(input.GrassInfo.yz) * exp2(MipBias));
-#endif
-#endif
-            if (color.a == 0) discard;
-            color = gammaMad(color, lightProcessRoof(input.ModelPos) * LightDot(input.Normal), LightSpecular(color, input.Normal, input.ModelPos));
-            color.a *= (1 - RectangleFade(input.ModelPos.xz, FadeWidth / 2));
-        } else {
-            color = float4(0.76, 0.78, 0.80, 1.00);
-            color = gammaMad(color, lightProcessRoofCeiling(input.ModelPos) * LightDot(input.Normal), LightSpecular(color, input.Normal, input.ModelPos));
-            color.a *= (1 - RectangleFade(input.ModelPos.xz, FadeWidth / 2));
-        }
-    } else {
-        color = gammaMad(color, lightProcessRoof(input.ModelPos) * LightDot(input.Normal), LightSpecular(color, input.Normal, input.ModelPos));
-        float a = 1 - (2 - sqrt(input.ScreenPos.z / (25 * GrassFadeMul)));
-        if (a > 0) {
-            a = min(1, a);
-            //blade mipmaps
-            float2 rand = tex2Dbias(TerrainNoiseMipSampler, float4(input.GrassInfo.yz * 100 / 1024.0, 0, MipBias * 0.5)).xy; // half bias — see the grain-noise comment above
-            float multex = rand.x;
-            float2 lengthDensity = GetLengthDensity(input.GrassInfo.x);
-            multex *= (0.5 + lengthDensity.y * 0.5) * (0.75 + lengthDensity.x * 0.25); // same base intensity as BasePS3D
-            multex = (multex - 0.5) * 2.5 + 0.5;
-            multex *= a;
-            float bladeCol = rand.y*0.6;
-            float4 green = lerp(LightGreen, DarkGreen, bladeCol);
-            float4 brown = lerp(LightBrown, DarkBrown, bladeCol);
-            float4 bladecolor = gammaMul(lerp(green, brown, input.GrassInfo.x), lightProcessFloor(input.ModelPos) * LightDot(input.Normal));
-            color = lerp(color, bladecolor, multex);
-        }
-        color.a *= (1 - RectangleFade(input.ModelPos.xz, 0.0));
-        color.a *= Alpha;
-    }
-    o.color = color;
-    // velocity.b = normalized linear view distance (clip.w / far=800); see RCObject.PackDepth.
-    o.velocity = float4(ComputeGrassVelocity(input.currClip, input.prevClip), saturate(input.currClip.w / 800.0), 1);
-    // World-space normal for screen-space AO.
-    o.normal = float4(normalize(input.Normal), 1);
-    return o;
+    float4 color;
+    BasePS3D(input.base, color);
+    return GrassVelocityOut(input, color);
+}
+
+VelocityPSOutput BladesPS3DV(GrassPSVTXv input)
+{
+    float4 color;
+    BladesPS3D(input.base, color);
+    return GrassVelocityOut(input, color);
 }
 
 technique DrawBase
@@ -1125,32 +1056,7 @@ technique DrawMask
 	}
 }
 
-// BladesPS3D plus velocity output. velocity.a=1 makes the NonPremultiplied blend overwrite MRT1
-// cleanly even though COLOR0 stays translucent for shell layering.
-GrassPSOutputV BladesPS3DV(GrassPSVTXv input)
-{
-    GrassPSOutputV o;
-    float a = 2 - sqrt(input.ScreenPos.z / (25 * GrassFadeMul));
-    if (a <= 0) discard;
-    float2 rand = iterhash22(input.GrassInfo.yz*100);
-    GrassDiscard(input.GrassInfo.x, rand);
-    float bladeCol = rand.x*0.6;
-    float4 green = lerp(LightGreen, DarkGreen, bladeCol);
-    float4 brown = lerp(LightBrown, DarkBrown, bladeCol);
-    float4 baseColor = lerp(green, brown, input.GrassInfo.x);
-    float4 color = gammaMad(baseColor, lightProcessFloor(input.ModelPos) * LightDot(input.Normal), LightSpecular(baseColor, input.Normal, input.ModelPos));
-    color.a = a;
-    float fade = (1 - RectangleFade(input.ModelPos.xz, 0.0));
-    color.a *= fade * fade;
-    color.a *= Alpha;
-    o.color = color;
-    // velocity.b = normalized linear view distance (clip.w / far=800); see RCObject.PackDepth.
-    o.velocity = float4(ComputeGrassVelocity(input.currClip, input.prevClip), saturate(input.currClip.w / 800.0), 1);
-    o.normal = float4(normalize(input.Normal), 1);
-    return o;
-}
-
-// Mirrors DrawBase's pass layout (TerrainComponent picks Passes[2] in 3D); only MainPass3D emits velocity.
+// Mirrors DrawBase's pass layout (passes are picked by index); only MainPass3D emits velocity.
 // Velocity techniques are appended so the GrassTechniques enum indices (DrawBase=0..DrawMask=4) stay valid.
 technique DrawBaseWithVelocity
 {
@@ -1184,6 +1090,32 @@ technique DrawBaseWithVelocity
         PixelShader = compile ps_3_0 BasePS3DV();
 #endif;
     }
+    // Parallax passes are the stock ones (no velocity output); present so pass indices match DrawBase.
+#if !SIMPLE
+	pass RoofParallax3D
+	{
+#if SM4
+		VertexShader = compile vs_4_0_level_9_3 GrassParallaxVS();
+		PixelShader = compile ps_4_0_level_9_3 RoofParallaxPS3D();
+#else
+		VertexShader = compile vs_3_0 GrassParallaxVS();
+		PixelShader = compile ps_3_0 RoofParallaxPS3D();
+#endif
+	}
+#endif
+
+#if !SIMPLE
+	pass FloorParallax3D
+	{
+#if SM4
+		VertexShader = compile vs_4_0_level_9_3 GrassParallaxVS();
+		PixelShader = compile ps_4_0_level_9_3 FloorParallaxPS3D();
+#else
+		VertexShader = compile vs_3_0 GrassParallaxVS();
+		PixelShader = compile ps_3_0 FloorParallaxPS3D();
+#endif
+	}
+#endif
 }
 
 // Mirrors DrawBlades' pass layout; only MainBlades3D emits velocity.
@@ -1231,4 +1163,74 @@ technique DrawBladesWithVelocity
 #endif;
     }
 #endif
+}
+
+// ---------------------------------------------------------------------------- Prepass
+// See VelocityCommon.fxh. Terrain, floors, ceilings, pools and roofs. Every pass uses the same shaders:
+// the pass indices mirror DrawBase because callers pick passes by number, and parallax only moves
+// texels, not the surface. Grass blades are not drawn in the prepass; the ground under them is.
+PrepassPSOutput BasePS3DPrepass(GrassPSVTXv input)
+{
+    PrepassPSOutput o;
+    float4 color;
+    BasePS3D(input.base, color);
+    // the lot fades out at its edge; past half way it stops counting as a surface
+    clip(color.a - 0.5);
+    o.velocity = VelocityOut(input.currClip, input.prevClip);
+    o.normal = float4(normalize(input.base.Normal), 1);
+    return o;
+}
+
+technique PrepassBase
+{
+    pass MainPassSimple
+    {
+#if SM4
+        VertexShader = compile vs_4_0_level_9_1 GrassVSv();
+        PixelShader = compile ps_4_0_level_9_3 BasePS3DPrepass();
+#else
+        VertexShader = compile vs_3_0 GrassVSv();
+        PixelShader = compile ps_3_0 BasePS3DPrepass();
+#endif;
+    }
+    pass MainPass
+    {
+#if SM4
+        VertexShader = compile vs_4_0_level_9_1 GrassVSv();
+        PixelShader = compile ps_4_0_level_9_3 BasePS3DPrepass();
+#else
+        VertexShader = compile vs_3_0 GrassVSv();
+        PixelShader = compile ps_3_0 BasePS3DPrepass();
+#endif;
+    }
+    pass MainPass3D
+    {
+#if SM4
+        VertexShader = compile vs_4_0_level_9_1 GrassVSv();
+        PixelShader = compile ps_4_0_level_9_3 BasePS3DPrepass();
+#else
+        VertexShader = compile vs_3_0 GrassVSv();
+        PixelShader = compile ps_3_0 BasePS3DPrepass();
+#endif;
+    }
+    pass RoofParallax3D
+    {
+#if SM4
+        VertexShader = compile vs_4_0_level_9_1 GrassVSv();
+        PixelShader = compile ps_4_0_level_9_3 BasePS3DPrepass();
+#else
+        VertexShader = compile vs_3_0 GrassVSv();
+        PixelShader = compile ps_3_0 BasePS3DPrepass();
+#endif;
+    }
+    pass FloorParallax3D
+    {
+#if SM4
+        VertexShader = compile vs_4_0_level_9_1 GrassVSv();
+        PixelShader = compile ps_4_0_level_9_3 BasePS3DPrepass();
+#else
+        VertexShader = compile vs_3_0 GrassVSv();
+        PixelShader = compile ps_3_0 BasePS3DPrepass();
+#endif;
+    }
 }

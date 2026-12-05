@@ -423,18 +423,45 @@ namespace FSO.LotView.Components
             gd.BlendState = BlendState.AlphaBlend;
             gd.SamplerStates[0] = SamplerState.LinearWrap;
 
-            // velocity-buffer support is the ONLY addition over the upstream sky: when the velocity
-            // MRT is active (TAA / per-pixel motion blur), the dome renders through SkyVelocity so
-            // MRT1 gets camera-rotation velocity; otherwise the draw is upstream's, untouched.
-            var velRT = PPXDepthEngine.GetVelocityTarget();
-            var skyVel = WorldContent.SkyVelocity;
-            if (velRT != null && skyVel != null)
+            // The prepass draws the dome through SkyVelocity so the sky gets camera-rotation velocity.
+            // The colour pass is upstream's sky, untouched.
+            if (PPXDepthEngine.InPrepass)
             {
+                var skyVel = WorldContent.SkyVelocity;
+                var prepassTech = skyVel?.Techniques["DrawSkyPrepass"];
+                if (prepassTech != null)
+                {
+                    var domeMVP = Matrix.CreateScale(5f * scale) * view * projJit;
+                    // prev MVP stays un-jittered (the shader un-jitters the current NDC) so velocity is jitter-free
+                    var domeMVPUnjit = Matrix.CreateScale(5f * scale) * view * projection;
+                    gd.BlendState = BlendState.Opaque; // normal alpha 0 ("no geometry") must be written as is
+                    skyVel.Parameters["MVP"]?.SetValue(domeMVP);
+                    skyVel.Parameters["PrevMVP"]?.SetValue(_prevSkyMVPValid ? _prevSkyMVP : domeMVPUnjit);
+                    skyVel.Parameters["JitterNDC"]?.SetValue(jitter);
+                    skyVel.CurrentTechnique = prepassTech;
+                    foreach (var pass in skyVel.CurrentTechnique.Passes)
+                    {
+                        pass.Apply();
+                        gd.Indices = Indices;
+                        gd.SetVertexBuffer(Verts);
+                        gd.DrawIndexedPrimitives(PrimitiveType.TriangleList, 0, 0, PrimCount);
+                    }
+                    _prevSkyMVP = domeMVPUnjit;
+                    _prevSkyMVPValid = true;
+                }
+                // stars, sun and moon are colour only
+                gd.BlendState = BlendState.NonPremultiplied;
+                return;
+            }
+            else if (PPXDepthEngine.GetMRTVelocityTarget() != null && WorldContent.SkyVelocity != null)
+            {
+                // City view: velocity is bound beside the backbuffer, and the dome writes both at once.
+                var velRT = PPXDepthEngine.GetMRTVelocityTarget();
+                var skyVel = WorldContent.SkyVelocity;
                 var domeMVP = Matrix.CreateScale(5f * scale) * view * projJit;
-                // prev MVP stays un-jittered (the shader un-jitters the current NDC) so velocity is jitter-free
                 var domeMVPUnjit = Matrix.CreateScale(5f * scale) * view * projection;
                 var savedRTs = gd.GetRenderTargets();
-                PPXDepthEngine.BindVelocityMRT(gd, velRT);
+                PPXDepthEngine.BindVelocityMRT(gd, PPXDepthEngine.GetBackbuffer(), velRT);
                 // independent blend: sky (MRT0) keeps its alpha blend, velocity (MRT1) overwrites
                 gd.BlendState = PPXDepthEngine.VelocityColorBlend(gd, BlendState.AlphaBlend);
                 skyVel.Parameters["MVP"]?.SetValue(domeMVP);
@@ -451,16 +478,17 @@ namespace FSO.LotView.Components
                     gd.SetVertexBuffer(Verts);
                     gd.DrawIndexedPrimitives(PrimitiveType.TriangleList, 0, 0, PrimCount);
                 }
-                gd.SetRenderTargets(savedRTs); // unbind the MRT - the sun/moon below use BasicEffect (no velocity)
+                // the sun/moon below use BasicEffect (colour only)
+                gd.SetRenderTargets(savedRTs);
                 gd.BlendState = BlendState.AlphaBlend;
                 _prevSkyMVP = domeMVPUnjit;
                 _prevSkyMVPValid = true;
             }
             else
             {
-                // velocity inactive this frame - invalidate the cached prev-MVP so re-enabling TAA
-                // later doesn't replay a stale matrix as a one-frame velocity smear
-                _prevSkyMVPValid = false;
+                // no velocity this frame: drop the cached prev-MVP so turning a temporal effect back on
+                // doesn't replay a stale matrix as a one-frame velocity smear
+                if (PPXDepthEngine.GetVelocityTarget() == null) _prevSkyMVPValid = false;
 
                 foreach (var pass in effect.CurrentTechnique.Passes)
                 {

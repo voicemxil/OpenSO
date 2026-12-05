@@ -6,8 +6,9 @@
 // View space is right-handed: z is negative for visible points. Inputs:
 //   velocityTex .b = normalized linear view distance (clip.w / FarPlane), .a = valid-geometry mask.
 //                   fp32 (Vector4 target) while AO is enabled — the packed key + estimator need the precision.
-//   normalTex   .a = 0 for no geometry; else 0.5 + 0.5 * ambient light fraction (directional scene
-//                   shaders encode it, non-directional ones write 1 = fully ambient). Face normals
+//   normalTex   .a = 0 for no geometry, 1 for geometry. The length of .rgb is
+//                   0.5 + 0.5 * ambient light fraction (directional scene shaders encode it,
+//                   non-directional ones write unit length = fully ambient). Face normals
 //                   are derived from depth, not read from here.
 // Chain: SAO -> BlurH -> BlurV -> Temporal -> Composite. The AO buffer carries SAO's packed depth
 // key in .gb so the bilateral blur never re-reads the depth texture (reference behaviour).
@@ -248,14 +249,14 @@ float4 Temporal_PS(VSOut input) : COLOR0
 // ============================================================================ Pass 5: Composite
 // Intensity already shaped the obscurance inside the estimator (IntensityDivR6), so the composite is
 // a plain multiply — no double application. Occlusion is modulated by the pixel's ambient light
-// fraction (from normalTex.a): fully occludes ambient light, and only DIRECT_AO of directly-lit
+// fraction (from the length of normalTex.rgb): fully occludes ambient light, and only DIRECT_AO of directly-lit
 // light — sun/lamp-lit surfaces shouldn't go dark from sky/bounce occlusion.
 #define DIRECT_AO 0.25
 float4 Composite_PS(VSOut input) : COLOR0
 {
     float3 c = tex2D(colorSampler, input.Coord).rgb;
     float ao = tex2D(aoUpSampler, input.Coord).r;
-    float ambientFrac = saturate(tex2D(normalSampler, input.Coord).a * 2.0 - 1.0);
+    float ambientFrac = saturate(length(tex2D(normalSampler, input.Coord).rgb) * 2.0 - 1.0);
     ao = lerp(1.0, ao, lerp(DIRECT_AO, 1.0, ambientFrac));
     return float4(c * ao, 1.0);
 }

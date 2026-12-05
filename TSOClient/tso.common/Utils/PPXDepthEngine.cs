@@ -245,8 +245,9 @@ namespace FSO.Common.Utils
         // Allocate / dispose the velocity MRT (+ motion-blur tile intermediates) on demand. Engine binds
         // the velocity target as MRT1 alongside the backbuffer when this returns non-null. The caller
         // (World.ChangeAAMode) tracks whether TAA / motion blur are requested and which mode the world is in.
-        public static RenderTarget2D EnableVelocityTarget(bool enable)
+        public static RenderTarget2D EnableVelocityTarget(bool enable, bool prepass = false)
         {
+            PrepassMode = enable && prepass;
             if (!enable)
             {
                 // These are bound as MRT1/MRT2 by SetVelocityTargets, so they carry the same
@@ -262,22 +263,34 @@ namespace FSO.Common.Utils
             // fp16 velocity halves the biggest bandwidth cost of the TAA path (its .b depth quantization
             // is covered by TAAResolve's disocclusion dead-zone). SSAO needs better: its estimator and
             // packed blur key read .b as a true linear depth buffer, so AO upgrades the target to fp32.
-            var velFormat = AOPreciseDepth ? SurfaceFormat.Vector4 : SurfaceFormat.HalfVector4;
-            if (VelocityTarget == null || VelocityTarget.Width != Backbuffer.Width || VelocityTarget.Height != Backbuffer.Height || VelocityTarget.Format != velFormat)
+            // Under MSAA every sample of every bound target is stored and resolved, so the fp32 upgrade
+            // is skipped there: 16 bytes per sample is too much to pay for AO depth precision.
+            // The prepass targets are never multisampled, so they can always afford it.
+            var velFormat = (AOPreciseDepth && (prepass || MSAA == 0)) ? SurfaceFormat.Vector4 : SurfaceFormat.HalfVector4;
+            // Prepass mode: single-sampled, and the velocity target owns the prepass's depth buffer.
+            // MRT mode (city): bound beside the backbuffer, so it must match its sample count.
+            int samples = prepass ? 0 : MSAA;
+            var velDepth = prepass ? DepthFormat.Depth24Stencil8 : DepthFormat.None;
+            // Only AO reads the normal target. With AO off it still has to be bound (see below), so it is
+            // allocated in the smallest safe format instead.
+            var normalFormat = AOPreciseDepth ? SurfaceFormat.HalfVector4 : SurfaceFormat.Color;
+            if (VelocityTarget == null || VelocityTarget.Width != Backbuffer.Width || VelocityTarget.Height != Backbuffer.Height || VelocityTarget.Format != velFormat
+                || VelocityTarget.MultiSampleCount != samples || VelocityTarget.DepthStencilFormat != velDepth
+                || NormalTarget == null || NormalTarget.Format != normalFormat)
             {
                 if (VelocityTarget != null || NormalTarget != null) UnbindTargets(); // never dispose a bound target
                 VelocityTarget?.Dispose();
-                VelocityTarget = new RenderTarget2D(GD, Backbuffer.Width, Backbuffer.Height, false, velFormat, DepthFormat.None, MSAA, RenderTargetUsage.PreserveContents);
+                VelocityTarget = new RenderTarget2D(GD, Backbuffer.Width, Backbuffer.Height, false, velFormat, velDepth, samples, RenderTargetUsage.PreserveContents);
                 NormalTarget?.Dispose();
                 // NormalTarget (world-space normals, MRT2). The velocity shaders all declare 3 outputs
                 // (color/velocity/normal). D3D11 silently DROPS the COLOR2 write when only 2 targets are
                 // bound, but OpenGL/MojoShader does NOT — with 3 shader outputs and 2 bound draw buffers it
                 // corrupts the COLOR1 (velocity) write, which silently broke every temporal effect on GL
                 // (TAA warble, FSR, and the packed-depth debug view showing raw velocity) while DirectX was
-                // fine. Bind the real 3rd target so the output/target counts always match. Costs 8 bytes/px
-                // of bandwidth; consumed by SSAO (validity mask + debug view) and required for GL correctness
-                // even when AO is off.
-                NormalTarget = new RenderTarget2D(GD, Backbuffer.Width, Backbuffer.Height, false, SurfaceFormat.HalfVector4, DepthFormat.None, MSAA, RenderTargetUsage.PreserveContents);
+                // fine. Bind the real 3rd target so the output/target counts always match. Consumed by SSAO
+                // (validity mask + debug view) and required for GL correctness even when AO is off, when it
+                // is 8-bit to keep that cost down.
+                NormalTarget = new RenderTarget2D(GD, Backbuffer.Width, Backbuffer.Height, false, normalFormat, DepthFormat.None, samples, RenderTargetUsage.PreserveContents);
                 // Tile targets: ceil(res / K). Reallocated here whenever the velocity target is (re)sized.
                 int tw = System.Math.Max(1, (Backbuffer.Width + MB_TILE_SIZE - 1) / MB_TILE_SIZE);
                 int th = System.Math.Max(1, (Backbuffer.Height + MB_TILE_SIZE - 1) / MB_TILE_SIZE);
@@ -297,17 +310,54 @@ namespace FSO.Common.Utils
         public static bool SuppressVelocityTarget = false;
         public static RenderTarget2D GetVelocityTarget() => SuppressVelocityTarget ? null : VelocityTarget;
         public static RenderTarget2D GetNormalTarget() => NormalTarget;
+
+        // ---- The prepass (lot view) ----
+        // Before the colour pass the 3D lot is drawn once, single-sampled, into the velocity and normal
+        // targets with their own depth buffer. The colour pass then uses the stock shaders on the
+        // (possibly multisampled) backbuffer alone, so MSAA never multiplies the cost of these targets
+        // and nothing is resolved mid-frame. Draw code checks InPrepass to pick its Prepass technique and
+        // to skip anything that should not write velocity (blended effects, overlays, 2D sprites).
+        /// <summary>The velocity target is filled by a prepass rather than bound beside the backbuffer.</summary>
+        public static bool PrepassMode { get; private set; }
+        /// <summary>True while the prepass is drawing.</summary>
+        public static bool InPrepass { get; private set; }
+
+        /// <summary>
+        /// The velocity target for draws that bind it beside the backbuffer (the city view). Null in
+        /// prepass mode, where those draws write colour only.
+        /// </summary>
+        public static RenderTarget2D GetMRTVelocityTarget() => PrepassMode ? null : GetVelocityTarget();
+
+        /// <summary>Bind and clear the prepass targets. False when there is no prepass this frame.</summary>
+        public static bool BeginPrepass(GraphicsDevice gd)
+        {
+            if (!PrepassMode || NormalTarget == null || GetVelocityTarget() == null) return false;
+            // up-vector default + invalid mask (SSAO treats alpha < 0.5 as no geometry)
+            gd.SetRenderTarget(NormalTarget);
+            gd.Clear(new Color(0.5f, 1f, 0.5f, 0f));
+            // (velocity 0, depth 1 = far, mask 0): unwritten pixels read as static far background.
+            // This also clears the prepass's own depth and stencil.
+            gd.SetRenderTarget(VelocityTarget);
+            gd.Clear(ClearOptions.Target | ClearOptions.DepthBuffer | ClearOptions.Stencil, new Color(0f, 0f, 1f, 0f), 1f, 0);
+            gd.SetRenderTargets(VelocityTarget, NormalTarget);
+            InPrepass = true;
+            return true;
+        }
+
+        /// <summary>End of the prepass. The caller binds the colour target next.</summary>
+        public static void EndPrepass(GraphicsDevice gd)
+        {
+            InPrepass = false;
+        }
         public static RenderTarget2D GetMBTileMax() => MBTileMax;
 
         /// <summary>
-        /// Bind color + velocity (+ normal if allocated) as MRTs for velocity-aware draws.
+        /// Bind color + velocity (+ normal if allocated) as MRTs for velocity-aware draws (city view).
         /// </summary>
-        public static void BindVelocityMRT(GraphicsDevice gd, RenderTarget2D velocityRT)
-        {
-            BindVelocityMRT(gd, Backbuffer, velocityRT);
-        }
         public static void BindVelocityMRT(GraphicsDevice gd, RenderTarget2D colorRT, RenderTarget2D velocityRT)
         {
+            var current = gd.GetRenderTargets();
+            if (current.Length == (NormalTarget != null ? 3 : 2) && current[0].RenderTarget == colorRT && current[1].RenderTarget == velocityRT) return;
             if (NormalTarget != null) gd.SetRenderTargets(colorRT, velocityRT, NormalTarget);
             else gd.SetRenderTargets(colorRT, velocityRT);
         }
@@ -446,17 +496,27 @@ namespace FSO.Common.Utils
                 }
                 // clear VelocityTarget once per frame; it's only bound transiently around object draws,
                 // since non-velocity-aware shaders would write garbage to MRT1
-                if (color == Backbuffer && VelocityTarget != null)
+                if (color == Backbuffer && VelocityTarget != null && !PrepassMode)
                 {
-                    gd.SetRenderTarget(VelocityTarget);
                     // (vel=0, depth=1 FAR, mask=0): unwritten pixels read as static far background.
                     // depth must be far or the motion-blur depth test treats them as foreground.
-                    gd.Clear(new Color(0f, 0f, 1f, 0f));
-                    if (NormalTarget != null)
+                    if (NormalTarget != null && !AOPreciseDepth)
                     {
-                        gd.SetRenderTarget(NormalTarget);
-                        // up-vector default + invalid mask (SSAO treats alpha<0.5 as no-geometry)
-                        gd.Clear(new Color(0.5f, 1f, 0.5f, 0f));
+                        // Nothing reads the normal target with AO off, so it shares the velocity clear:
+                        // one target switch (and one MSAA resolve) fewer per frame.
+                        gd.SetRenderTargets(VelocityTarget, NormalTarget);
+                        gd.Clear(new Color(0f, 0f, 1f, 0f));
+                    }
+                    else
+                    {
+                        gd.SetRenderTarget(VelocityTarget);
+                        gd.Clear(new Color(0f, 0f, 1f, 0f));
+                        if (NormalTarget != null)
+                        {
+                            gd.SetRenderTarget(NormalTarget);
+                            // up-vector default + invalid mask (SSAO treats alpha<0.5 as no-geometry)
+                            gd.Clear(new Color(0.5f, 1f, 0.5f, 0f));
+                        }
                     }
                     gd.SetRenderTarget(color);
                 }

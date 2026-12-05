@@ -851,7 +851,22 @@ namespace FSO.LotView.Components
                         device.SetVertexBuffer(dg.VertexBuffer);
                         device.Indices = dg.IndexBuffer;
 
-                        Effect.SetTechnique(GrassTechniques.DrawBase);
+                        // In the prepass roofs write velocity like the terrain does.
+                        bool roofVelocity = PPXDepthEngine.InPrepass && world.CameraMode == CameraRenderMode._3D;
+                        if (roofVelocity)
+                        {
+                            Effect.ViewProjection = world.View * world.Projection;
+                            Effect.JitterNDC = world.TAAJitter;
+                            var prevVP = world.PreviousViewProjection;
+                            if (world.Cameras.ModelTranslation.HasValue)
+                                prevVP = Matrix.CreateTranslation(-world.Cameras.ModelTranslation.Value) * prevVP;
+                            Effect.PreviousViewProjection = prevVP;
+                            Effect.SetTechnique(GrassTechniques.PrepassBase);
+                        }
+                        else
+                        {
+                            Effect.SetTechnique(GrassTechniques.DrawBase);
+                        }
                         var pass = Effect.CurrentTechnique.Passes[(world.CameraMode == CameraRenderMode._3D)?pass3d:pass2d];
                         pass.Apply();
                         device.DrawIndexedPrimitives(PrimitiveType.TriangleList, 0, 0, dg.NumPrimitives);
