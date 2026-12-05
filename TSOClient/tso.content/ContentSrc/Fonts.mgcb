@@ -22,6 +22,14 @@
 /processorParam:Range=4
 /build:Fonts/mobile.ini
 
+#begin Fonts/rubik.ini
+/importer:FieldFontImporter
+/processor:FieldFontProcessor
+/processorParam:ExternalPath=msdfgen.exe
+/processorParam:Resolution=32
+/processorParam:Range=4
+/build:Fonts/rubik.ini
+
 #begin Fonts/simdialogue.ini
 /importer:FieldFontImporter
 /processor:FieldFontProcessor

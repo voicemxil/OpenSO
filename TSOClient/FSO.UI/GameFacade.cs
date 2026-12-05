@@ -30,6 +30,8 @@ namespace FSO.Client
         public static Font MainFont;
         public static Font EdithFont;
         public static MSDFFont VectorFont;
+        /// <summary>The original dialogue font, kept for chat balloons and chat history.</summary>
+        public static MSDFFont ChatVectorFont;
         public static MSDFFont EdithVectorFont;
         public static UpdateState LastUpdateState;
         public static Thread GameThread;
