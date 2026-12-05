@@ -1607,7 +1607,7 @@ namespace FSO.Client.Rendering.City
             // debug), draw the static terrain via the velocity technique (camera-induced velocity) with the
             // velocity MRT bound and the previous BaseMatrix set. Scoped to JUST the terrain draws -
             // Draw3DHouses/spotlights/particles aren't velocity-aware and would write garbage to MRT1.
-            var cityVelRT = usePPX ? FSO.Common.Utils.PPXDepthEngine.GetVelocityTarget() : null;
+            var cityVelRT = usePPX ? FSO.Common.Utils.PPXDepthEngine.GetMRTVelocityTarget() : null;
             bool cityUseVel = cityVelRT != null;
             // Velocity passes: 6 = shadow+fog+velocity (FinalFogShadowVelocity), 5 = fog+velocity. Without
             // pass 6 the velocity path dropped the shadow-map sample and city shadows vanished under TAA.
@@ -2126,7 +2126,7 @@ namespace FSO.Client.Rendering.City
             // Surroundings velocity: bind the velocity MRT ONCE around the whole sequence - switching
             // targets per-draw discards the shared depth buffer and makes trees/terrain depth-fight.
             // Each sub-draw selects its own velocity pass. Restored before particles.
-            var velRT = FSO.Common.Utils.PPXDepthEngine.GetVelocityTarget();
+            var velRT = FSO.Common.Utils.PPXDepthEngine.GetMRTVelocityTarget();
             bool useVel = velRT != null;
             int cityPass = useVel ? 5 : 3;
             RenderTargetBinding[] savedSurrRTs = null;
@@ -2227,7 +2227,7 @@ namespace FSO.Client.Rendering.City
             // only select the velocity passes (VS pass 7). If the caller wanted the shadowed pass (passIndex
             // 4, city view with CityShadows on) pick PS pass 6 (CityObjPSFogShadV, shadow+fog+velocity) so
             // shadows survive the velocity path; VS pass 7 already carries shadPos - otherwise PS pass 5.
-            bool useVel = FSO.Common.Utils.PPXDepthEngine.GetVelocityTarget() != null;
+            bool useVel = FSO.Common.Utils.PPXDepthEngine.GetMRTVelocityTarget() != null;
             int fVsPass = useVel ? 7 : passIndex;
             int fPsPass = useVel ? (passIndex == 4 ? 6 : 5) : passIndex;
 

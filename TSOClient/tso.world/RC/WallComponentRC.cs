@@ -316,17 +316,11 @@ namespace FSO.LotView.RC
         {
             var effect = WorldContent.RCObject;
 
-            // Velocity output: bind MRT1 (VelocityTarget) and select WallDrawWithVelocity so wall pixels
-            // get camera-induced screen-space velocity for TAA reprojection and per-pixel motion blur.
-            // Walls already use BlendState.Opaque so COLOR1 (velocity) overwrites cleanly with no blend
-            // issue — same pattern as objects/avatars.
-            var velocityRT = FSO.Common.Utils.PPXDepthEngine.GetVelocityTarget();
-            bool useVelocity = velocityRT != null;
-            Microsoft.Xna.Framework.Graphics.RenderTargetBinding[] savedRTs = null;
+            // In the prepass walls write camera-induced screen-space velocity (TAA reprojection,
+            // per-pixel motion blur) and their normal.
+            bool useVelocity = FSO.Common.Utils.PPXDepthEngine.InPrepass;
             if (useVelocity)
             {
-                savedRTs = gd.GetRenderTargets();
-                FSO.Common.Utils.PPXDepthEngine.BindVelocityMRT(gd, velocityRT);
                 effect.ViewProjection = state.ViewProjection;
                 effect.JitterNDC = state.TAAJitter; // un-jitter the velocity pass
                 effect.MipBias = FSO.Common.Utils.PPXDepthEngine.TAAMipBias; // sharper wall-texture mips under TAA
@@ -340,7 +334,7 @@ namespace FSO.LotView.RC
                     prevVP = Matrix.CreateTranslation(-state.Cameras.ModelTranslation.Value) * prevVP;
                 }
                 effect.PreviousViewProjection = prevVP;
-                effect.SetTechnique(RCObjectTechniques.WallDrawWithVelocity);
+                effect.SetTechnique(RCObjectTechniques.PrepassWall);
             }
             else
             {
@@ -364,11 +358,7 @@ namespace FSO.LotView.RC
             effect.Level = (float)(state.Level - 0.999f);
             //effect.Parameters["CutawayTex"].SetValue(Cutaway);
             //effect.Parameters["CurrentLevel"].SetValue(state.Level - 1);
-            if (GroupsByTexture.Count < state.Level)
-            {
-                if (useVelocity) FSO.Common.Utils.PPXDepthEngine.ReleaseVelocityMRT(gd, savedRTs);
-                return;
-            }
+            if (GroupsByTexture.Count < state.Level) return;
 
             for (int i = 0; i < state.Level; i++)
             {
@@ -394,7 +384,6 @@ namespace FSO.LotView.RC
                     }
                 }
             }
-            if (useVelocity) FSO.Common.Utils.PPXDepthEngine.ReleaseVelocityMRT(gd, savedRTs);
             if (!gd.RasterizerState.ScissorTestEnable) gd.RasterizerState = RasterizerState.CullNone;
         }
 

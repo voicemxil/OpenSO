@@ -525,7 +525,8 @@ namespace FSO.LotView.Components
                 }
             }
             e.Water = false;
-            Alt = !Alt;
+            // once per frame: the prepass draws the floors a second time
+            if (!FSO.Common.Utils.PPXDepthEngine.InPrepass) Alt = !Alt;
 
             gd.RasterizerState = baseRS;
 

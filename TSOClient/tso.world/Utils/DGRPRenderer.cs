@@ -317,9 +317,8 @@ namespace FSO.LotView.Utils
             // + noise) on level_9_3. The normal scene pass always has the MRT bound, so it's unaffected.
             // Use VelocityHint when the caller has provided one (avoids a GetRenderTargets() alloc per
             // object in the hot batched-draw loop); otherwise fall back to querying the device directly.
-            bool mrtBound = VelocityHint ?? (device.GetRenderTargets().Length > 1);
-            var drawTech = (FSO.Common.Utils.PPXDepthEngine.GetVelocityTarget() != null && mrtBound)
-                ? RCObjectTechniques.DrawWithVelocity
+            var drawTech = FSO.Common.Utils.PPXDepthEngine.InPrepass
+                ? RCObjectTechniques.Prepass
                 : RCObjectTechniques.Draw;
 
             if (Mesh.DepthMask != null)
@@ -350,9 +349,7 @@ namespace FSO.LotView.Utils
 
             if (Room == 65533)
             {
-                bool disabledVelocity = drawTech == RCObjectTechniques.DrawWithVelocity
-                    && effect.HasTechnique((int)RCObjectTechniques.DisabledDrawWithVelocity);
-                effect.SetTechnique(disabledVelocity ? RCObjectTechniques.DisabledDrawWithVelocity : RCObjectTechniques.DisabledDraw);
+                effect.SetTechnique(drawTech == RCObjectTechniques.Prepass ? RCObjectTechniques.PrepassDisabled : RCObjectTechniques.DisabledDraw);
             }
 
             int i = 0;
@@ -429,7 +426,7 @@ namespace FSO.LotView.Utils
             effect.Level = (float)(level - 0.999f);
             var advDir = WorldConfig.Current.Directional && WorldConfig.Current.AdvancedLighting;
             bool useVelocity = prevWorlds != null;
-            var drawTech = useVelocity ? RCObjectTechniques.DrawInstancedWithVelocity : RCObjectTechniques.DrawInstanced;
+            var drawTech = useVelocity ? RCObjectTechniques.PrepassInstanced : RCObjectTechniques.DrawInstanced;
 
             VertexBuffer instanceVB;
             if (useVelocity)
@@ -544,7 +541,7 @@ namespace FSO.LotView.Utils
 
             // restore the plain technique: the instanced VS needs the stream-1 instance buffer, and the
             // next non-batched Draw3D binds only stream 0
-            effect.SetTechnique(useVelocity ? RCObjectTechniques.DrawWithVelocity : RCObjectTechniques.Draw);
+            effect.SetTechnique(useVelocity ? RCObjectTechniques.Prepass : RCObjectTechniques.Draw);
         }
 
         public void DrawLMap(GraphicsDevice device, sbyte level, float yOff)

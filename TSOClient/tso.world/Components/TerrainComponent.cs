@@ -528,18 +528,10 @@ namespace FSO.LotView.Components
             Effect.UseTexture = true;
             Effect.IgnoreColor = true;
 
-            // terrain base velocity: bind MRT1 and select DrawBaseWithVelocity
-            var terrainVelocityRT = FSO.Common.Utils.PPXDepthEngine.GetVelocityTarget();
-            bool terrainUseVelocity = terrainVelocityRT != null && _3d;
-            RenderTargetBinding[] savedRTs = null;
-            BlendState savedBlend = null;
+            // in the prepass the terrain and floors write velocity and normals instead of colour
+            bool terrainUseVelocity = FSO.Common.Utils.PPXDepthEngine.InPrepass && _3d;
             if (terrainUseVelocity)
             {
-                savedRTs = device.GetRenderTargets();
-                savedBlend = device.BlendState;
-                FSO.Common.Utils.PPXDepthEngine.BindVelocityMRT(device, terrainVelocityRT);
-                // independent blend: color (MRT0) keeps the terrain's alpha blend (lot fade), velocity (MRT1) overwrites
-                device.BlendState = FSO.Common.Utils.PPXDepthEngine.VelocityColorBlend(device, savedBlend);
                 Effect.ViewProjection = view * world.Projection;
                 Effect.JitterNDC = world.TAAJitter; // un-jitter the velocity pass
                 // PreviousViewProjection is captured before subworld ModelTranslation is applied -
@@ -554,7 +546,7 @@ namespace FSO.LotView.Components
                 // since DrawFloor mutates e.World per floor
             }
 
-            Effect.SetTechnique(terrainUseVelocity ? GrassTechniques.DrawBaseWithVelocity : GrassTechniques.DrawBase);
+            Effect.SetTechnique(terrainUseVelocity ? GrassTechniques.PrepassBase : GrassTechniques.DrawBase);
 
             var floors = new HashSet<sbyte>();
             for (sbyte f = 0; f < world.Level; f++) floors.Add(f);
@@ -564,11 +556,8 @@ namespace FSO.LotView.Components
 
             pass.Apply();
 
-            if (terrainUseVelocity)
-            {
-                FSO.Common.Utils.PPXDepthEngine.ReleaseVelocityMRT(device, savedRTs);
-                if (savedBlend != null) device.BlendState = savedBlend;
-            }
+            // Grass blades and the build grid are blended overlays: colour pass only.
+            if (terrainUseVelocity) return;
 
             float grassScale;
             float grassDensity;
@@ -601,21 +590,14 @@ namespace FSO.LotView.Components
                 Effect.Alpha = (Alpha-0.75f) * 4;
                 Effect.Level = (float)0.0001f;
                 Effect.RoomMap = world.Rooms.RoomMaps[0];
-                // grass shells reuse the base pass's VP/PrevVP; GrassVSv uses World on both sides
-                bool bladesUseVelocity = terrainUseVelocity;
-                Effect.SetTechnique(bladesUseVelocity ? GrassTechniques.DrawBladesWithVelocity : GrassTechniques.DrawBlades);
+                Effect.SetTechnique(GrassTechniques.DrawBlades);
                 int grassNum = (int)Math.Ceiling(GrassHeight / (float)grassScale);
 
                 RenderTargetBinding[] rts = null;
                 if (FSOEnvironment.UseMRT)
                 {
                     rts = device.GetRenderTargets();
-                    if (bladesUseVelocity)
-                    {
-                        // NonPremultiplied still overwrites MRT1 cleanly because velocity.a=1
-                        FSO.Common.Utils.PPXDepthEngine.BindVelocityMRT(device, terrainVelocityRT);
-                    }
-                    else if (rts.Length > 1)
+                    if (rts.Length > 1)
                     {
                         device.SetRenderTarget((RenderTarget2D)rts[0].RenderTarget);
                     }
@@ -660,7 +642,6 @@ namespace FSO.LotView.Components
 
                 if (GridPrimitives > 0 && world.BuildMode > 0)
                 {
-                    FSO.Common.Utils.PPXDepthEngine.ColorOnly(device); // the grid shader writes colour only
                     RenderTargetBinding[] rts = null;
                     if (FSOEnvironment.UseMRT)
                     {

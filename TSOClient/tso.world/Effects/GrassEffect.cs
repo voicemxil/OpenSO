@@ -548,6 +548,7 @@ namespace FSO.LotView.Effects
         DrawLMap,
         DrawMask,
         DrawBaseWithVelocity,
-        DrawBladesWithVelocity
+        DrawBladesWithVelocity,
+        PrepassBase // velocity + normal only, for the single-sampled prepass
     }
 }

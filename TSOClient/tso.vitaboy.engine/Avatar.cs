@@ -336,7 +336,7 @@ namespace FSO.Vitaboy
             effect.Parameters["SkelBindings"].SetValue(SkelBones);
             // Only the velocity techniques consume PreviousSkelBindings, and only they may UPDATE the
             // snapshot (below) — non-velocity passes must not touch it.
-            bool velocityTech = effect.CurrentTechnique.Name.StartsWith("DrawWithVelocity");
+            bool velocityTech = effect.CurrentTechnique.Name.StartsWith("Prepass");
             var prevParam = effect.Parameters["PreviousSkelBindings"];
             if (prevParam != null)
             {
@@ -423,13 +423,13 @@ namespace FSO.Vitaboy
                 ShadIBuf.SetData(shadInd);
             }
 
-            foreach (var light in LightPositions)
+            // blob shadows are a blended overlay: not part of the velocity prepass
+            if (!velocityTech) foreach (var light in LightPositions)
             {
                 //effect.Parameters["FloorHeight"].SetValue((float)(Math.Floor(Position.Y/2.95)*2.95 + 0.05));
                 effect.Parameters["LightPosition"].SetValue(light);
                 var oldTech = effect.CurrentTechnique;
-                // while the velocity targets are bound, use the shadow variant that leaves them untouched
-                effect.CurrentTechnique = (velocityTech ? effect.Techniques["ShadowWithVelocity"] : null) ?? effect.Techniques[4];
+                effect.CurrentTechnique = effect.Techniques[4];
                 effect.CurrentTechnique.Passes[0].Apply();
                 device.DepthStencilState = DepthStencilState.DepthRead;
                 device.SetVertexBuffer(ShadBuf);
@@ -451,8 +451,8 @@ namespace FSO.Vitaboy
             var headObj = HeadObject;
             if (headObj == null) return;
             var oldTech = effect.CurrentTechnique;
-            // while the velocity targets are bound, use the head object variant that writes velocity too
-            effect.CurrentTechnique = (oldTech.Name.StartsWith("DrawWithVelocity") ? effect.Techniques["HeadObjectWithVelocity"] : null) ?? effect.Techniques[6];
+            // in the velocity prepass, the head object's prepass variant
+            effect.CurrentTechnique = (oldTech.Name.StartsWith("Prepass") ? effect.Techniques["PrepassHeadObject"] : null) ?? effect.Techniques[6];
             device.RasterizerState = RasterizerState.CullClockwise;
 
             var trans = Matrix.Invert(effect.Parameters["View"].GetValueMatrix()).Translation;

@@ -767,6 +767,13 @@ namespace FSO.LotView
 
             if (UseBackbuffer && Visible)
             {
+                // Velocity and normals come from a single-sampled prepass of the 3D lot, drawn before
+                // the colour pass (see PPXDepthEngine.BeginPrepass).
+                if (State.CameraMode == CameraRenderMode._3D && PPXDepthEngine.BeginPrepass(device))
+                {
+                    InternalDraw(device);
+                    PPXDepthEngine.EndPrepass(device);
+                }
                 PPXDepthEngine.SetPPXTarget(null, null, true);
                 InternalDraw(device);
                 device.SetRenderTarget(null);
@@ -821,8 +828,11 @@ namespace FSO.LotView
 
         protected virtual void InternalDraw(GraphicsDevice device)
         {
+            // The prepass runs this same draw into the velocity and normal targets, which are already
+            // cleared. It leaves out what has no business writing velocity.
+            bool prepass = PPXDepthEngine.InPrepass;
             device.RasterizerState = RasterizerState.CullNone;
-            if (State.CameraMode == CameraRenderMode._3D) device.Clear(State.OutsideColor);
+            if (State.CameraMode == CameraRenderMode._3D && !prepass) device.Clear(State.OutsideColor);
             State.PrepareLighting();
             State._2D.OutputDepth = true;
             
@@ -832,18 +842,15 @@ namespace FSO.LotView
             State._2D.ResetMatrices(device.Viewport.Width, device.Viewport.Height);
 
             device.DepthStencilState = DepthStencilState.Default;
-            // One velocity pass for the whole 3D world draw (see PPXDepthEngine.BeginVelocityPass).
-            if (State.CameraMode == CameraRenderMode._3D) PPXDepthEngine.BeginVelocityPass();
             if (State.CameraMode == CameraRenderMode._3D) Static?.DrawBg(State.Device, State, SkyBounds, false);
             Architecture.Draw2D(device, State);
-            Static?.Draw(State);
+            if (!prepass) Static?.Draw(State);
             State.PrepareCamera();
             Entities.DrawAvatars(device, State);
             Entities.Draw(device, State);
             Entities.DrawAvatarTransparency(device, State);
-            PPXDepthEngine.EndVelocityPass(device);
 
-            Blueprint?.SM64?.Draw(device, State);
+            if (!prepass) Blueprint?.SM64?.Draw(device, State);
 
             State._2D.OutputDepth = false;
         }
@@ -1327,7 +1334,7 @@ namespace FSO.LotView
             // velocity buffer for TAA / per-pixel motion blur / AO depth; 3D only, freed when all are off
             bool wantVelocity = FSOEnvironment.Enable3D && State.CameraMode == CameraRenderMode._3D
                                 && (cfg.TAA || cfg.MotionBlur == 2 || cfg.VelocityDebug || aoOn);
-            PPXDepthEngine.EnableVelocityTarget(wantVelocity);
+            PPXDepthEngine.EnableVelocityTarget(wantVelocity, prepass: true);
             PPXDepthEngine.EnableHistoryTargets(cfg.TAA && State.CameraMode == CameraRenderMode._3D);
 
             bool motionBlur3D = wantVelocity && cfg.MotionBlur == 2 && WorldContent.MotionBlur != null && cfg.MotionBlurAmount > 0f;

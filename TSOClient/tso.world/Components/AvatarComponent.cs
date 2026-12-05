@@ -216,7 +216,7 @@ namespace FSO.LotView.Components
             // clobbered prev == curr, zeroing body-translation velocity for the actual velocity draw (the
             // world-matrix half of the animated-character fizzle bug — see Avatar.DrawGeometry for the
             // bone-array half and the full writeup).
-            bool velocityTech = technique.Name.StartsWith("DrawWithVelocity");
+            bool velocityTech = technique.Name.StartsWith("Prepass");
             var room = (Room > 65530 || Room == 0) ? Room : blueprint.Rooms[Room].Base;
             foreach (var pass in technique.Passes)
             {
@@ -278,6 +278,9 @@ namespace FSO.LotView.Components
                 DrawAvatarMesh(device, world, newWorld, col);
                 //world._3D.DrawMesh(newWorld, Avatar, (short)ObjectID, (Room>65530 || Room == 0)?Room:blueprint.Rooms[Room].Base, col, ALevel); 
             }
+
+            // the rest is colour-pass work: the 2D headline sprite and once-per-frame smoothing
+            if (FSO.Common.Utils.PPXDepthEngine.InPrepass) return;
 
             if (Headline != null && !Headline.IsDisposed)
             {
