@@ -24,6 +24,8 @@ namespace FSO.Windows
 
             if ((new FSOProgram()).InitWithArguments(args))
             {
+                // after InitWithArguments: needs MonoGame.Framework, which it makes loadable (see VistaHook)
+                if (OperatingSystem.IsWindows()) Rendering.Vista.VistaHook.Register();
                 var startProxy = new GameStartProxy();
                 startProxy.Start(UseDX);
             }
@@ -55,10 +57,6 @@ namespace FSO.Windows
                 // Windows timer precision is low by default, so push it to give us better frame timing.
                 // We could actually get 0.5ms timing with another method, but this is a lot hackier and not too important for us.
                 TimerControl = new WindowsMultimediaTimerResolution(1);
-
-                // Vista V3 runs as D3D11 compute on MonoGame's DirectX device (not under WindowsGL)
-                Common.Rendering.VistaUpscaler.CreateBackend = (gd) =>
-                    Common.FSOEnvironment.DirectX ? new Rendering.Vista.VistaD3D11(gd) : null;
 
                 // On linux and macos, timers are a lot more precise.
 
