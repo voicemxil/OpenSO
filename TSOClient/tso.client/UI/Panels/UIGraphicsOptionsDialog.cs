@@ -1,6 +1,7 @@
 ﻿using FSO.Client.UI.Controls;
 using FSO.Client.UI.Framework;
 using FSO.Client.UI.Screens;
+using FSO.Client.Utils;
 using FSO.Common;
 using FSO.Common.Rendering.Framework.Model;
 using FSO.Common.Utils;
@@ -20,7 +21,10 @@ namespace FSO.Client.UI.Panels
     {
         // --- layout ---------------------------------------------------------------------------------
         private const int DIALOG_W = 720, DIALOG_H = 500;
-        private const int NAV_X = 20, NAV_Y = 48, NAV_W = 130, NAV_H = 30, NAV_STEP = 34;
+        // the preset picker sits above the category list: it sets values on every page
+        private const int PRESET_Y = 46, PRESET_CTRL_Y = 66;
+        private const int NAV_X = 20, NAV_Y = 108, NAV_W = 130, NAV_H = 30, NAV_STEP = 34;
+        private const int PRESET_CUSTOM = -1;
         private const int PANE_X = 175, PANE_Y = 44, PANE_W = 520;
         private const int LABEL_X = 10, INDENT = 16, CONTROL_X = 200, COMBO_W = 220, SLIDER_W = 160;
         private const int ROW_H = 30, HEADER_H = 26, HELP_Y = 400;
@@ -117,7 +121,7 @@ namespace FSO.Client.UI.Panels
             SkyboxCheck, DirectionalCheck, ComplexShadersCheck;
         private UICombobox VSyncCombo, FrameLimitCombo, DynResCombo, UpscalerCombo, AACombo, ShadowCombo,
             LightingCombo, BloomCombo, MotionBlurCombo, AOCombo, SurroundingCombo, TAADebugCombo, BufferViewCombo;
-        private UICombobox RenderScaleCombo;
+        private UICombobox RenderScaleCombo, PresetCombo;
         private UISlider SharpenSlider, MotionBlurSlider, BloomThresholdSlider,
             BloomIntensitySlider, AORadiusSlider, AOIntensitySlider;
         private UILabel RenderScaleValue, SharpenValue, MotionBlurValue, BloomThresholdValue, BloomIntensityValue,
@@ -171,6 +175,8 @@ namespace FSO.Client.UI.Panels
                 DynamicOverlay.Add(nav);
             }
 
+            BuildPresetPicker();
+
             HelpLabel = new UILabel()
             {
                 Position = new Vector2(PANE_X + LABEL_X, HELP_Y),
@@ -185,6 +191,40 @@ namespace FSO.Client.UI.Panels
 
             OKButton.OnButtonClick += (btn) => UIScreen.RemoveDialog(this);
             GraphicsModeControl.ModeChanged += UpdateModeText;
+        }
+
+        // --- presets --------------------------------------------------------------------------------
+
+        private void BuildPresetPicker()
+        {
+            var style = TextStyle.DefaultTitle.Clone();
+            style.Size = 11;
+            DynamicOverlay.Add(new UILabel() { CaptionStyle = style, Caption = "Preset", Position = new Vector2(NAV_X, PRESET_Y) });
+
+            var items = new List<UIComboboxItem>();
+            for (int i = 0; i < GraphicsPresets.Names.Length; i++)
+                items.Add(new UIComboboxItem { Name = GraphicsPresets.Names[i], Value = i });
+            // shown whenever the settings match no preset; never picked directly
+            items.Add(new UIComboboxItem { Name = "Custom", Value = PRESET_CUSTOM, Disabled = true });
+            PresetCombo = new UICombobox() { Width = NAV_W, Position = new Vector2(NAV_X, PRESET_CTRL_Y) };
+            PresetCombo.Items = items;
+            PresetCombo.OnSelect += (o) =>
+            {
+                if (InternalChange || o == null || (int)o == PRESET_CUSTOM) return;
+                ApplyPreset((GraphicsPresets.Preset)(int)o);
+            };
+            // added after the nav buttons so its drop-down draws over them
+            DynamicOverlay.Add(PresetCombo);
+        }
+
+        /// <summary>Write every value of a preset, then save and apply them like hand-made changes.</summary>
+        private void ApplyPreset(GraphicsPresets.Preset preset)
+        {
+            var s = GlobalSettings.Default;
+            GraphicsPresets.Write(s, preset);
+            if (!FSOEnvironment.MSAASupport) s.MSAALevel = 0;
+            SaveAndApplyWorld();   // world config, AA chain, surroundings
+            ApplyFrameSettings();  // frame limit, dynamic resolution
         }
 
         // --- pages ----------------------------------------------------------------------------------
@@ -561,6 +601,9 @@ namespace FSO.Client.UI.Panels
                     if (py >= row.Y - 2 && py < row.Y + ROW_H - 2) { help = row.Help; break; }
                 }
             }
+            else if (mouse.X >= NAV_X && mouse.X < NAV_X + NAV_W && mouse.Y >= PRESET_Y && mouse.Y < NAV_Y - 8)
+                help = "Sets the options on every page at once. Changing any of them afterwards shows Custom. "
+                     + "Vertical sync, interface scale and the graphics mode are left as they are.";
             if (HelpLabel.Caption != help) HelpLabel.Caption = help;
         }
 
@@ -759,6 +802,10 @@ namespace FSO.Client.UI.Panels
             ComplexShadersCheck.Selected = s.ComplexShaders;
             FSOEnvironment.TexCompress = (s.TexCompression & 1) > 0;
             CompressionCheck.Selected = FSOEnvironment.TexCompress;
+
+            // preset: derived from the values, never stored
+            var match = GraphicsPresets.Match(s);
+            Select(PresetCombo, match.HasValue ? (int)match.Value : PRESET_CUSTOM);
 
             // performance
             Select(VSyncCombo, s.VSync ? 1 : 0);
