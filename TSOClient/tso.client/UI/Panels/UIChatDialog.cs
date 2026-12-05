@@ -74,6 +74,7 @@ namespace FSO.Client.UI.Panels
             ChatHistoryText.BBCodeEnabled = true;
             var histStyle = ChatHistoryText.TextStyle.Clone();
             histStyle.Size = chatSize;
+            histStyle.VFont = GameFacade.ChatVectorFont ?? histStyle.VFont;
             ChatHistoryText.Size = new Vector2(ChatHistoryBackground.Size.X - 19, ChatHistoryBackground.Size.Y - 16);
             ChatHistoryText.MaxLines = 10;
             ChatHistoryText.TextStyle = histStyle;
@@ -319,6 +320,7 @@ namespace FSO.Client.UI.Panels
 
             var histStyle = ChatHistoryText.TextStyle.Clone();
             histStyle.Size = chatSize;
+            histStyle.VFont = GameFacade.ChatVectorFont ?? histStyle.VFont;
             ChatHistoryText.TextStyle = histStyle;
             ChatEntryTextEdit.ComputeDrawingCommands();
             ChatHistoryText.ComputeDrawingCommands();
