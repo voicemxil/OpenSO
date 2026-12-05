@@ -22,15 +22,31 @@ What "keeping the essence" means here:
 
 ## Design reference
 
-`mockups/index.html` holds the first three screens at the game's 1024×768 window size, drawn over a real lot
-screenshot:
+`inventory.md` records every existing panel: what it shows, what the player can do in it, how it opens and
+where it should live in the new layout. It also lists the panels that could not be classified and the
+corrections made to the first mock-ups.
 
-1. **Live mode**: the round control panel becomes anchored groups. Sim card, mode tabs, the eight needs and
-   the Sims on the lot (shown together, side by side) along the bottom; camera controls bottom right; chat
-   on the left; inbox, bookmarks, friends, map and settings top right; action queue under the clock.
-2. **Buy mode**: a catalogue drawer with categories, search and sort, and a detail pane for the selected
-   object.
-3. **Sim panel**: skills, skill locks, friends and career as one tabbed side sheet.
+`mockups/index.html` holds eleven screens at the game's 1024×768 window size, drawn over a real lot
+screenshot (or a drawn stand-in for the city map):
+
+1. **Live mode**: the round control panel becomes anchored groups. Sim card, mode tabs (Live, Buy, Build,
+   House), the eight needs and the other Sims on the lot (shown together, side by side) along the bottom;
+   camera, floors, walls, 2D/3D and direct control bottom right; chat with its channel tabs on the left;
+   inbox, bookmarks, friendship web, map, help and options top right; action queue under the clock.
+2. **Buy mode**: a catalogue drawer with categories by function or by room, catalogue or inventory, search,
+   paging, eyedropper and sledgehammer, the object counter, and a detail pane for the selected object.
+3. **Sim panel** (your own person page): Bio, Skills (with the per-skill locks), Jobs, Relationships and
+   Options as one side sheet.
+4. **Build mode**: the same drawer with the twelve build categories; Roof shown with its pitch control.
+5. **House mode**: lot settings as a drawer with a page list; Admit and ban shown.
+6. **Person page for another Sim**: relationship both ways, and the actions (message, find, visit, admit,
+   ban, invite, bookmark, ignore) at hand.
+7. **Lot page**: a side sheet over the map.
+8. **Inbox and messages**: sortable inbox, a letter window, an IM window and the tray of minimised windows.
+9. **Map view**: search (people, property, neighbourhood) and Top 100, category highlight chips, the five
+   zoom levels.
+10. **Options**: one settings window joining the graphics pages with sound and chat.
+11. **Object plug-in**: the pizza maker docked above the live-mode bar.
 
 To view it, serve the repository root and open the page (it loads Rubik from Google Fonts and the chat font
 from the content sources):
@@ -41,9 +57,35 @@ python3 -m http.server 8737
 
 Then open `http://localhost:8737/Documentation/ui-overhaul/mockups/`.
 
-Caveats: portraits and object thumbnails are placeholders, the names and numbers are invented, and the
-groupings were designed from general knowledge of the game rather than from a walk through every existing
-panel. Phase 0 corrects that.
+Caveats: portraits and object thumbnails are placeholders, and the names and numbers are invented. The
+original panels lay themselves out from the game's own UI scripts, which are not in the repository, so the
+inventory describes them from the code rather than from screenshots.
+
+### Open design questions
+
+For the owner to decide before Phase 1:
+
+1. **Options as a tab or an icon.** Options is a fifth mode in the old panel (F5). The mock-ups make it the
+   gear icon and keep four mode tabs. Keep F5 either way?
+2. **The person page's actions.** The mock-up moves the old Options tab (message, find, visit, admit, ban,
+   invite, bookmark, ignore) into the sheet's footer and a "Your lot" card, and drops Options as a tab for
+   other Sims. Agree, or keep the four original tabs?
+3. **Friends, bookmarks and ignore list.** Today these are two windows (friendship web; bookmarks with an
+   ignore tab). Merge them into one "People" sheet with three tabs?
+4. **Empty House mode pages.** House info, Statistics, Log and Bills have buttons but no content. Hide them,
+   show them greyed (as mocked), or fill them as part of the overhaul (which would go beyond "views only")?
+5. **Object plug-ins.** Dock above the live bar so needs stay visible (as mocked), or let tall plug-ins (card
+   tables, the gameshow host) take over the bottom of the screen? And which families get rebuilt rather than
+   re-skinned in Phase 5?
+6. **Map zoom.** Keep the five named zoom steps as a visible list, or just +/- with the steps as tooltips?
+7. **Visitors on the lot page.** The old page has visitor scroll buttons that show nothing. Show who is on
+   the lot now (a server data question), or only the count?
+8. **Chat history placement.** Today the history is a free, resizable window. Fixed left panel (as mocked),
+   or keep it free-floating and remembered?
+9. **Theme values and icon set** (Phase 0 items not yet done): confirm the colours, radii and the icon style
+   used in the mock-ups, or commission a set.
+10. **Window sizes**: the minimum supported size (800×600 is still handled by the old panels) and how the
+    layout grows at 4K and ultrawide.
 
 ## Where we start from
 
@@ -112,6 +154,10 @@ its own discussion.
 - Decide how the layout behaves from 800×600 up to 4K and ultrawide.
 
 Done when: the mock-ups cover those surfaces and the owner has approved them.
+
+Progress (December 2026): the inventory and the mock-ups for all of the surfaces above are done and
+waiting for approval; the theme values, the icon set and the window-size behaviour are still open (see "Open
+design questions").
 
 ### Phase 1: foundation
 
