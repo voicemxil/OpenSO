@@ -1,4 +1,5 @@
 #include "LightingCommon.fx"
+#include "VelocityCommon.fxh"
 
 float4x4 World;
 float4x4 View;
@@ -21,10 +22,9 @@ bool depthOutMode;
 Texture MeshTex;
 sampler TexSampler = sampler_state {
 	texture = <MeshTex> ;
-	MinFilter = Anisotropic;
-	MagFilter = Anisotropic;
+	MinFilter = Linear;
+	MagFilter = Linear;
 	MipFilter = Linear;
-	MaxAnisotropy = 16;
 	AddressU = Wrap;
 	AddressV = Wrap;
 };
@@ -79,21 +79,29 @@ float unpackDepth(float4 d) {
     return dot(d, float4(1.0, 1 / 255.0, 1 / 65025.0, 0)); //d.r + (d.g / 256.0) + (d.b / 65536.0);
 }
 
-VitaVertexOut vsVitaboy(VitaVertexIn v) {
+// Skinned position in model space, for the given bone array (current or previous frame).
+// A macro, not a function: passing a 50-matrix array by value is not something to trust the compiler with.
+#define SKIN_POSITION(v, bones) ((1.0-v.params.z) * mul(v.position, bones[int(v.params.x)]) + v.params.z * mul(float4(v.bvPosition, 1.0), bones[int(v.params.y)]))
+
+VitaVertexOut vsVitaboyCore(VitaVertexIn v, float4x4 viewProj) {
     VitaVertexOut result;
-    float4 position = (1.0-v.params.z) * mul(v.position, SkelBindings[int(v.params.x)]) + v.params.z * mul(float4(v.bvPosition, 1.0), SkelBindings[int(v.params.y)]);
+    float4 position = SKIN_POSITION(v, SkelBindings);
     result.texCoord = v.texCoord;
 
 	float3 normal = mul(v.normal, (float3x3)SkelBindings[int(v.params.x)]);
 
 	float4 wPos = mul(position, World);
-    float4 finalPos = mul(wPos, mul(View, Projection));
+    float4 finalPos = mul(wPos, viewProj);
     result.position = finalPos;
 	result.modelPos = wPos;
 	result.normal = mul(normal, (float3x3)World);
     result.screenPos = float4(finalPos.xy*float2(0.5, -0.5) + float2(0.5, 0.5), finalPos.zw);
 
     return result;
+}
+
+VitaVertexOut vsVitaboy(VitaVertexIn v) {
+    return vsVitaboyCore(v, mul(View, Projection));
 }
 
 
@@ -187,8 +195,10 @@ float4 psVitaboyAdv(VitaVertexOut v) : COLOR0
 	}
 }
 
-float4 psVitaboyDir(VitaVertexOut v) : COLOR0
+// pctAmbient: fraction of the light here that is non-directional (the velocity technique hands it to AO).
+float4 vitaboyDirColor(VitaVertexOut v, out float pctAmbient)
 {
+	pctAmbient = 1;
 	float depth = v.screenPos.z / v.screenPos.w;
 	if (depthOutMode == true) {
 		return packObjID(depth);
@@ -198,9 +208,15 @@ float4 psVitaboyDir(VitaVertexOut v) : COLOR0
 		//SOFTWARE DEPTH
 		if (SoftwareDepth == true && depthOutMode == false && unpackDepth(tex2D(depthMapSampler, v.screenPos.xy)) < depth) discard;
 	#endif
-		float4 color = gammaMul(aaTex(v), lightProcessDirection(v.modelPos, normalize(v.normal)) * AmbientLight);
+		float4 color = gammaMul(aaTex(v), lightProcessDirectionAmbient(v.modelPos, normalize(v.normal), int(Level), pctAmbient) * AmbientLight);
 		return color;
 	}
+}
+
+float4 psVitaboyDir(VitaVertexOut v) : COLOR0
+{
+	float pctAmbient;
+	return vitaboyDirColor(v, pctAmbient);
 }
 
 float4 psObjID(VitaVertexOut v) : COLOR0
@@ -441,75 +457,57 @@ technique HeadObject
 }
 
 // ---------------------------------------------------------------------------- DrawWithVelocity
-// Velocity-writing techniques. Must stay last and in this order — WorldEntities.DrawAvatars selects
-// them by literal technique index (originals keep 0..6).
+// Velocity-writing techniques: the stock shaders above plus velocity and normal outputs (see
+// VelocityCommon.fxh). Must stay last and in this order — WorldEntities.DrawAvatars selects them by
+// literal technique index (originals keep 0..6).
 struct VitaVertexOutV
 {
-    float4 position : SV_Position0;
-    float2 texCoord : TEXCOORD0;
-    float4 screenPos : TEXCOORD1;
-    float3 normal : TEXCOORD2;
-    float4 modelPos : TEXCOORD3;
+    VitaVertexOut base;
     float4 currClip : TEXCOORD4;
     float4 prevClip : TEXCOORD5;
 };
-struct PSOutputV
-{
-    float4 color    : COLOR0;
-    float4 velocity : COLOR1;
-    float4 normal   : COLOR2;
-};
+
 VitaVertexOutV vsVitaboyV(VitaVertexIn v)
 {
     VitaVertexOutV result;
-    float4 position = (1.0-v.params.z) * mul(v.position, SkelBindings[int(v.params.x)]) + v.params.z * mul(float4(v.bvPosition, 1.0), SkelBindings[int(v.params.y)]);
-    result.texCoord = v.texCoord;
-    float3 normal = mul(v.normal, (float3x3)SkelBindings[int(v.params.x)]);
-    float4 wPos = mul(position, World);
-    float4 finalPos = mul(wPos, ViewProjection);
-    result.position = finalPos;
-    result.modelPos = wPos;
-    result.normal = mul(normal, (float3x3)World);
-    result.screenPos = float4(finalPos.xy*float2(0.5, -0.5) + float2(0.5, 0.5), finalPos.zw);
-    result.currClip = finalPos;
+    result.base = vsVitaboyCore(v, ViewProjection);
+    result.currClip = result.base.position;
     // Previous-frame skinned position via PreviousSkelBindings, so bone animation contributes velocity.
-    float4 prevPosition = (1.0-v.params.z) * mul(v.position, PreviousSkelBindings[int(v.params.x)]) + v.params.z * mul(float4(v.bvPosition, 1.0), PreviousSkelBindings[int(v.params.y)]);
-    float4 prevWPos = mul(prevPosition, PreviousWorld);
+    float4 prevWPos = mul(SKIN_POSITION(v, PreviousSkelBindings), PreviousWorld);
     result.prevClip = mul(prevWPos, PreviousViewProjection);
     return result;
 }
-// Current-frame TAA jitter (NDC), baked into ViewProjection; subtracted so velocity is jitter-free.
-// PreviousViewProjection is supplied un-jittered, as in RCObject.fx / GrassShader.fx.
-float2 JitterNDC;
 
-float2 ComputeVitaboyVelocity(float4 curr, float4 prev)
+VelocityPSOutput vitaboyVelocityOut(VitaVertexOutV v, float4 color, float normalAlpha)
 {
-    float currW = max(curr.w, 1e-4);
-    float prevW = max(prev.w, 1e-4);
-    float2 currNDC = curr.xy / currW - JitterNDC;
-    float2 prevNDC = prev.xy / prevW;
-    float2 v = (currNDC - prevNDC) * float2(0.5, -0.5);
-    return clamp(v, -0.5, 0.5); // fp16 buffer holds +/-0.5 losslessly; the meta encode saturates itself on store
-}
-PSOutputV psVitaboyV(VitaVertexOutV v)
-{
-    PSOutputV o;
-    float depth = v.screenPos.z / v.screenPos.w;
-#if SIMPLE
-    if (SoftwareDepth == true && depthOutMode == false && unpackDepth(tex2D(depthMapSampler, v.screenPos.xy)) < depth) discard;
-#endif
-    float4 color = gammaMul(tex2D(TexSampler, v.texCoord), lightProcess(v.modelPos) * AmbientLight);
-    // Fringe texels (alpha~0) must not stamp velocity/near depth on MRT1 — the blend leaves color
-    // untouched but velocity.a=1 overwrites, causing halo ghosting in TAA.
+    // Fringe texels (alpha~0) must not stamp velocity or depth: the colour blend leaves them
+    // invisible, but the velocity write is opaque.
     if (color.a < 0.01) discard;
-    color.rgb *= pow((dot(normalize(v.normal), float3(0, 1, 0)) + 1) / 2, 0.5)*0.5 + 0.5f;
+    VelocityPSOutput o;
     o.color = color;
-    // velocity.b = normalized linear view distance (clip.w / far=800); see RCObject.PackDepth.
-    o.velocity = float4(ComputeVitaboyVelocity(v.currClip, v.prevClip), saturate(v.currClip.w / 800.0), 1);
-    // World-space normal for screen-space AO.
-    o.normal = float4(normalize(v.normal), 1);
+    o.velocity = VelocityOut(v.currClip, v.prevClip);
+    o.normal = float4(normalize(v.base.normal), normalAlpha);
     return o;
 }
+
+VelocityPSOutput psVitaboyV(VitaVertexOutV v)
+{
+    return vitaboyVelocityOut(v, psVitaboyAdv(v.base), 1);
+}
+
+VelocityPSOutput psVitaboyDirV(VitaVertexOutV v)
+{
+    float pctAmbient;
+    float4 color = vitaboyDirColor(v.base, pctAmbient);
+    return vitaboyVelocityOut(v, color, 0.5 + 0.5 * pctAmbient);
+}
+
+// With advanced lighting off the lightmap is not maintained, so this uses the flat stock shader.
+VelocityPSOutput psVitaboyNoSSAAV(VitaVertexOutV v)
+{
+    return vitaboyVelocityOut(v, psVitaboyNoSSAA(v.base), 1);
+}
+
 technique DrawWithVelocity
 {
     pass Pass1
@@ -524,24 +522,6 @@ technique DrawWithVelocity
     }
 }
 
-// psVitaboyV with lightProcessDirection, so the velocity path matches psVitaboyDir when directional
-// lighting is on.
-PSOutputV psVitaboyDirV(VitaVertexOutV v)
-{
-    PSOutputV o;
-    float depth = v.screenPos.z / v.screenPos.w;
-#if SIMPLE
-    if (SoftwareDepth == true && depthOutMode == false && unpackDepth(tex2D(depthMapSampler, v.screenPos.xy)) < depth) discard;
-#endif
-    float pctAmbient;
-    float4 color = gammaMul(tex2D(TexSampler, v.texCoord), lightProcessDirectionAmbient(v.modelPos, normalize(v.normal), Level, pctAmbient) * AmbientLight);
-    if (color.a < 0.01) discard; // see psVitaboyV
-    o.color = color;
-    o.velocity = float4(ComputeVitaboyVelocity(v.currClip, v.prevClip), saturate(v.currClip.w / 800.0), 1);
-    // normal.a: 0 = no geometry; else 0.5 + 0.5 * ambient light fraction (SSAO composite decodes it)
-    o.normal = float4(normalize(v.normal), 0.5 + 0.5 * pctAmbient);
-    return o;
-}
 technique DrawWithVelocityDirection
 {
     pass Pass1
@@ -556,23 +536,6 @@ technique DrawWithVelocityDirection
     }
 }
 
-// psVitaboyNoSSAA with velocity output: with advanced lighting off the lightmap is not maintained, so
-// the velocity path must use the flat AmbientLight-only shading too.
-PSOutputV psVitaboyNoSSAAV(VitaVertexOutV v)
-{
-    PSOutputV o;
-    float depth = v.screenPos.z / v.screenPos.w;
-#if SIMPLE
-    if (SoftwareDepth == true && depthOutMode == false && unpackDepth(tex2D(depthMapSampler, v.screenPos.xy)) < depth) discard;
-#endif
-    float4 color = tex2D(TexSampler, v.texCoord) * AmbientLight;
-    if (color.a < 0.01) discard; // see psVitaboyV
-    color.rgb *= pow((dot(normalize(v.normal), float3(0, 1, 0)) + 1) / 2, 0.5)*0.5 + 0.5f;
-    o.color = color;
-    o.velocity = float4(ComputeVitaboyVelocity(v.currClip, v.prevClip), saturate(v.currClip.w / 800.0), 1);
-    o.normal = float4(normalize(v.normal), 1);
-    return o;
-}
 technique DrawWithVelocityFlat
 {
     pass Pass1
@@ -586,4 +549,3 @@ technique DrawWithVelocityFlat
 #endif;
     }
 }
-

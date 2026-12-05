@@ -1,11 +1,16 @@
 ﻿#include "LightingCommon.fx"
+#include "VelocityCommon.fxh"
 
 float4x4 World;
 float4x4 ViewProjection;
 
-// Previous-frame transforms, used only by the velocity (TAA/motion blur) techniques.
+// Previous-frame transforms, used only by the velocity techniques (see VelocityCommon.fxh).
 float4x4 PreviousWorld;
 float4x4 PreviousViewProjection;
+
+// Texture LOD bias, negative while TAA renders below native resolution and 0 otherwise.
+// At 0 every fetch below is exactly the stock one.
+float MipBias;
 
 float ObjectID;
 float2 UVScale;
@@ -21,20 +26,6 @@ sampler TexSampler = sampler_state {
 	AddressU = Clamp;
 	AddressV = Clamp;
 };
-
-// Anisotropic view of MeshTex for the velocity path's mip-biased sampling (SM4 only). The negative
-// MipBias assumes aniso filtering; under trilinear the sharper mip re-aliases on minified content.
-#if SM4
-sampler MeshAnisoSampler = sampler_state {
-	texture = <MeshTex>;
-	MinFilter = Anisotropic;
-	MagFilter = Anisotropic;
-	MipFilter = Anisotropic;
-	AddressU = Clamp;
-	AddressV = Clamp;
-	MaxAnisotropy = 16;
-};
-#endif
 
 texture AnisoTex;
 sampler AnisoSampler = sampler_state {
@@ -72,32 +63,47 @@ struct VertexOut
 	float3 normal : TEXCOORD2;
 };
 
-VertexOut vsRC(VertexIn v) {
+VertexOut rcVertex(float4 position, float2 texCoord, float3 normal, float4x4 world) {
 	VertexOut result;
 
-	result.texCoord = v.texCoord * UVScale;
+	result.texCoord = texCoord * UVScale;
 
-	float4 wPos = mul(v.position, World);
+	float4 wPos = mul(position, world);
 	float4 finalPos = mul(wPos, ViewProjection);
 	result.position = finalPos;
 	result.modelPos = wPos;
-	result.normal = mul(v.normal, (float3x3)World);
+	result.normal = mul(normal, (float3x3)world);
 
 	return result;
 }
 
+VertexOut vsRC(VertexIn v) {
+	return rcVertex(v.position, v.texCoord, v.normal, World);
+}
+
+float4 rcTex(VertexOut v) {
+	return tex2Dbias(TexSampler, float4(v.texCoord, 0, MipBias));
+}
+
 float4 psRC(VertexOut v) : COLOR0
 {
-	float4 color = gammaMul(tex2D(TexSampler, v.texCoord), lightProcess(v.modelPos));
+	float4 color = gammaMul(rcTex(v), lightProcess(v.modelPos));
+	if (color.a < 0.01) discard;
+	return color;
+}
+
+// pctAmbient: fraction of the light here that is non-directional (the velocity technique hands it to AO).
+float4 rcDirColor(VertexOut v, out float pctAmbient)
+{
+	float4 color = gammaMul(rcTex(v), lightProcessDirectionAmbient(v.modelPos, normalize(v.normal), int(Level), pctAmbient));
 	if (color.a < 0.01) discard;
 	return color;
 }
 
 float4 psDirRC(VertexOut v) : COLOR0
 {
-	float4 color = gammaMul(tex2D(TexSampler, v.texCoord), lightProcessDirection(v.modelPos, normalize(v.normal)));
-	if (color.a < 0.01) discard;
-	return color;
+	float pctAmbient;
+	return rcDirColor(v, pctAmbient);
 }
 
 float4 psDummy(VertexOut v) : COLOR0
@@ -176,7 +182,7 @@ float4 psWallRC(WallVertexOut v) : COLOR0
 #if SIMPLE
 	float4 color = gammaMul(v.color * tex2D(TexSampler, texC), lightInterp(mPos, v.texCoord.z)); // version for no mipmaps
 #else
-	float4 color = gammaMul(v.color * tex2Dgrad(AnisoSampler, texC, ddx(v.texCoord.xy), ddy(v.texCoord.xy)), lightInterp(mPos, v.texCoord.z));
+	float4 color = gammaMul(v.color * tex2Dgrad(AnisoSampler, texC, ddx(v.texCoord.xy) * exp2(MipBias), ddy(v.texCoord.xy) * exp2(MipBias)), lightInterp(mPos, v.texCoord.z));
 #endif
 	if (SideMask != 0) {
 		//our mask is actually a texture of a top right wall.
@@ -262,95 +268,45 @@ technique Draw
 }
 
 // ---------------------------------------------------------------------------- DrawWithVelocity
-// Same as Draw, but also emits screen-space velocity (COLOR1) and normal (COLOR2) for TAA/motion blur.
-// Pass layout matches Draw so the PassOffset/DirPassOffset selection still works.
+// Same as Draw, plus velocity and normal outputs (see VelocityCommon.fxh). Pass layout matches Draw
+// so the PassOffset/DirPassOffset selection still works.
 struct VertexOutV
 {
-	float4 position : SV_Position0;
-	float2 texCoord : TEXCOORD0;
-	float4 modelPos : TEXCOORD1;
-	float3 normal : TEXCOORD2;
+	VertexOut base;
 	float4 currClip : TEXCOORD3;
 	float4 prevClip : TEXCOORD4;
 };
 
-struct PSOutputV
-{
-	float4 color    : COLOR0;
-	float4 velocity : COLOR1;
-	float4 normal   : COLOR2;
-};
-
-VertexOutV vsRCV(VertexIn v)
+VertexOutV rcVertexV(float4 position, float2 texCoord, float3 normal, float4x4 world, float4x4 prevWorld)
 {
 	VertexOutV r;
-	r.texCoord = v.texCoord * UVScale;
-	float4 wPos = mul(v.position, World);
-	float4 finalPos = mul(wPos, ViewProjection);
-	r.position = finalPos;
-	r.modelPos = wPos;
-	r.normal = mul(v.normal, (float3x3)World);
-	r.currClip = finalPos;
-	float4 prevWPos = mul(v.position, PreviousWorld);
-	r.prevClip = mul(prevWPos, PreviousViewProjection);
+	r.base = rcVertex(position, texCoord, normal, world);
+	r.currClip = r.base.position;
+	r.prevClip = mul(mul(position, prevWorld), PreviousViewProjection);
 	return r;
 }
 
-// Current-frame TAA sub-pixel jitter (NDC). currClip is rasterized jittered, but velocity must use
-// un-jittered NDC, so it is subtracted; PreviousViewProjection is supplied un-jittered.
-float2 JitterNDC;
-// Negative texture LOD bias under TAA at render scale < 1 (mirrors GrassShader.MipBias); 0 when TAA is off.
-float MipBias;
-
-// NDC delta -> UV delta (*0.5, Y flipped). Positive w floor: w==0 would produce NaN velocity.
-float2 ComputeVelocity(float4 curr, float4 prev)
+VertexOutV vsRCV(VertexIn v)
 {
-	float currW = max(curr.w, 1e-4);
-	float prevW = max(prev.w, 1e-4);
-	float2 currNDC = curr.xy / currW - JitterNDC;
-	float2 prevNDC = prev.xy / prevW;
-	float2 v = (currNDC - prevNDC) * float2(0.5, -0.5);
-	return clamp(v, -0.5, 0.5); // fp16 buffer holds +/-0.5 losslessly; the meta encode saturates itself on store
+	return rcVertexV(v.position, v.texCoord, v.normal, World, PreviousWorld);
 }
 
-// velocity.b = normalized linear view distance (clip.w / far plane, BasicCamera.FarPlane = 800), [0,1]
-// near..far. Linear rather than NDC depth: half-float NDC quantization caused depth banding in SSAO.
-// velocity.a is the valid-velocity mask.
-float PackDepth(float4 clip) { return saturate(clip.w / 800.0); }
-
-PSOutputV psRCV(VertexOutV v)
+VelocityPSOutput psRCV(VertexOutV v)
 {
-	PSOutputV o;
-#if SM4
-	float4 tex = tex2Dgrad(MeshAnisoSampler, v.texCoord, ddx(v.texCoord) * exp2(MipBias), ddy(v.texCoord) * exp2(MipBias));
-#else
-	float4 tex = tex2Dbias(TexSampler, float4(v.texCoord, 0, MipBias));
-#endif
-	float4 color = gammaMul(tex, lightProcess(v.modelPos));
-	if (color.a < 0.01) discard;
-	o.color = color;
-	o.velocity = float4(ComputeVelocity(v.currClip, v.prevClip), PackDepth(v.currClip), 1);
-	// World-space normal for screen-space AO.
-	o.normal = float4(normalize(v.normal), 1);
+	VelocityPSOutput o;
+	o.color = psRC(v.base);
+	o.velocity = VelocityOut(v.currClip, v.prevClip);
+	o.normal = float4(normalize(v.base.normal), 1);
 	return o;
 }
 
-PSOutputV psDirRCV(VertexOutV v)
+VelocityPSOutput psDirRCV(VertexOutV v)
 {
-	PSOutputV o;
-	float3 n = normalize(v.normal);
-#if SM4
-	float4 tex = tex2Dgrad(MeshAnisoSampler, v.texCoord, ddx(v.texCoord) * exp2(MipBias), ddy(v.texCoord) * exp2(MipBias));
-#else
-	float4 tex = tex2Dbias(TexSampler, float4(v.texCoord, 0, MipBias));
-#endif
+	VelocityPSOutput o;
 	float pctAmbient;
-	float4 color = gammaMul(tex, lightProcessDirectionAmbient(v.modelPos, n, Level, pctAmbient));
-	if (color.a < 0.01) discard;
-	o.color = color;
-	o.velocity = float4(ComputeVelocity(v.currClip, v.prevClip), PackDepth(v.currClip), 1);
-	// normal.a: 0 = no geometry; else 0.5 + 0.5 * ambient light fraction (SSAO composite decodes it)
-	o.normal = float4(n, 0.5 + 0.5 * pctAmbient);
+	o.color = rcDirColor(v.base, pctAmbient);
+	o.velocity = VelocityOut(v.currClip, v.prevClip);
+	o.normal = float4(normalize(v.base.normal), 0.5 + 0.5 * pctAmbient);
 	return o;
 }
 
@@ -395,18 +351,8 @@ struct VertexInInstanced
 
 VertexOut vsRCInstanced(VertexInInstanced v)
 {
-	VertexOut result;
 	float4x4 instWorld = float4x4(v.instRow0, v.instRow1, v.instRow2, v.instRow3);
-
-	result.texCoord = v.texCoord * UVScale;
-
-	float4 wPos = mul(v.position, instWorld);
-	float4 finalPos = mul(wPos, ViewProjection);
-	result.position = finalPos;
-	result.modelPos = wPos;
-	result.normal = mul(v.normal, (float3x3)instWorld);
-
-	return result;
+	return rcVertex(v.position, v.texCoord, v.normal, instWorld);
 }
 
 technique DrawInstanced
@@ -451,20 +397,9 @@ struct VertexInInstancedV
 
 VertexOutV vsRCInstancedV(VertexInInstancedV v)
 {
-	VertexOutV r;
 	float4x4 instWorld = float4x4(v.instRow0, v.instRow1, v.instRow2, v.instRow3);
 	float4x4 instPrevWorld = float4x4(v.prevRow0, v.prevRow1, v.prevRow2, v.prevRow3);
-
-	r.texCoord = v.texCoord * UVScale;
-	float4 wPos = mul(v.position, instWorld);
-	float4 finalPos = mul(wPos, ViewProjection);
-	r.position = finalPos;
-	r.modelPos = wPos;
-	r.normal = mul(v.normal, (float3x3)instWorld);
-	r.currClip = finalPos;
-	float4 prevWPos = mul(v.position, instPrevWorld);
-	r.prevClip = mul(prevWPos, PreviousViewProjection);
-	return r;
+	return rcVertexV(v.position, v.texCoord, v.normal, instWorld, instPrevWorld);
 }
 
 technique DrawInstancedWithVelocity
@@ -560,14 +495,11 @@ technique WallLMap
 }
 
 // ---------------------------------------------------------------------------- Wall velocity
-// vsWallRC/psWallRC plus velocity output. Walls are static, so PreviousWorld is not used — velocity is
-// camera-only (ViewProjection vs PreviousViewProjection).
+// vsWallRC/psWallRC plus velocity and normal outputs. Walls are static, so PreviousWorld is not used:
+// velocity is camera-only (ViewProjection vs PreviousViewProjection).
 struct WallVertexOutV
 {
-    float4 position : SV_Position0;
-    float4 color : COLOR0;
-    float3 texCoord : TEXCOORD0;
-    float4 modelPos : TEXCOORD1;
+    WallVertexOut base;
     float4 currClip : TEXCOORD2;
     float4 prevClip : TEXCOORD3;
 };
@@ -575,41 +507,19 @@ struct WallVertexOutV
 WallVertexOutV vsWallRCV(WallVertexIn v)
 {
     WallVertexOutV result;
-    result.texCoord = v.texCoord;
-    float4 wPos = mul(v.position, World);
-    float4 finalPos = mul(wPos, ViewProjection);
-    result.color = v.color;
-    result.position = finalPos;
-    result.modelPos = wPos;
-    result.currClip = finalPos;
-    result.prevClip = mul(wPos, PreviousViewProjection);
+    result.base = vsWallRC(v);
+    result.currClip = result.base.position;
+    result.prevClip = mul(result.base.modelPos, PreviousViewProjection);
     return result;
 }
 
-PSOutputV psWallRCV(WallVertexOutV v)
+VelocityPSOutput psWallRCV(WallVertexOutV v)
 {
-    PSOutputV o;
-    float4 mPos = v.modelPos;
-    mPos.y = v.texCoord.y*2.95*3;
-    float2 texC = v.texCoord.xy;
-    texC.x = frac(texC.x);
-    texC.y = frac(((v.texCoord.y % 1)-1/240)/-1.04);
-#if SIMPLE
-    float4 color = gammaMul(v.color * tex2D(TexSampler, texC), lightInterp(mPos, v.texCoord.z));
-#else
-    float4 color = gammaMul(v.color * tex2Dgrad(AnisoSampler, texC, ddx(v.texCoord.xy) * exp2(MipBias), ddy(v.texCoord.xy) * exp2(MipBias)), lightInterp(mPos, v.texCoord.z));
-#endif
-    if (SideMask != 0) {
-        texC.x = frac(texC.x);
-        texC.y = frac((frac(v.texCoord.y)*0.970)*(-(1-0.1185))+(1-texC.x)*0.1185*SideMask - 0.117);
-    }
-    float4 maskC = tex2D(MaskSampler, texC);
-    color.a *= maskC.a;
-    if (color.a < 0.1) discard;
-    o.color = color;
-    o.velocity = float4(ComputeVelocity(v.currClip, v.prevClip), PackDepth(v.currClip), 1);
+    VelocityPSOutput o;
+    o.color = psWallRC(v.base);
+    o.velocity = VelocityOut(v.currClip, v.prevClip);
     // Walls are planar, so a derivative-reconstructed face normal is safe here.
-    o.normal = float4(normalize(cross(ddy(v.modelPos.xyz), ddx(v.modelPos.xyz))), 1);
+    o.normal = float4(normalize(cross(ddy(v.base.modelPos.xyz), ddx(v.base.modelPos.xyz))), 1);
     return o;
 }
 

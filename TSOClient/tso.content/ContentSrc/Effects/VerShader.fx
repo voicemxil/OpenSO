@@ -37,7 +37,7 @@ float4x4 BaseMatrix;
 float4x4 MV;
 float4x4 LightMatrix;
 // Previous-frame BaseMatrix for city-backdrop velocity (backdrop is static, so velocity is camera-induced).
-// Un-jittered, unlike BaseMatrix — PixShader's CityComputeVel subtracts JitterNDC from currClip instead.
+// Un-jittered, unlike BaseMatrix: the pixel shader subtracts JitterNDC from currClip instead.
 float4x4 PrevBaseMatrix;
 
 float4 GetPositionFromLight(float4 position)
@@ -242,55 +242,35 @@ ObjVertexOut TreeVS(ObjVertexIn Input)
 	return CityObjFogVS(Input);
 }
 
-// Velocity variants: pass current + previous clip positions so the PS can write velocity to MRT1.
+// Velocity variants: the stock vertex shaders plus current and previous clip positions, which
+// PixShader's matching *V pixel shaders turn into velocity. The stock depth bias only moves z, so
+// the biased position still gives the right xy/w for velocity.
 struct ObjVertexOutV
 {
-	float4 position : SV_Position0;
-	float2 texCoord : TEXCOORD0;
-	float3 vPos : TEXCOORD1;
-	float3 normal : TEXCOORD2;
-	float3 shadPos : TEXCOORD3;
+	ObjVertexOut base;
 	float4 currClip : TEXCOORD4;
 	float4 prevClip : TEXCOORD5;
 };
 
 ObjVertexOutV TreeVSv(ObjVertexIn Input)
 {
+	ObjVertexOutV Output;
+	Output.base = TreeVS(Input);
 	float3 relOffset = Input.normal;
 	relOffset.y *= HeightVScale;
 	float4 opos = mul(Input.position, ObjModel) + float4(relOffset, 0);
-	ObjVertexOutV Output = (ObjVertexOutV)0;
-	float4 cclip = mul(opos, BaseMatrix);
-	Output.position = cclip;
-	Output.position.z += (DepthBias / Output.position.z);
-	Output.texCoord = Input.texCoord;
-	Output.normal = float3(0, 1, 0);
-	Input.position = opos;
-	Output.shadPos = ShadPosObj(Input);
-	float4 pos = mul(opos, MV);
-	pos.z += pos.w / 100000000;
-	Output.vPos = pos.xyz;
-	Output.currClip = cclip;                          // pre-depthbias clip (clean for velocity)
+	Output.currClip = Output.base.position;
 	Output.prevClip = mul(opos, PrevBaseMatrix);
 	return Output;
 }
 
-// Velocity variant of CityObjFogVS (surrounding-lot facades; static).
+// Surrounding-lot facades; static.
 ObjVertexOutV CityObjFogVSv(ObjVertexIn Input)
 {
-	ObjVertexOutV Output = (ObjVertexOutV)0;
-	float4 wpos = mul(Input.position, ObjModel);
-	float4 cclip = mul(wpos, BaseMatrix);
-	Output.position = cclip;
-	Output.position.z += (DepthBias / Output.position.z);
-	Output.texCoord = Input.texCoord;
-	Output.normal = Input.normal;
-	Output.shadPos = ShadPosObj(Input);
-	float4 pos = mul(wpos, MV);
-	pos.z += pos.w / 100000000;
-	Output.vPos = pos.xyz;
-	Output.currClip = cclip;
-	Output.prevClip = mul(wpos, PrevBaseMatrix);
+	ObjVertexOutV Output;
+	Output.base = CityObjFogVS(Input);
+	Output.currClip = Output.base.position;
+	Output.prevClip = mul(mul(Input.position, ObjModel), PrevBaseMatrix);
 	return Output;
 }
 
@@ -445,36 +425,16 @@ VertexToShad NShadVS(CityVertex Input)
 // Velocity variant of the new-city (distant terrain + water) VS.
 struct CityVertexOutV
 {
-	float4 VertexPosition : SV_Position0;
-	float4 TextureCoords : TEXCOORD0;
-	float4 NormalTrans : TEXCOORD1;
-	float2 VertexCoord : TEXCOORD2;
-	float3 shadPos : TEXCOORD3;
-	float3 vPos : TEXCOORD4;
+	CityVertexOut base;
 	float4 currClip : TEXCOORD5;
 	float4 prevClip : TEXCOORD6;
 };
 
 CityVertexOutV NCityFogVSv(CityVertex Input)
 {
-	CityVertexOutV Output = (CityVertexOutV)0;
-	float4 cclip = mul(Input.VertexPosition, BaseMatrix);
-	Output.VertexPosition = cclip;
-	Output.VertexPosition.z += DepthBias * Output.VertexPosition.w;
-	Output.TextureCoords = Input.TextureCoords;
-	Output.NormalTrans = Input.NormalTrans;
-	Output.VertexCoord = Input.VertexPosition.xz / 512.0;
-
-	float4 LightPos = GetPositionFromLight(Input.VertexPosition);
-	Output.shadPos.xy = 0.5*(LightPos.xy / LightPos.w) + float2(0.5, 0.5);
-	Output.shadPos.y = (1.0f - Output.shadPos.y);
-	Output.shadPos.z = 1 - (LightPos.z / LightPos.w);
-
-	float4 pos = mul(Input.VertexPosition, MV);
-	pos.z += pos.w / 100000000;
-	Output.vPos = pos.xyz;
-
-	Output.currClip = cclip;
+	CityVertexOutV Output;
+	Output.base = NCityFogVS(Input);
+	Output.currClip = Output.base.VertexPosition;
 	Output.prevClip = mul(Input.VertexPosition, PrevBaseMatrix);
 	return Output;
 }

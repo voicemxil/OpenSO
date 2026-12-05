@@ -1,4 +1,5 @@
 ﻿#include "LightingCommon.fx"
+#include "VelocityCommon.fxh"
 
 //Vertex shader output structure
 struct VertexToPixel
@@ -312,65 +313,32 @@ float4 ObjShadowMapPS(VertexToShad Input) : COLOR0
 	return float4(Input.Depth.x, 0, 0, 1);
 }
 
-// Velocity-aware city object PS (matches CityObjPSFog colour + emits screen-space velocity to MRT1).
+// Velocity variants: the stock fog passes plus velocity and normal outputs (see VelocityCommon.fxh).
+// The extra interpolants come from VerShader's matching *V vertex shaders.
 struct ObjVertexOutV
 {
-	float4 position : SV_Position0;
-	float2 texCoord : TEXCOORD0;
-	float3 vPos : TEXCOORD1;
-	float3 normal : TEXCOORD2;
-	float3 shadPos : TEXCOORD3;
+	ObjVertexOut base;
 	float4 currClip : TEXCOORD4;
 	float4 prevClip : TEXCOORD5;
 };
-struct CityPSOutV { float4 color : COLOR0; float4 velocity : COLOR1; float4 normal : COLOR2; };
 
-// Current-frame TAA jitter (NDC), baked into BaseMatrix/currClip; subtracted so velocity is jitter-free.
-// PrevBaseMatrix (prevClip) is supplied un-jittered by the C# caller.
-float2 JitterNDC;
-
-float2 CityComputeVel(float4 curr, float4 prev)
+VelocityPSOutput CityVelocityOut(float4 color, float4 currClip, float4 prevClip, float3 normal)
 {
-	float cw = max(curr.w, 1e-4);
-	float pw = max(prev.w, 1e-4);
-	float2 c = curr.xy / cw - JitterNDC;
-	float2 p = prev.xy / pw;
-	return clamp((c - p) * float2(0.5, -0.5), -0.5, 0.5); // was +/-0.05 — see Vitaboy.fx ComputeVitaboyVelocity note (the saturating-clamp motion bug)
-}
-
-CityPSOutV CityObjPSFogV(ObjVertexOutV Input)
-{
-	CityPSOutV o;
-	float4 BCol = tex2D(ObjSampler, Input.texCoord);
-	if (BCol.a < 0.01) discard;
-	float diffuse = 1;
-	float fogDistance = min(1, length(Input.vPos) / FogMaxDist);
-	float4 c = float4(gammaMul(float4(BCol.xyz, 1), float4(LightCol.xyz*lerp(ShadowMult, 1, diffuse), 1)).rgb, BCol.a);
-	c.xyz = lerp(c.xyz, FogColor.xyz, fogDistance);
-	o.color = c;
-	o.velocity = float4(CityComputeVel(Input.currClip, Input.prevClip), saturate(Input.currClip.w / 800.0), 1);
-	// World-space normal for screen-space AO (trees get the VS's hardcoded up-vector).
-	o.normal = float4(normalize(Input.normal), 1);
+	VelocityPSOutput o;
+	o.color = color;
+	o.velocity = VelocityOut(currClip, prevClip);
+	o.normal = float4(normalize(normal), 1);
 	return o;
 }
 
-// Shadow + fog + velocity combined pass (pass 6). Without this, enabling the velocity buffer (TAA /
-// motion blur) forced the shadow-less CityObjPSFogV and city shadows vanished on facades/trees.
-// Colour matches CityObjPSFogShad exactly; velocity/normal MRT outputs match CityObjPSFogV.
-CityPSOutV CityObjPSFogShadV(ObjVertexOutV Input)
+VelocityPSOutput CityObjPSFogV(ObjVertexOutV Input)
 {
-	CityPSOutV o;
-	float4 BCol = tex2D(ObjSampler, Input.texCoord);
-	if (BCol.a < 0.01) discard;
-	float depth = Input.shadPos.z;
-	float diffuse = 1;
-	float4 c = float4(gammaMul(float4(BCol.xyz, 1), float4(LightCol.xyz * lerp(ShadowMult, 1, min(diffuse, shadowLerp(ShadSampler, ShadSize, Input.shadPos.xy, depth + 0.003*(2048.0 / ShadSize.x)))), 1)).rgb, BCol.a);
-	float fogDistance = min(1, length(Input.vPos) / FogMaxDist);
-	c.xyz = lerp(c.xyz, FogColor.xyz, fogDistance);
-	o.color = c;
-	o.velocity = float4(CityComputeVel(Input.currClip, Input.prevClip), saturate(Input.currClip.w / 800.0), 1);
-	o.normal = float4(normalize(Input.normal), 1);
-	return o;
+	return CityVelocityOut(CityObjPSFog(Input.base), Input.currClip, Input.prevClip, Input.base.normal);
+}
+
+VelocityPSOutput CityObjPSFogShadV(ObjVertexOutV Input)
+{
+	return CityVelocityOut(CityObjPSFogShad(Input.base), Input.currClip, Input.prevClip, Input.base.normal);
 }
 
 technique RenderCityObj
@@ -491,55 +459,6 @@ float4 ShadLight(float4 BCol, CityVertexOut Input) {
 	return float4(gammaMul(float4(BCol.xyz, 1), float4(LightCol.xyz * lerp(ShadowMult, 1, min(Diffuse(Input), shadowLerp(ShadSampler, ShadSize, Input.shadPos.xy, depth + 0.003*(2048.0 / ShadSize.x)))), 1)).rgb, BCol.w);
 }
 
-// Velocity-aware new-city path. CityVertexOutV mirrors VerShader's; ToBaseV adapts to the colour helpers.
-struct CityVertexOutV
-{
-	float4 VertexPosition : SV_Position0;
-	float4 TextureCoords : TEXCOORD0;
-	float4 NormalTrans : TEXCOORD1;
-	float2 VertexCoord : TEXCOORD2;
-	float3 shadPos : TEXCOORD3;
-	float3 vPos : TEXCOORD4;
-	float4 currClip : TEXCOORD5;
-	float4 prevClip : TEXCOORD6;
-};
-
-CityVertexOut ToBaseV(CityVertexOutV v)
-{
-	CityVertexOut o = (CityVertexOut)0;
-	o.VertexPosition = v.VertexPosition;
-	o.TextureCoords = v.TextureCoords;
-	o.NormalTrans = v.NormalTrans;
-	o.VertexCoord = v.VertexCoord;
-	o.shadPos = v.shadPos;
-	o.vPos = v.vPos;
-	return o;
-}
-
-CityPSOutV NCityPSFogV(CityVertexOutV Input)
-{
-	CityPSOutV o;
-	CityVertexOut b = ToBaseV(Input);
-	float4 BCol = GetNCityColor(b);
-	BCol = float4(gammaMul(float4(BCol.xyz, 1), float4(LightCol.xyz * lerp(ShadowMult, 1, Diffuse(b)), 1)).rgb, BCol.w);
-	o.color = Fog(BCol, b);
-	o.velocity = float4(CityComputeVel(Input.currClip, Input.prevClip), saturate(Input.currClip.w / 800.0), 1);
-	o.normal = float4(normalize(Input.NormalTrans.xyz), 1);
-	return o;
-}
-
-// Shadow + fog + velocity combined pass (pass 6) — see CityObjPSFogShadV. Colour = NCityPSFogShad.
-CityPSOutV NCityPSFogShadV(CityVertexOutV Input)
-{
-	CityPSOutV o;
-	CityVertexOut b = ToBaseV(Input);
-	float4 BCol = GetNCityColor(b);
-	o.color = Fog(ShadLight(BCol, b), b);
-	o.velocity = float4(CityComputeVel(Input.currClip, Input.prevClip), saturate(Input.currClip.w / 800.0), 1);
-	o.normal = float4(normalize(Input.NormalTrans.xyz), 1);
-	return o;
-}
-
 float4 NCityPS(CityVertexOut Input) : COLOR0
 {
 	float4 BCol = GetNCityColor(Input);
@@ -568,6 +487,23 @@ float4 NCityPSFogShad(CityVertexOut Input) : COLOR0
 	float depth = Input.shadPos.z;
 
 	return Fog(ShadLight(BCol, Input), Input);
+}
+
+struct CityVertexOutV
+{
+	CityVertexOut base;
+	float4 currClip : TEXCOORD5;
+	float4 prevClip : TEXCOORD6;
+};
+
+VelocityPSOutput NCityPSFogV(CityVertexOutV Input)
+{
+	return CityVelocityOut(NCityPSFog(Input.base), Input.currClip, Input.prevClip, Input.base.NormalTrans.xyz);
+}
+
+VelocityPSOutput NCityPSFogShadV(CityVertexOutV Input)
+{
+	return CityVelocityOut(NCityPSFogShad(Input.base), Input.currClip, Input.prevClip, Input.base.NormalTrans.xyz);
 }
 
 technique RenderNCity
@@ -744,28 +680,14 @@ float4 WCityPSFogShad(CityVertexOut Input) : COLOR0
 	return Fog(ShadLight(BCol, Input), Input);
 }
 
-CityPSOutV WCityPSFogV(CityVertexOutV Input)
+VelocityPSOutput WCityPSFogV(CityVertexOutV Input)
 {
-	CityPSOutV o;
-	CityVertexOut b = ToBaseV(Input);
-	float4 BCol = GetWCityColor(b);
-	BCol = float4(gammaMul(float4(BCol.xyz, 1), float4(LightCol.xyz * lerp(ShadowMult, 1, Diffuse(b)), 1)).rgb, BCol.w);
-	o.color = Fog(BCol, b);
-	o.velocity = float4(CityComputeVel(Input.currClip, Input.prevClip), saturate(Input.currClip.w / 800.0), 1);
-	o.normal = float4(normalize(Input.NormalTrans.xyz), 1);
-	return o;
+	return CityVelocityOut(WCityPSFog(Input.base), Input.currClip, Input.prevClip, Input.base.NormalTrans.xyz);
 }
 
-// Shadow + fog + velocity combined pass (pass 6) — see CityObjPSFogShadV. Colour = WCityPSFogShad.
-CityPSOutV WCityPSFogShadV(CityVertexOutV Input)
+VelocityPSOutput WCityPSFogShadV(CityVertexOutV Input)
 {
-	CityPSOutV o;
-	CityVertexOut b = ToBaseV(Input);
-	float4 BCol = GetWCityColor(b);
-	o.color = Fog(ShadLight(BCol, b), b);
-	o.velocity = float4(CityComputeVel(Input.currClip, Input.prevClip), saturate(Input.currClip.w / 800.0), 1);
-	o.normal = float4(normalize(Input.NormalTrans.xyz), 1);
-	return o;
+	return CityVelocityOut(WCityPSFogShad(Input.base), Input.currClip, Input.prevClip, Input.base.NormalTrans.xyz);
 }
 
 technique RenderWCity
