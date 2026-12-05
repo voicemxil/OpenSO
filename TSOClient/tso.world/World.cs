@@ -60,6 +60,7 @@ namespace FSO.LotView
         protected bool HasInitBlueprint;
         protected bool HasInit;
         private bool AAModeDirty;
+        private float _AppliedDynamicScale = 1f; // PPXDepthEngine.DynamicScale the current AA config was built with
         
         public WorldStatic Static;
         public WorldArchitecture Architecture;
@@ -675,7 +676,8 @@ namespace FSO.LotView
         {
             base.PreDraw(device);
             if (HasInit == false) { return; }
-            if (AAModeDirty)
+            // a dynamic-resolution step re-runs the AA config (same path as the render-scale slider)
+            if (AAModeDirty || _AppliedDynamicScale != PPXDepthEngine.DynamicScale)
             {
                 ChangeAAMode(device);
             }
@@ -1247,6 +1249,9 @@ namespace FSO.LotView
             // on GL) — the pragmatic fix is TAALite, a low-branching port of this project's pre-R2/
             // pre-TAAU baseline TAA that sidesteps the suspected MojoShader branch-misevaluation bug
             // class behind the warble (see TAA.fx for the full writeup).
+            // dynamic resolution: a multiplier on the user's render scale (1 when off)
+            scale = PPXDepthEngine.ApplyDynamicScale(scale);
+            _AppliedDynamicScale = PPXDepthEngine.DynamicScale;
             bool taaOn = TaaCapable(cfg) && State.CameraMode == CameraRenderMode._3D;
             // AO supersedes MSAA for the same reason, plus cost: a multisampled fp32 G-buffer is heavy,
             // and its resolve averages depth/normals across silhouettes exactly where the AO estimator
@@ -1266,6 +1271,7 @@ namespace FSO.LotView
 
             PPXDepthEngine.MSAA = msaa;
             PPXDepthEngine.SSAA = scale;
+            PPXDepthEngine.DynamicScaleApplies = State.CameraMode == CameraRenderMode._3D;
 
             // render scale is 3D-only: the 2D sprite scene is pixel-exact to the viewport, so a non-native
             // backbuffer crops it. Fold supersampling into MSAA and disable upscaling in 2D modes.
@@ -1378,6 +1384,8 @@ namespace FSO.LotView
             // msaa (not just the engine field) so the _CityLastMSAA change-detect cache below stays coherent.
             // Runs on both backends now (see ChangeAAMode): DirectX uses the full Cosmic TAA/TAAU
             // technique, GL uses the simpler TAALite technique (picked by TAAResolve.cs).
+            scale = PPXDepthEngine.ApplyDynamicScale(scale); // dynamic resolution (1 when off)
+            PPXDepthEngine.DynamicScaleApplies = true;
             bool cityTaaOn = TaaCapable(cfg);
             if (cityTaaOn) msaa = 0;
             // Cosmic TAAU in the city: enabled now that Terrain.Draw publishes the city's jitter to

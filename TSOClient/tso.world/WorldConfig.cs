@@ -59,7 +59,7 @@ namespace FSO.LotView
         public bool TAA = false;
         public bool TAALite = false;        //with TAA on: run the lighter "Cosmic TAA Lite" resolve technique
         public int MotionBlur = 0;          //0=Off, 1=Camera (2D), 2=PerPixel (3D)
-        public float MotionBlurAmount = 0.5f;
+        public float MotionBlurAmount = 0.15f; // matches the GlobalSettings default ("3" on the 0-10 slider)
         public bool Bloom = false;          //threshold bright-pass bloom (post-process)
         public float BloomThreshold = 1.0f; //luminance bright-pass threshold (0..2, LDR so >1 means only specular/sky highlights bloom)
         public float BloomIntensity = 0.5f; //composite strength (0..1, shader scales internally)

@@ -6,74 +6,51 @@ using FSO.Common.Rendering.Framework.Model;
 using FSO.Common.Utils;
 using FSO.LotView;
 using Microsoft.Xna.Framework;
+using Microsoft.Xna.Framework.Input;
 
 namespace FSO.Client.UI.Panels
 {
+    /// <summary>
+    /// Graphics options: a category list on the left and one page of settings on the right. Every page
+    /// uses the same row grammar (label column, control column, optional value), sub-settings appear
+    /// indented under their parent only while it is on, and a help line at the bottom explains the row
+    /// under the mouse. All controls are the game's own (stock checkbox, combobox, slider, button).
+    /// </summary>
     public class UIGraphicsOptionsDialog : UIDialog
     {
+        // --- layout ---------------------------------------------------------------------------------
+        private const int DIALOG_W = 720, DIALOG_H = 500;
+        private const int NAV_X = 20, NAV_Y = 48, NAV_W = 130, NAV_H = 30, NAV_STEP = 34;
+        private const int PANE_X = 175, PANE_Y = 44, PANE_W = 520;
+        private const int LABEL_X = 10, INDENT = 16, CONTROL_X = 200, COMBO_W = 220, SLIDER_W = 160;
+        private const int ROW_H = 30, HEADER_H = 26, HELP_Y = 400;
 
-        public UIButton AntiAliasCheckButton { get; set; }
-        public UIButton ShadowsCheckButton { get; set; }
-        public UIButton LightingCheckButton { get; set; }
-        public UIButton UIEffectsCheckButton { get; set; }
-        public UIButton EdgeScrollingCheckButton { get; set; }
-        public UIButton Wall3DButton { get; set; }
+        private const ulong CheckboxImage = 0x0000049300000001; // options_checkBoxBtn.bmp (stock)
+        private const ulong SliderImage = 0x42500000001;
 
-        // High-Medium-Low detail buttons:
+        // Render scale tiers: the standard upscaler ratios (display / render = 3.0, 2.0, 1.7, 1.5, 1.3),
+        // native, and two supersampling steps. key = scale in thousandths (combo values are ints).
+        private static readonly (string name, int key, float scale)[] RenderScaleTiers =
+        {
+            ("Ultra Performance (33%)", 333,  1f / 3.0f),
+            ("Performance (50%)",       500,  1f / 2.0f),
+            ("Balanced (59%)",          588,  1f / 1.7f),
+            ("Quality (67%)",           667,  1f / 1.5f),
+            ("Ultra Quality (77%)",     769,  1f / 1.3f),
+            ("Native (100%)",           1000, 1f),
+            ("Supersample (150%)",      1500, 1.5f),
+            ("Supersample (200%)",      2000, 2f),
+        };
 
-        public UIButton TerrainDetailLowButton { get; set; }
-        public UIButton TerrainDetailMedButton { get; set; }
-        public UIButton TerrainDetailHighButton { get; set; }
-
-        public UIButton CharacterDetailLowButton { get; set; }
-        public UIButton CharacterDetailMedButton { get; set; }
-        public UIButton CharacterDetailHighButton { get; set; }
-
-        public UIButton AALowButton { get; set; }
-        public UIButton AAMedButton { get; set; }
-        public UIButton AAHighButton { get; set; }
-
-        public UIButton SwitchModeButton { get; set; }
-
-        public UILabel UIEffectsLabel { get; set; }
-        public UILabel AntiAliasLabel { get; set; }
-        public UILabel CharacterDetailLabel { get; set; }
-        public UILabel ShadowsLabel { get; set; }
-        public UILabel LightingLabel { get; set; }
-        public UILabel EdgeScrollingLabel { get; set; }
-
-        public UILabel LowLabel { get; set; }
-        public UILabel MediumLabel { get; set; }
-        public UILabel HighLabel { get; set; }
-
-        public UILabel TerrainDetailLabel { get; set; }
-        public UILabel Wall3DLabel { get; set; }
-        
-        public UIButton DirectionButton { get; set; }
-        public UILabel DirectionLabel { get; set; }
-
-        public UIButton CompressionButton { get; set; }
-        public UILabel CompressionLabel { get; set; }
-
-        public UIButton AdvancedButton { get; set; }
-        public UILabel AdvancedLabel { get; set; }
-
-        public UIButton DPIButton { get; set; }
-        public UISlider LightingSlider;
-        private bool InternalChange;
-
-        // --- Anti-aliasing / resolution controls (merged in from the former separate dialog) ---
-        private UICombobox AACombo, MotionBlurCombo, BloomCombo, AOCombo, UpscalerCombo, TAADebugCombo;
-        private object[] _aaObjs, _mblurObjs, _bloomObjs, _aoObjs, _upscalerObjs, _taaDbgObjs;
-        private UILabel TAADebugRowLabel; // row hides when Cosmic TAA isn't the AA mode
-        private UILabel MSAANoteLabel;    // "MSAA is off in 3D while SSAO is on" — see ctor comment
-        private UISlider RenderScaleSlider, SharpenSlider, MotionBlurSlider, BloomThresholdSlider, BloomIntensitySlider, AORadiusSlider, AOIntensitySlider;
-        private UILabel RenderScaleLabel, SharpenLabel, MotionBlurLabel, BloomThresholdLabel, BloomIntensityLabel, AORadiusLabel, AOIntensityLabel;
-        // Min 1/3 = the DLSS/FSR2 "Ultra Performance" ratio (1080p output from 360p render at 0.33x).
-        private const float RENDER_SCALE_MIN = 1f / 3f, RENDER_SCALE_MAX = 2f;
-        private const int AAX = 460; // x origin of the right-hand AA column
-        private const int MBLUR_DEBUG = 99;       // dropdown sentinel: velocity-buffer debug view
-        private const int MBLUR_DEBUG_DEPTH = 98; // dropdown sentinel: velocity-buffer depth view
+        private static float ScaleForKey(int key)
+        {
+            foreach (var t in RenderScaleTiers) if (t.key == key) return t.scale;
+            return key / 1000f; // a "Custom" entry carries its own value
+        }
+        private const int FRAME_LIMIT_DISPLAY = -1; // GlobalSettings.FrameRateLimit: match display refresh
+        private const int VIEW_VELOCITY = 1, VIEW_DEPTH = 2;  // debug buffer view combo values
+        private const int MOTION_BLUR_STEPS = 10;            // strength slider 0..10
+        private const float MOTION_BLUR_STEP = 0.05f;        // MotionBlurAmount per step (10 = 0.5)
 
         // Unified anti-aliasing modes: mutually-exclusive (MSAA, PostAA) combinations — MSAA and SMAA are
         // never enabled together. The dropdown value is the index into this table. MSAA tiers above the GPU's
@@ -98,6 +75,48 @@ namespace FSO.Client.UI.Panels
             ("MSAA 8×",             8, 0, 0),
         };
 
+        // --- pages and rows -------------------------------------------------------------------------
+        private class Row
+        {
+            public string Help;
+            public bool Header;
+            public bool Indented;
+            public Func<bool> VisibleWhen;   // null = always
+            public List<UIElement> Elements = new List<UIElement>();
+            public List<int> XOffsets = new List<int>();
+            public List<int> YOffsets = new List<int>();
+            public int Y;                    // laid-out y (pane-local), valid while visible
+            public bool Shown;
+        }
+
+        private class Page
+        {
+            public string Name;
+            public string Description;
+            public UIContainer Container = new UIContainer();
+            public List<Row> Rows = new List<Row>();
+            public UIButton NavButton;
+        }
+
+        private readonly List<Page> Pages = new List<Page>();
+        private Page CurrentPage;
+        private Page BuildingPage;
+        private UILabel HelpLabel;
+        private bool InternalChange;
+        private readonly bool ShowDebug;
+
+        // controls read back by RefreshSelections
+        private UIButton TransitionsCheck, WeatherCheck, CityShadowsCheck, EdgeScrollCheck, CompressionCheck,
+            SkyboxCheck, DirectionalCheck, ComplexShadersCheck;
+        private UICombobox VSyncCombo, FrameLimitCombo, DynResCombo, UpscalerCombo, AACombo, ShadowCombo,
+            LightingCombo, BloomCombo, MotionBlurCombo, AOCombo, SurroundingCombo, TAADebugCombo, BufferViewCombo;
+        private UICombobox RenderScaleCombo;
+        private UISlider SharpenSlider, MotionBlurSlider, BloomThresholdSlider,
+            BloomIntensitySlider, AORadiusSlider, AOIntensitySlider;
+        private UILabel RenderScaleValue, SharpenValue, MotionBlurValue, BloomThresholdValue, BloomIntensityValue,
+            AORadiusValue, AOIntensityValue, MSAANote;
+        private UIButton SwitchModeButton;
+
         public UIGraphicsOptionsDialog() : base(UIDialogStyle.OK, true)
         {
             // Heal a stale on-disk PostAA==2 ("SMAA Low", removed from the AAModes table) to 3 so the saved
@@ -109,224 +128,455 @@ namespace FSO.Client.UI.Panels
                 GlobalSettings.Default.Save();
             }
 
-            SetSize(920, 540); // widened for the anti-aliasing / resolution column on the right (compacted)
-            var script = this.RenderScript("graphicspanel.uis");
+            // debug views (TAA accumulation, velocity/depth buffers) are for development: open the dialog
+            // with Shift held to show their page
+            var keys = Keyboard.GetState();
+            ShowDebug = keys.IsKeyDown(Keys.LeftShift) || keys.IsKeyDown(Keys.RightShift);
 
-            UIEffectsLabel.Caption = GameFacade.Strings.GetString("f103", "2");
-            UIEffectsLabel.Alignment = TextAlignment.Middle;
-            // "Character Detail" actually drives ShadowQuality (shadow-map resolution) - relabel it
-            CharacterDetailLabel.Caption = "Shadow Detail";
-            CharacterDetailLabel.Tooltip = "Shadow map resolution (Low 512 / Med 1024 / High 2048).";
-            TerrainDetailLabel.Caption = GameFacade.Strings.GetString("f103", "1");
-            TerrainDetailLabel.Tooltip = "How many surrounding lots are drawn around the current lot.";
-            ShadowsLabel.Caption = GameFacade.Strings.GetString("f103", "6");
-            LightingLabel.Caption = GameFacade.Strings.GetString("f103", "20");
+            Caption = GameFacade.Strings.GetString("f103", "21"); // "Graphics Options"
+            SetSize(DIALOG_W, DIALOG_H);
 
-            ShadowsCheckButton.Tooltip = ShadowsLabel.Caption;
-            LightingCheckButton.Tooltip = LightingLabel.Caption;
-            UIEffectsCheckButton.Tooltip = UIEffectsLabel.Caption;
+            BuildDisplayPage();
+            BuildPerformancePage();
+            BuildQualityPage();
+            BuildEffectsPage();
+            BuildWorldPage();
+            if (ShowDebug) BuildDebugPage();
 
-            CharacterDetailLowButton.OnButtonClick += new ButtonClickDelegate(ChangeShadowDetail);
-            CharacterDetailMedButton.OnButtonClick += new ButtonClickDelegate(ChangeShadowDetail);
-            CharacterDetailHighButton.OnButtonClick += new ButtonClickDelegate(ChangeShadowDetail);
-
-            TerrainDetailLowButton.OnButtonClick += new ButtonClickDelegate(ChangeSurroundingDetail);
-            TerrainDetailMedButton.OnButtonClick += new ButtonClickDelegate(ChangeSurroundingDetail);
-            TerrainDetailHighButton.OnButtonClick += new ButtonClickDelegate(ChangeSurroundingDetail);
-
-            TerrainDetailLowButton.Tooltip = GameFacade.Strings.GetString("f103", "8");
-            TerrainDetailMedButton.Tooltip = GameFacade.Strings.GetString("f103", "9");
-            TerrainDetailHighButton.Tooltip = GameFacade.Strings.GetString("f103", "10");
-
-            var moveItems = new UIElement[] {
-                TerrainDetailLowButton,TerrainDetailMedButton,TerrainDetailHighButton,
-                CharacterDetailLowButton,CharacterDetailMedButton,CharacterDetailHighButton,
-                CharacterDetailLabel, TerrainDetailLabel,
-                HighLabel, MediumLabel, LowLabel,
-            };
-            foreach (var item in moveItems) item.Position += new Vector2(57, 27);
-
-            var aa = CloneDetail(new Vector2(0, 23*2));
-            AALowButton = aa.Item1;
-            AAMedButton = aa.Item2;
-            AAHighButton = aa.Item3;
-            aa.Item4.Caption = AntiAliasLabel.Caption;
-
-            // the old AA preset buttons are replaced by the granular column on the right
-            AALowButton.Visible = false;
-            AAMedButton.Visible = false;
-            AAHighButton.Visible = false;
-            aa.Item4.Visible = false;
-            BuildAAColumn();
-
-            var clone = CloneCheckbox();
-            Wall3DButton = clone.Item1; Wall3DLabel = clone.Item2;
-            Wall3DLabel.Caption = GameFacade.Strings.GetString("f103", "12");
-
-            clone = CloneCheckbox();
-            DirectionButton = clone.Item1; DirectionLabel = clone.Item2;
-            //DirectionButton.Visible = FSOEnvironment.Enable3D;
-            //DirectionLabel.Visible = FSOEnvironment.Enable3D;
-            DirectionLabel.Caption = GameFacade.Strings.GetString("f103", "18");
-
-            clone = CloneCheckbox();
-            AdvancedButton = clone.Item1; AdvancedLabel = clone.Item2;
-            AdvancedLabel.Caption = GameFacade.Strings.GetString("f103", "26");
-            AdvancedLabel.Tooltip = GameFacade.Strings.GetString("f103", "27");
-            AdvancedButton.Tooltip = AdvancedLabel.Tooltip;
-
-            clone = CloneCheckbox();
-            CompressionButton = clone.Item1; CompressionLabel = clone.Item2;
-            CompressionLabel.Caption = GameFacade.Strings.GetString("f103", "23");
-            CompressionLabel.Tooltip = GameFacade.Strings.GetString("f103", "24");
-            CompressionButton.Tooltip = CompressionLabel.Tooltip;
-            CompressionButton.Disabled = !FSOEnvironment.TexCompressSupport;
-
-            AntiAliasCheckButton.Disabled = !FSOEnvironment.MSAASupport;
-
-            AntiAliasCheckButton.Visible = false;
-            AntiAliasLabel.Visible = false;
-            var toggles = new Dictionary<UIButton, UILabel>()
+            for (int i = 0; i < Pages.Count; i++)
             {
-                { ShadowsCheckButton, ShadowsLabel },
-                { LightingCheckButton, LightingLabel },
-                { UIEffectsCheckButton, UIEffectsLabel },
-                { EdgeScrollingCheckButton, EdgeScrollingLabel },
-                { CompressionButton, CompressionLabel },
-                { Wall3DButton, Wall3DLabel },
-                { DirectionButton, DirectionLabel },
-                { AdvancedButton, AdvancedLabel },
-            };
+                var page = Pages[i];
+                page.Container.Position = new Vector2(PANE_X, PANE_Y);
+                // rows are added last-to-first so each combobox's drop-down draws over the rows below it
+                for (int r = page.Rows.Count - 1; r >= 0; r--)
+                    foreach (var elem in page.Rows[r].Elements) page.Container.Add(elem);
+                DynamicOverlay.Add(page.Container);
 
-            int i = 0;
-            foreach (var item in toggles)
-            {
-                item.Key.Position = new Vector2(23, 65 + 22 * (i++));
-                item.Value.Alignment = TextAlignment.Left;
-                item.Value.Position = item.Key.Position + new Vector2(24, 0);
-                item.Key.OnButtonClick += new ButtonClickDelegate(FlipSetting);
+                var nav = new UIButton()
+                {
+                    Caption = page.Name,
+                    Size = new Vector2(NAV_W, NAV_H),
+                    Position = new Vector2(NAV_X, NAV_Y + i * NAV_STEP)
+                };
+                var target = page;
+                nav.OnButtonClick += (btn) => ShowPage(target);
+                page.NavButton = nav;
+                DynamicOverlay.Add(nav);
             }
 
-            //switch lighting and uieffects label. replace lighting check with a slider
-
-            LightingSlider = new UISlider();
-            LightingSlider.Orientation = 0;
-            LightingSlider.Texture = GetTexture(0x42500000001);
-            LightingSlider.MinValue = 0f;
-            LightingSlider.MaxValue = 3f;
-            LightingSlider.AllowDecimals = false;
-            LightingSlider.Position = new Vector2(184, 167+10);
-            LightingSlider.SetSize(240f, 0f);
-            Add(LightingSlider);
-            //LightingLabel.X -= 24;
-
-            DPIButton = new UIButton();
-            DPIButton.Size = new Vector2(150, 35);
-            DPIButton.Caption = GameFacade.Strings.GetString("f103", "13");
-            DPIButton.Position = new Vector2(40, 250);
-            DPIButton.OnButtonClick += DPIButton_OnButtonClick;
-            Add(DPIButton);
-
-            SwitchModeButton = new UIButton();
-            SwitchModeButton.Size = new Vector2(175, 35);
-            SwitchModeButton.Caption = GameFacade.Strings.GetString("f103", "41");
-            SwitchModeButton.Tooltip = GameFacade.Strings.GetString("f103", "40");
-            SwitchModeButton.Position = new Vector2(210, 250);
-            SwitchModeButton.OnButtonClick += SwitchModeButton_OnButtonClick;
-            Add(SwitchModeButton);
-
-            var style = TextStyle.DefaultTitle.Clone();
-            style.Size = 12;
-
-            var toggle = new UILabel();
-            toggle.CaptionStyle = style;
-            toggle.Caption = GameFacade.Strings.GetString("f103", "19");
-            toggle.Position = new Vector2(23, 35);
-            Add(toggle);
-
-            var detail = new UILabel();
-            detail.CaptionStyle = style;
-            detail.Caption = GameFacade.Strings.GetString("f103", "22");
-            detail.Position = new Vector2(180, 35);
-            Add(detail);
-
-            var adv = new UILabel();
-            adv.CaptionStyle = style;
-            adv.Caption = GameFacade.Strings.GetString("f103", "16");
-            adv.Position = new Vector2(180, 117+10);
-            Add(adv);
-
-            var types = new UILabel();
-            types.Caption = GameFacade.Strings.GetString("f103", "17");
-            types.Position = new Vector2(180, 145+10);
-            types.Size = new Vector2(240, 0);
-            types.Alignment = TextAlignment.Center;
-            Add(types);
-
-            Caption = GameFacade.Strings.GetString("f103", "21");
-
-            SettingsChanged();
-
-            LightingSlider.OnChange += (elem) =>
+            HelpLabel = new UILabel()
             {
-                if (InternalChange) return;
-                var settings = GlobalSettings.Default;
-                settings.LightingMode = (int)LightingSlider.Value;
-                GlobalSettings.Default.Save();
-                SettingsChanged();
+                Position = new Vector2(PANE_X + LABEL_X, HELP_Y),
+                Size = new Vector2(PANE_W - 2 * LABEL_X, 50),
+                Wrapped = true,
+                Alignment = TextAlignment.Left | TextAlignment.Top,
             };
+            DynamicOverlay.Add(HelpLabel);
 
-            OKButton.OnButtonClick += (btn) =>
-            {
-                UIScreen.RemoveDialog(this);
-            };
+            RefreshSelections();
+            ShowPage(Pages[0]);
 
+            OKButton.OnButtonClick += (btn) => UIScreen.RemoveDialog(this);
             GraphicsModeControl.ModeChanged += UpdateModeText;
         }
+
+        // --- pages ----------------------------------------------------------------------------------
+
+        private void BuildDisplayPage()
+        {
+            BeginPage("Display", "Screen, interface and camera settings.");
+
+            Header("Graphics Mode");
+            SwitchModeButton = new UIButton() { Size = new Vector2(COMBO_W, 30) };
+            SwitchModeButton.OnButtonClick += SwitchModeButton_OnButtonClick;
+            ControlRow("2D / 3D", GameFacade.Strings.GetString("f103", "40"), SwitchModeButton,
+                visibleWhen: () => GraphicsModeControl.Mode != LotView.Model.GlobalGraphicsMode.Full2D);
+
+            Header("Interface");
+            var dpi = new UIButton() { Size = new Vector2(COMBO_W, 30), Caption = GameFacade.Strings.GetString("f103", "13") };
+            dpi.OnButtonClick += (btn) => UIScreen.GlobalShowDialog(new UIDPIScaleDialog(), true);
+            ControlRow("UI Scale", "Sets the size of the interface, and on high-DPI screens whether the 2D world is drawn at 2x.", dpi);
+            EdgeScrollCheck = CheckRow("Edge Scrolling", "Scroll the camera when the mouse touches the edge of the window.",
+                s => s.EdgeScroll = !s.EdgeScroll);
+        }
+
+        private void BuildPerformancePage()
+        {
+            BeginPage("Performance", "Frame rate and render resolution. Lower settings run cooler and save battery.");
+
+            Header("Frame Rate");
+            VSyncCombo = ComboRow("Vertical Sync", "Syncs frames to the display refresh to avoid tearing.",
+                new[] { "Off", "On" }, new[] { 0, 1 },
+                v => { GlobalSettings.Default.VSync = v == 1; ApplyFrameSettings(); });
+            FrameLimitCombo = ComboRow("Frame Rate Limit",
+                "Caps the frame rate with even frame pacing; lower caps save heat and battery. The game always drops to 30 fps while its window is in the background.",
+                new[] { "Unlimited", "Display refresh", "30 fps", "60 fps", "90 fps", "120 fps", "144 fps" },
+                new[] { 0, FRAME_LIMIT_DISPLAY, 30, 60, 90, 120, 144 },
+                v => { GlobalSettings.Default.FrameRateLimit = v; ApplyFrameSettings(); });
+
+            Header("Resolution (3D)");
+            // the standard upscaler tiers (FSR/DLSS ratios 3.0/2.0/1.7/1.5/1.3), native, and supersampling
+            RenderScaleCombo = ComboRow("Render Scale",
+                "Resolution the 3D world renders at, using the standard upscaler tiers (Ultra performance renders a third of the width and height). Above native it supersamples. The interface always stays sharp.",
+                RenderScaleTiers.Select(t => t.name).ToArray(), RenderScaleTiers.Select(t => t.key).ToArray(),
+                key =>
+                {
+                    var s = GlobalSettings.Default;
+                    s.RenderScale = ScaleForKey(key);
+                    s.SuperSampling = (s.RenderScale > 1f) ? 2 : 1;
+                    Apply(light: true);
+                });
+            RenderScaleValue = new UILabel() { Caption = "" };
+            Place(BuildingPage.Rows[BuildingPage.Rows.Count - 1], RenderScaleValue, CONTROL_X + COMBO_W + 12, 2);
+            DynResCombo = ComboRow("Dynamic Resolution",
+                "Lowers the render scale (down to 0.5×) to hold the frame rate limit, and raises it again when there is headroom.",
+                new[] { "Off", "On" }, new[] { 0, 1 },
+                v => { GlobalSettings.Default.DynamicResolution = v == 1; ApplyFrameSettings(); });
+            // Upscaler for render scale < 1: FSR 1 (spatial) vs Cosmic TAAU. TAAU needs TAA's
+            // history/velocity, so its entry is only selectable while TAA is on.
+            UpscalerCombo = ComboRow("Upscaler",
+                "How the lower-resolution 3D image is scaled up to the window. Cosmic TAAU needs Cosmic TAA anti-aliasing.",
+                new[] { "FSR 1", "Sharp Bilinear", "Cosmic TAAU" }, new[] { 0, 2, 1 },
+                v =>
+                {
+                    // TAAU is unselectable while TAA is off; coerce if it slips through (e.g. keys)
+                    if (v == 1 && !GlobalSettings.Default.TAA) v = 0;
+                    GlobalSettings.Default.Upscaler = v;
+                    Apply(light: false);
+                },
+                indented: true,
+                visibleWhen: () => GlobalSettings.Default.RenderScale < 0.999f || GlobalSettings.Default.DynamicResolution);
+            SharpenSlider = SliderRow("Sharpening", "FSR RCAS sharpening, applied at any render scale.",
+                0f, 1f, out SharpenValue, v =>
+                {
+                    var s = GlobalSettings.Default;
+                    s.SharpenAmount = (float)(Math.Round(v * 20.0) / 20.0);
+                    s.Sharpen = (s.SharpenAmount > 0f) ? 1 : 0;
+                    Apply(light: true);
+                });
+        }
+
+        private void BuildQualityPage()
+        {
+            BeginPage("Quality", "Image quality: anti-aliasing, shadows, lighting and shaders.");
+
+            Header("Anti-Aliasing");
+            // Unified AA selector; MSAA tiers capped to the GPU max. Value = index into AAModes.
+            var aaNames = new List<string>();
+            var aaValues = new List<int>();
+            for (int i = 0; i < AAModes.Length; i++)
+                if (AAModes[i].msaa == 0 || (FSOEnvironment.MSAASupport && AAModes[i].msaa <= FSOEnvironment.MaxMSAA))
+                { aaNames.Add(AAModes[i].label); aaValues.Add(i); }
+            AACombo = ComboRow("Method",
+                "Smooths jagged edges. FXAA and SMAA are cheap; Cosmic TAA is temporal and also enables Cosmic TAAU upscaling; MSAA smooths geometry edges only.",
+                aaNames.ToArray(), aaValues.ToArray(), OnAAMode);
+            // The engine zeroes 3D MSAA while SSAO is on (World.ChangeAAMode: a multisampled G-buffer
+            // resolve averages depth/normals at exactly the silhouettes AO needs clean) — say so, or MSAA
+            // appears to silently stop working after enabling AO.
+            MSAANote = new UILabel() { Caption = "MSAA is off in 3D mode while ambient occlusion is on." };
+            NoteRow(MSAANote, "Ambient occlusion needs clean depth at edges, so it turns hardware MSAA off in 3D.",
+                () => { var s = GlobalSettings.Default; return s.MSAALevel > 0 && s.AO && s.AOIntensity > 0 && FSOEnvironment.Enable3D; });
+
+            Header("Shadows and Lighting");
+            ShadowCombo = ComboRow(GameFacade.Strings.GetString("f103", "4"), "Shadow map resolution (Low 512 / Medium 1024 / High 2048).",
+                new[] { "Low", "Medium", "High" }, new[] { 512, 1024, 2048 },
+                v => { GlobalSettings.Default.ShadowQuality = v; SaveAndApplyWorld(); });
+            LightingCombo = ComboRow("Advanced Lighting",
+                "Off uses the original lighting. FSO adds smooth lighting and shadows, then walls and objects can cast shadows too.",
+                new[] { "Off", "FSO", "+ Walls", "+ Objects" }, new[] { 0, 1, 2, 3 },
+                v => { GlobalSettings.Default.LightingMode = v; SaveAndApplyWorld(); });
+            DirectionalCheck = CheckRow(GameFacade.Strings.GetString("f103", "18"), "Sunlight with a direction in 3D, instead of flat ambient light.",
+                s => s.DirectionalLight3D = !s.DirectionalLight3D);
+
+            Header("Shaders and Textures");
+            ComplexShadersCheck = CheckRow(GameFacade.Strings.GetString("f103", "26"), GameFacade.Strings.GetString("f103", "27"),
+                s => s.ComplexShaders = !s.ComplexShaders);
+            CompressionCheck = CheckRow(GameFacade.Strings.GetString("f103", "23"), GameFacade.Strings.GetString("f103", "24") + " " + GameFacade.Strings.GetString("f103", "25"),
+                s =>
+                {
+                    s.TexCompression = ((s.TexCompression & 1) ^ 1) | 2;
+                    ShowRestartWarning();
+                });
+            CompressionCheck.Disabled = !FSOEnvironment.TexCompressSupport;
+        }
+
+        private void BuildEffectsPage()
+        {
+            BeginPage("Effects", "Post-processing and ambient effects. The extras here cost the most on weaker GPUs.");
+
+            Header("Post-Processing (3D)");
+            BloomCombo = ComboRow("Bloom", "Bright areas glow softly into their surroundings.",
+                new[] { "Off", "On" }, new[] { 0, 1 },
+                v => { GlobalSettings.Default.Bloom = v == 1; Apply(light: true); });
+            BloomThresholdSlider = SliderRow("Threshold", "How bright a pixel must be before it glows.",
+                0f, 2f, out BloomThresholdValue, v =>
+                {
+                    GlobalSettings.Default.BloomThreshold = (float)(Math.Round(v * 20.0) / 20.0);
+                    Apply(light: true);
+                }, indented: true, visibleWhen: () => GlobalSettings.Default.Bloom);
+            BloomIntensitySlider = SliderRow("Intensity", "Strength of the glow.",
+                0f, 1f, out BloomIntensityValue, v =>
+                {
+                    GlobalSettings.Default.BloomIntensity = (float)(Math.Round(v * 20.0) / 20.0);
+                    Apply(light: true);
+                }, indented: true, visibleWhen: () => GlobalSettings.Default.Bloom);
+
+            MotionBlurCombo = ComboRow("Motion Blur", "Per-pixel motion blur when the camera or objects move.",
+                new[] { "Off", "On" }, new[] { 0, 2 },  // 2 = per-pixel 3D
+                v => { GlobalSettings.Default.MotionBlur = v; Apply(light: true); });
+            // A 0-10 scale (as in GTA): each step is 0.05 of shutter, so 10 = 0.5, the film-standard 180
+            // degree shutter (higher is far too strong), and the default 3 = 0.15.
+            MotionBlurSlider = SliderRow("Strength", "How much motion blurs, from 0 to 10. 10 matches a film camera's shutter.",
+                0f, MOTION_BLUR_STEPS, out MotionBlurValue, v =>
+                {
+                    GlobalSettings.Default.MotionBlurAmount = (float)Math.Round(v) * MOTION_BLUR_STEP;
+                    Apply(light: true);
+                }, indented: true, visibleWhen: () => GlobalSettings.Default.MotionBlur == 2, allowDecimals: false);
+
+            AOCombo = ComboRow("Ambient Occlusion", "Soft contact shadows in corners and under objects.",
+                new[] { "Off", "On" }, new[] { 0, 1 },
+                v => { GlobalSettings.Default.AO = v == 1; Apply(light: true); });
+            AORadiusSlider = SliderRow("Radius", "How far the contact shadows reach.",
+                0.1f, 2f, out AORadiusValue, v =>
+                {
+                    GlobalSettings.Default.AORadius = (float)(Math.Round(v * 20.0) / 20.0);
+                    Apply(light: true);
+                }, indented: true, visibleWhen: () => GlobalSettings.Default.AO);
+            AOIntensitySlider = SliderRow("Intensity", "How dark the contact shadows are.",
+                0f, 2f, out AOIntensityValue, v =>
+                {
+                    GlobalSettings.Default.AOIntensity = (float)(Math.Round(v * 20.0) / 20.0);
+                    Apply(light: true);
+                }, indented: true, visibleWhen: () => GlobalSettings.Default.AO);
+
+            Header("Ambient");
+            WeatherCheck = CheckRow(GameFacade.Strings.GetString("f103", "20"), "Rain and snow on lots and in the city.",
+                s => s.Weather = !s.Weather);
+            TransitionsCheck = CheckRow(GameFacade.Strings.GetString("f103", "6"), "Animated 3D transitions when rotating or zooming in 2D mode.",
+                s => s.EnableTransitions = !s.EnableTransitions);
+        }
+
+        private void BuildWorldPage()
+        {
+            BeginPage("World", "What is drawn around your lot and in the city view.");
+
+            Header("Lot Surroundings");
+            // "Surrounding Lots" with the stock None/Empty/Full descriptions
+            SurroundingCombo = ComboRow(GameFacade.Strings.GetString("f103", "1"),
+                GameFacade.Strings.GetString("f103", "8") + " " + GameFacade.Strings.GetString("f103", "9") + " " + GameFacade.Strings.GetString("f103", "10"),
+                new[] { "None", "Empty", "Full" }, new[] { 0, 1, 2 },
+                v => { GlobalSettings.Default.SurroundingLotMode = v; SaveAndApplyWorld(); });
+
+            Header("City");
+            CityShadowsCheck = CheckRow(GameFacade.Strings.GetString("f103", "2"), "Terrain and building shadows in the city view.",
+                s => s.CityShadows = !s.CityShadows);
+            SkyboxCheck = CheckRow(GameFacade.Strings.GetString("f103", "12"), "Draw the sky behind the city view.",
+                s => s.CitySkybox = !s.CitySkybox);
+        }
+
+        private void BuildDebugPage()
+        {
+            BeginPage("Debug", "Development views. Shown because the dialog was opened with Shift held.");
+
+            Header("Buffers");
+            BufferViewCombo = ComboRow("Buffer View", "Replaces the 3D image with the velocity or depth buffer.",
+                new[] { "Off", "Velocity", "Depth" }, new[] { 0, VIEW_VELOCITY, VIEW_DEPTH },
+                v =>
+                {
+                    var s = GlobalSettings.Default;
+                    s.VelocityDebug = v != 0;
+                    s.VelocityDebugDepth = v == VIEW_DEPTH;
+                    Apply(light: true);
+                });
+            TAADebugCombo = ComboRow("Cosmic TAA Debug", "Visualises Cosmic TAA's history accumulation.",
+                new[] { "Off", "On" }, new[] { 0, 1 },
+                v => { GlobalSettings.Default.TAADebug = v == 1; Apply(light: false); },
+                visibleWhen: () => GlobalSettings.Default.TAA);
+        }
+
+        // --- row builders ---------------------------------------------------------------------------
+
+        private void BeginPage(string name, string description)
+        {
+            BuildingPage = new Page() { Name = name, Description = description };
+            Pages.Add(BuildingPage);
+        }
+
+        private Row AddRow(string help, bool indented, Func<bool> visibleWhen)
+        {
+            var row = new Row() { Help = help, Indented = indented, VisibleWhen = visibleWhen };
+            BuildingPage.Rows.Add(row);
+            return row;
+        }
+
+        private static void Place(Row row, UIElement elem, int x, int y = 0)
+        {
+            row.Elements.Add(elem);
+            row.XOffsets.Add(x);
+            row.YOffsets.Add(y);
+        }
+
+        private void Header(string caption)
+        {
+            var style = TextStyle.DefaultTitle.Clone();
+            style.Size = 11;
+            var row = AddRow(null, false, null);
+            row.Header = true;
+            Place(row, new UILabel() { CaptionStyle = style, Caption = caption }, LABEL_X, 4);
+        }
+
+        private UILabel RowLabel(Row row, string caption)
+        {
+            var label = new UILabel() { Caption = caption };
+            Place(row, label, LABEL_X + (row.Indented ? INDENT : 0), 2);
+            return label;
+        }
+
+        private void ControlRow(string label, string help, UIElement control, Func<bool> visibleWhen = null)
+        {
+            var row = AddRow(help, false, visibleWhen);
+            RowLabel(row, label);
+            Place(row, control, CONTROL_X, -4);
+        }
+
+        private void NoteRow(UILabel note, string help, Func<bool> visibleWhen)
+        {
+            var row = AddRow(help, true, visibleWhen);
+            Place(row, note, LABEL_X + INDENT, 2);
+        }
+
+        private UIButton CheckRow(string label, string help, Action<GlobalSettings> flip)
+        {
+            var row = AddRow(help, false, null);
+            RowLabel(row, label);
+            var check = new UIButton(GetTexture(CheckboxImage));
+            check.OnButtonClick += (btn) =>
+            {
+                if (InternalChange) return;
+                flip(GlobalSettings.Default);
+                SaveAndApplyWorld();
+            };
+            Place(row, check, CONTROL_X, 0);
+            return check;
+        }
+
+        private UICombobox ComboRow(string label, string help, string[] names, int[] values, Action<int> onPick,
+            bool indented = false, Func<bool> visibleWhen = null)
+        {
+            var row = AddRow(help, indented, visibleWhen);
+            RowLabel(row, label);
+            var items = new List<UIComboboxItem>();
+            for (int i = 0; i < values.Length; i++)
+                items.Add(new UIComboboxItem() { Name = names[i], Value = values[i] });
+            var combo = new UICombobox() { Width = COMBO_W };
+            combo.Items = items;
+            combo.OnSelect += (o) => { if (!InternalChange && o != null) onPick((int)o); };
+            Place(row, combo, CONTROL_X, 0);
+            return combo;
+        }
+
+        private UISlider SliderRow(string label, string help, float min, float max, out UILabel value, Action<float> onChange,
+            bool indented = false, Func<bool> visibleWhen = null, bool allowDecimals = true)
+        {
+            var row = AddRow(help, indented, visibleWhen);
+            RowLabel(row, label);
+            var slider = new UISlider()
+            {
+                Orientation = 0,
+                Texture = GetTexture(SliderImage),
+                MinValue = min,
+                MaxValue = max,
+                AllowDecimals = allowDecimals,
+            };
+            slider.SetSize(SLIDER_W, 0f);
+            slider.OnChange += (elem) => { if (!InternalChange) onChange(slider.Value); };
+            Place(row, slider, CONTROL_X, 8);
+            value = new UILabel() { Caption = "" };
+            Place(row, value, CONTROL_X + SLIDER_W + 12, 2);
+            return slider;
+        }
+
+        // --- page display ---------------------------------------------------------------------------
+
+        private void ShowPage(Page page)
+        {
+            CurrentPage = page;
+            foreach (var p in Pages)
+            {
+                p.Container.Visible = p == page;
+                p.NavButton.Selected = p == page;
+            }
+            LayoutPage(page);
+            HelpLabel.Caption = page.Description;
+        }
+
+        /// <summary>Stack the page's visible rows top to bottom; hidden sub-rows leave no gap.</summary>
+        private void LayoutPage(Page page)
+        {
+            int y = 0;
+            bool first = true;
+            foreach (var row in page.Rows)
+            {
+                bool shown = row.VisibleWhen?.Invoke() ?? true;
+                row.Shown = shown;
+                for (int i = 0; i < row.Elements.Count; i++)
+                {
+                    var elem = row.Elements[i];
+                    elem.Visible = shown;
+                    if (shown) elem.Position = new Vector2(row.XOffsets[i], y + (row.Header && !first ? 6 : 0) + row.YOffsets[i]);
+                }
+                if (!shown) continue;
+                if (row.Header && !first) y += 6; // a little air above every group but the first
+                row.Y = y;
+                y += row.Header ? HEADER_H : ROW_H;
+                first = false;
+            }
+        }
+
+        public override void Update(UpdateState state)
+        {
+            base.Update(state);
+            if (CurrentPage == null || HelpLabel == null) return;
+
+            // help line follows the row under the mouse; the page description otherwise
+            var mouse = GetMousePosition(state.MouseState);
+            string help = CurrentPage.Description;
+            if (mouse.X >= PANE_X && mouse.X < PANE_X + PANE_W)
+            {
+                float py = mouse.Y - PANE_Y;
+                foreach (var row in CurrentPage.Rows)
+                {
+                    if (!row.Shown || row.Help == null) continue;
+                    if (py >= row.Y - 2 && py < row.Y + ROW_H - 2) { help = row.Help; break; }
+                }
+            }
+            if (HelpLabel.Caption != help) HelpLabel.Caption = help;
+        }
+
+        // --- applying settings ----------------------------------------------------------------------
 
         private void SwitchModeButton_OnButtonClick(UIElement button)
         {
             if (GraphicsModeControl.Mode == LotView.Model.GlobalGraphicsMode.Hybrid2D)
-            {
                 GraphicsModeControl.ChangeMode(LotView.Model.GlobalGraphicsMode.Full3D);
-            }
             else if (GraphicsModeControl.Mode == LotView.Model.GlobalGraphicsMode.Full3D)
-            {
                 GraphicsModeControl.ChangeMode(LotView.Model.GlobalGraphicsMode.Hybrid2D);
+        }
+
+        private void UpdateModeText(LotView.Model.GlobalGraphicsMode mode)
+        {
+            if (SwitchModeButton == null) return;
+            switch (mode)
+            {
+                case LotView.Model.GlobalGraphicsMode.Full3D:
+                    SwitchModeButton.Caption = GameFacade.Strings.GetString("f103", "42"); // Switch to Hybrid 2D
+                    break;
+                case LotView.Model.GlobalGraphicsMode.Hybrid2D:
+                    SwitchModeButton.Caption = GameFacade.Strings.GetString("f103", "41"); // Switch to 3D Mode
+                    break;
             }
-        }
-
-        private void DPIButton_OnButtonClick(UIElement button)
-        {
-            UIScreen.GlobalShowDialog(new UIDPIScaleDialog(), true);
-        }
-
-        public Tuple<UIButton, UIButton, UIButton, UILabel> CloneDetail(Vector2 posOffset)
-        {
-            var check = new UIButton(TerrainDetailLowButton.Texture) { Position = TerrainDetailLowButton.Position + posOffset };
-            Add(check);
-            var check2 = new UIButton(TerrainDetailLowButton.Texture) { Position = TerrainDetailMedButton.Position + posOffset };
-            Add(check2);
-            var check3 = new UIButton(TerrainDetailLowButton.Texture) { Position = TerrainDetailHighButton.Position + posOffset };
-            Add(check3);
-            var label = new UILabel();
-            label.CaptionStyle = TerrainDetailLabel.CaptionStyle;
-            label.Position = TerrainDetailLabel.Position + posOffset;
-            label.Size = TerrainDetailLabel.Size;
-            label.Alignment = TerrainDetailLabel.Alignment;
-            Add(label);
-            return new Tuple<UIButton, UIButton, UIButton, UILabel>(check, check2, check3, label);
-        }
-
-        public Tuple<UIButton, UILabel> CloneCheckbox()
-        {
-            var check = new UIButton(AntiAliasCheckButton.Texture);
-            Add(check);
-            var label = new UILabel();
-            label.CaptionStyle = UIEffectsLabel.CaptionStyle;
-            label.Position = check.Position + new Microsoft.Xna.Framework.Vector2(34, 0);
-            Add(label);
-            return new Tuple<UIButton, UILabel>(check, label);
+            if (CurrentPage != null) LayoutPage(CurrentPage);
+            Invalidate();
         }
 
         private void ShowRestartWarning()
@@ -341,566 +591,16 @@ namespace FSO.Client.UI.Panels
             }, true);
         }
 
-        private void FlipSetting(UIElement button)
+        private void ApplyFrameSettings()
         {
-            var settings = GlobalSettings.Default;
-            if (button == AntiAliasCheckButton) settings.AntiAlias = settings.AntiAlias ^ 1;
-            else if (button == ShadowsCheckButton) settings.EnableTransitions = !(settings.EnableTransitions);
-            else if (button == LightingCheckButton) settings.Weather = !(settings.Weather);
-            else if (button == UIEffectsCheckButton) settings.CityShadows = !(settings.CityShadows);
-            else if (button == EdgeScrollingCheckButton) settings.EdgeScroll = !(settings.EdgeScroll);
-            else if (button == DirectionButton) settings.DirectionalLight3D = !(settings.DirectionalLight3D);
-            else if (button == AdvancedButton) settings.ComplexShaders = !(settings.ComplexShaders);
-            else if (button == CompressionButton)
-            {
-                settings.TexCompression = (((settings.TexCompression) & 1) ^ 1) | 2;
-                ShowRestartWarning();
-            }
-            else if (button == Wall3DButton)
-            {
-                settings.CitySkybox = !settings.CitySkybox;
-            }
             GlobalSettings.Default.Save();
-            SettingsChanged();
-        }
-
-        private void ChangeShadowDetail(UIElement button)
-        {
-            var settings = GlobalSettings.Default;
-            if (button == CharacterDetailLowButton) settings.ShadowQuality = 512;
-            else if (button == CharacterDetailMedButton) settings.ShadowQuality = 1024;
-            else if (button == CharacterDetailHighButton) settings.ShadowQuality = 2048;
-            GlobalSettings.Default.Save();
-            SettingsChanged();
-        }
-
-        private void ChangeSurroundingDetail(UIElement button)
-        {
-            var settings = GlobalSettings.Default;
-            if (button == TerrainDetailLowButton) settings.SurroundingLotMode = 0;
-            else if (button == TerrainDetailMedButton) settings.SurroundingLotMode = 1;
-            else if (button == TerrainDetailHighButton) settings.SurroundingLotMode = 2;
-            GlobalSettings.Default.Save();
-            SettingsChanged();
-        }
-
-        private void ChangeAA(UIElement button)
-        {
-            var settings = GlobalSettings.Default;
-            // Quality presets over the decoupled AA pipeline. The legacy AntiAlias summary is kept
-            // in sync for UI/icon render targets that still read it.
-            if (button == AALowButton) // Off
-            {
-                settings.MSAALevel = 0; settings.SuperSampling = 1;
-                settings.PostAA = 0; settings.Sharpen = 0; settings.AntiAlias = 0;
-            }
-            else if (button == AAMedButton) // MSAA 4x
-            {
-                settings.MSAALevel = 4; settings.SuperSampling = 1;
-                settings.PostAA = 0; settings.Sharpen = 0; settings.AntiAlias = 1;
-            }
-            else if (button == AAHighButton) // MSAA 4x + Supersample 2x
-            {
-                settings.MSAALevel = 4; settings.SuperSampling = 2;
-                settings.PostAA = 0; settings.Sharpen = 0; settings.AntiAlias = 2;
-            }
-            GlobalSettings.Default.Save();
-            SettingsChanged();
-        }
-
-        private void UpdateModeText(LotView.Model.GlobalGraphicsMode mode)
-        {
-            switch (mode)
-            {
-                case LotView.Model.GlobalGraphicsMode.Full2D:
-                    SwitchModeButton.Visible = false;
-                    break;
-                case LotView.Model.GlobalGraphicsMode.Full3D:
-                    SwitchModeButton.Visible = true;
-                    SwitchModeButton.Caption = GameFacade.Strings.GetString("f103", "42");
-                    break;
-                case LotView.Model.GlobalGraphicsMode.Hybrid2D:
-                    SwitchModeButton.Visible = true;
-                    SwitchModeButton.Caption = GameFacade.Strings.GetString("f103", "41");
-                    break;
-            }
-            Invalidate();
-        }
-
-        private void SettingsChanged()
-        {
-            var settings = GlobalSettings.Default;
-            AntiAliasCheckButton.Selected = settings.AntiAlias > 0; //antialias for render targets
-            ShadowsCheckButton.Selected = settings.EnableTransitions;
-            LightingCheckButton.Selected = settings.Weather;
-            UIEffectsCheckButton.Selected = settings.CityShadows; //instead of being able to disable UI transparency, you can toggle City Shadows.
-            EdgeScrollingCheckButton.Selected = settings.EdgeScroll;
-            DirectionButton.Selected = settings.DirectionalLight3D;
-            AdvancedButton.Selected = settings.ComplexShaders;
-
-            // Character detail changed for city shadow detail.
-            CharacterDetailLowButton.Selected = (settings.ShadowQuality <= 512);
-            CharacterDetailMedButton.Selected = (settings.ShadowQuality > 512 && settings.ShadowQuality <= 1024);
-            CharacterDetailHighButton.Selected = (settings.ShadowQuality > 1024);
-
-            //not used right now! We need to determine if this should be ingame or not... It affects the density of grass blades on the simulation terrain.
-            TerrainDetailLowButton.Selected = (settings.SurroundingLotMode == 0);
-            TerrainDetailMedButton.Selected = (settings.SurroundingLotMode == 1);
-            TerrainDetailHighButton.Selected = (settings.SurroundingLotMode == 2);
-
-            AALowButton.Selected = (settings.MSAALevel == 0 && settings.SuperSampling <= 1);
-            AAMedButton.Selected = (settings.MSAALevel > 0 && settings.SuperSampling <= 1);
-            AAHighButton.Selected = (settings.SuperSampling > 1);
-
-            InternalChange = true;
-            LightingSlider.Value = settings.LightingMode;
-            InternalChange = false;
-
-            Wall3DButton.Selected = settings.CitySkybox;
-            FSOEnvironment.TexCompress = (settings.TexCompression & 1) > 0;
-            CompressionButton.Selected = FSOEnvironment.TexCompress;
-
-            UpdateModeText(GraphicsModeControl.Mode);
-
-            var oldSurrounding = LotView.WorldConfig.Current.SurroundingLots;
-            LotView.WorldConfig.Current = new LotView.WorldConfig()
-            {
-                LightingMode = settings.LightingMode,
-                SmoothZoom = settings.SmoothZoom,
-                SurroundingLots = settings.SurroundingLotMode,
-                AA = settings.AntiAlias,
-                MSAA = settings.MSAALevel,
-                SuperSampling = settings.SuperSampling,
-                RenderScale = settings.RenderScale,
-                PostAA = settings.PostAA,
-                TAA = settings.TAA,
-                TAALite = settings.TAALite,
-                MotionBlur = settings.MotionBlur,
-                MotionBlurAmount = settings.MotionBlurAmount,
-                Bloom = settings.Bloom,
-                BloomThreshold = settings.BloomThreshold,
-                BloomIntensity = settings.BloomIntensity,
-                AO = settings.AO,
-                AORadius = settings.AORadius,
-                AOIntensity = settings.AOIntensity,
-                VelocityDebug = settings.VelocityDebug,
-                VelocityDebugDepth = settings.VelocityDebugDepth,
-                TAADebug = settings.TAADebug,
-                Upscaler = settings.Upscaler,
-                Sharpen = settings.Sharpen,
-                SharpenAmount = settings.SharpenAmount,
-                Weather = settings.Weather,
-                Directional = settings.DirectionalLight3D,
-                Complex = settings.ComplexShaders,
-                EnableTransitions = settings.EnableTransitions
-            };
-
-            var vm = ((IGameScreen)GameFacade.Screens.CurrentUIScreen)?.vm;
-            if (vm != null)
-            {
-                vm.Context.World.ChangedWorldConfig(GameFacade.GraphicsDevice);
-                if (oldSurrounding != settings.SurroundingLotMode)
-                {
-                    SimAntics.Utils.VMLotTerrainRestoreTools.RestoreSurroundings(vm, vm.HollowAdj, true);
-                }
-            }
-        }
-
-        // ---- Anti-aliasing / resolution column -----------------------------------------------------------
-
-        private void BuildAAColumn()
-        {
-            var msaa = FSOEnvironment.MSAASupport;
-
-            // Rows are added BOTTOM-to-TOP so each combo's drop-down renders over the rows beneath it.
-            // Velocity debug lives in the Motion-blur dropdown.
-
-            // --- Effects ---
-            AddAOIntensityRow("AO intensity", 486);
-            AddAORadiusRow("AO radius", 454);
-            AOCombo = AddRow("Ambient occlusion (3D)", 422,
-                new[] { "Off", "On" }, new[] { 0, 1 }, out _aoObjs,
-                v => { GlobalSettings.Default.AO = v == 1; ApplyAndRefresh(true); });
-            AddMotionBlurRow("Motion blur strength", 390);
-            MotionBlurCombo = AddRow("Motion blur (3D)", 358,
-                new[] { "Off", "On", "Debug (velocity)", "Debug (depth)" }, new[] { 0, 2, MBLUR_DEBUG, MBLUR_DEBUG_DEPTH }, out _mblurObjs,  // 2 = per-pixel 3D
-                v =>
-                {
-                    var s = GlobalSettings.Default;
-                    s.VelocityDebug = (v == MBLUR_DEBUG || v == MBLUR_DEBUG_DEPTH);
-                    s.VelocityDebugDepth = (v == MBLUR_DEBUG_DEPTH);
-                    s.MotionBlur = (v == 2) ? 2 : 0;
-                    ApplyAndRefresh(true);
-                });
-            AddBloomIntensityRow("Bloom intensity", 324);
-            AddBloomThresholdRow("Bloom threshold", 292);
-            BloomCombo = AddRow("Bloom", 258,
-                new[] { "Off", "On" }, new[] { 0, 1 }, out _bloomObjs,
-                v => { GlobalSettings.Default.Bloom = v == 1; ApplyAndRefresh(true); });
-            AddGroupHeader("Effects", 232);
-
-            // --- Resolution ---
-            // Upscaler for render scale < 1: FSR 1 (spatial) vs Cosmic TAAU. TAAU needs TAA's
-            // history/velocity, so its entry is only selectable while TAA is on.
-            UpscalerCombo = AddRow("Upscaler", 200,
-                new[] { "FSR 1", "Sharp Bilinear", "Cosmic TAAU" }, new[] { 0, 2, 1 }, out _upscalerObjs,
-                v =>
-                {
-                    // TAAU is unselectable while TAA is off; coerce if it slips through (e.g. keys)
-                    if (v == 1 && !GlobalSettings.Default.TAA) v = 0;
-                    GlobalSettings.Default.Upscaler = v;
-                    ApplyAndRefresh();
-                });
-            AddSharpenRow("Sharpening", 168); // FSR RCAS post-pass; applies at any render scale
-            SharpenLabel.Tooltip = "FSR RCAS sharpening — applies at any render scale.";
-            AddRenderScaleRow("Render scale", 136);
-            AddGroupHeader("Resolution", 110);
-
-            // --- Anti-aliasing (added last so its drop-down overlays the rows below) ---
-            // Cosmic TAA debug row: visible only while Cosmic TAA is the AA mode.
-            TAADebugCombo = AddRow("Cosmic TAA debug", 78,
-                new[] { "Off", "On" }, new[] { 0, 1 }, out _taaDbgObjs,
-                v => { GlobalSettings.Default.TAADebug = v == 1; ApplyAndRefresh(); });
-            TAADebugRowLabel = _LastRowLabel;
-
-            // Unified AA selector; MSAA tiers capped to the GPU max. Value = index into AAModes.
-            var aaNames = new System.Collections.Generic.List<string>();
-            var aaValues = new System.Collections.Generic.List<int>();
-            for (int i = 0; i < AAModes.Length; i++)
-                if (AAModes[i].msaa == 0 || (msaa && AAModes[i].msaa <= FSOEnvironment.MaxMSAA))
-                { aaNames.Add(AAModes[i].label); aaValues.Add(i); }
-            AACombo = AddRow("Anti-aliasing", 46, aaNames.ToArray(), aaValues.ToArray(), out _aaObjs, OnAAMode);
-            AddGroupHeader("Anti-aliasing", 20);
-
-            // The engine zeroes 3D MSAA while SSAO is on (World.ChangeAAMode: a multisampled G-buffer
-            // resolve averages depth/normals at exactly the silhouettes AO needs clean) — but the AA
-            // dropdown kept showing the MSAA tier as selected, so MSAA appeared to silently stop
-            // working after toggling AO. Say so. Sits in the Cosmic-TAA-debug row's slot: that row
-            // needs TAA on and this note needs TAA off, so they can never collide.
-            MSAANoteLabel = new UILabel();
-            MSAANoteLabel.Caption = "MSAA is off in 3D mode while SSAO is enabled.";
-            if (TAADebugRowLabel != null) MSAANoteLabel.CaptionStyle = TAADebugRowLabel.CaptionStyle;
-            MSAANoteLabel.Position = new Vector2(23, 78);
-            MSAANoteLabel.Visible = false;
-            Add(MSAANoteLabel);
-
+            (GameFacade.Game as TSOGame)?.ApplyFrameSettings();
             RefreshSelections();
         }
 
-        private UILabel _LastRowLabel; // label created by the most recent AddRow (for rows that hide/show)
-
-        private UICombobox AddRow(string label, int y, string[] names, int[] values, out object[] valueObjs, Action<int> onPick)
+        private static LotView.WorldConfig BuildWorldConfig(GlobalSettings s)
         {
-            var lbl = new UILabel() { Caption = label, Position = new Vector2(AAX + 25, y + 2) };
-            DynamicOverlay.Add(lbl);
-            _LastRowLabel = lbl;
-
-            var objs = new object[values.Length];
-            var items = new List<UIComboboxItem>();
-            for (int i = 0; i < values.Length; i++)
-            {
-                objs[i] = values[i];
-                items.Add(new UIComboboxItem() { Name = names[i], Value = objs[i] });
-            }
-            valueObjs = objs;
-
-            var combo = new UICombobox() { Width = 230, Position = new Vector2(AAX + 175, y) };
-            combo.Items = items;
-            combo.OnSelect += (o) => { if (!InternalChange && o != null) onPick((int)o); };
-            DynamicOverlay.Add(combo);
-            return combo;
-        }
-
-        // Render scale slider (<1 upscales, >1 supersamples).
-        private void AddRenderScaleRow(string label, int y)
-        {
-            var lbl = new UILabel() { Caption = label, Position = new Vector2(AAX + 25, y + 2) };
-            DynamicOverlay.Add(lbl);
-
-            RenderScaleSlider = new UISlider()
-            {
-                Orientation = 0,
-                Texture = GetTexture(0x42500000001),
-                MinValue = RENDER_SCALE_MIN,
-                MaxValue = RENDER_SCALE_MAX,
-                AllowDecimals = true,
-                Position = new Vector2(AAX + 175, y + 8)
-            };
-            RenderScaleSlider.SetSize(150f, 0f);
-            DynamicOverlay.Add(RenderScaleSlider);
-
-            RenderScaleLabel = new UILabel() { Caption = "1.0×", Position = new Vector2(AAX + 335, y + 2) };
-            DynamicOverlay.Add(RenderScaleLabel);
-
-            RenderScaleSlider.OnChange += (elem) =>
-            {
-                if (InternalChange) return;
-                var s = GlobalSettings.Default;
-                float v = (float)(System.Math.Round(RenderScaleSlider.Value * 20.0) / 20.0); // soft 0.05 grid
-                // the 0.05 grid can't express the 1/3 floor - snap the bottom of the slider to it
-                if (RenderScaleSlider.Value <= RENDER_SCALE_MIN + 0.01f) v = RENDER_SCALE_MIN;
-                s.RenderScale = v;
-                s.SuperSampling = (s.RenderScale > 1f) ? 2 : 1;
-                ApplyAndRefresh(true);
-            };
-        }
-
-        private void SetRenderScaleSlider(float scale)
-        {
-            if (RenderScaleSlider == null) return;
-            RenderScaleSlider.Value = scale;
-            if (RenderScaleLabel == null) return;
-            string res = "";
-            var gd = GameFacade.GraphicsDevice;
-            if (gd != null)
-            {
-                int w = System.Math.Max(1, (int)System.Math.Round(gd.Viewport.Width * scale));
-                int h = System.Math.Max(1, (int)System.Math.Round(gd.Viewport.Height * scale));
-                res = "  " + w + "×" + h;
-            }
-            RenderScaleLabel.Caption = scale.ToString("0.0#") + "×" + res;
-        }
-
-        private void AddSharpenRow(string label, int y)
-        {
-            var lbl = new UILabel() { Caption = label, Position = new Vector2(AAX + 25, y + 2) };
-            DynamicOverlay.Add(lbl);
-
-            SharpenSlider = new UISlider()
-            {
-                Orientation = 0,
-                Texture = GetTexture(0x42500000001),
-                MinValue = 0f,
-                MaxValue = 1f,
-                AllowDecimals = true,
-                Position = new Vector2(AAX + 175, y + 8)
-            };
-            SharpenSlider.SetSize(150f, 0f);
-            DynamicOverlay.Add(SharpenSlider);
-
-            SharpenLabel = new UILabel() { Caption = "Off", Position = new Vector2(AAX + 335, y + 2) };
-            DynamicOverlay.Add(SharpenLabel);
-
-            SharpenSlider.OnChange += (elem) =>
-            {
-                if (InternalChange) return;
-                var s = GlobalSettings.Default;
-                s.SharpenAmount = (float)(System.Math.Round(SharpenSlider.Value * 20.0) / 20.0);
-                s.Sharpen = (s.SharpenAmount > 0f) ? 1 : 0;
-                ApplyAndRefresh(true);
-            };
-        }
-
-        private void SetSharpenSlider(float amt)
-        {
-            if (SharpenSlider == null) return;
-            SharpenSlider.Value = amt;
-            if (SharpenLabel != null) SharpenLabel.Caption = (amt > 0f) ? amt.ToString("0.0#") : "Off";
-        }
-
-        private void AddMotionBlurRow(string label, int y)
-        {
-            var lbl = new UILabel() { Caption = label, Position = new Vector2(AAX + 25, y + 2) };
-            DynamicOverlay.Add(lbl);
-
-            MotionBlurSlider = new UISlider()
-            {
-                Orientation = 0,
-                Texture = GetTexture(0x42500000001),
-                MinValue = 0f,
-                // capped at 0.5 = the film-standard 180 degree shutter; higher is far too strong
-                MaxValue = 0.5f,
-                AllowDecimals = true,
-                Position = new Vector2(AAX + 175, y + 8)
-            };
-            MotionBlurSlider.SetSize(150f, 0f);
-            DynamicOverlay.Add(MotionBlurSlider);
-
-            MotionBlurLabel = new UILabel() { Caption = "0.5", Position = new Vector2(AAX + 335, y + 2) };
-            DynamicOverlay.Add(MotionBlurLabel);
-
-            MotionBlurSlider.OnChange += (elem) =>
-            {
-                if (InternalChange) return;
-                var s = GlobalSettings.Default;
-                s.MotionBlurAmount = (float)(System.Math.Round(MotionBlurSlider.Value * 20.0) / 20.0); // 0.05 grid
-                ApplyAndRefresh(true);
-            };
-        }
-
-        private void SetMotionBlurSlider(float amt)
-        {
-            if (MotionBlurSlider == null) return;
-            MotionBlurSlider.Value = System.Math.Min(amt, 0.5f); // legacy configs may hold up to 1.0
-            if (MotionBlurLabel != null) MotionBlurLabel.Caption = System.Math.Min(amt, 0.5f).ToString("0.0#");
-        }
-
-        private void AddBloomThresholdRow(string label, int y)
-        {
-            var lbl = new UILabel() { Caption = label, Position = new Vector2(AAX + 25, y + 2) };
-            DynamicOverlay.Add(lbl);
-            BloomThresholdSlider = new UISlider()
-            {
-                Orientation = 0, Texture = GetTexture(0x42500000001),
-                MinValue = 0f, MaxValue = 2f, AllowDecimals = true,
-                Position = new Vector2(AAX + 175, y + 8)
-            };
-            BloomThresholdSlider.SetSize(150f, 0f);
-            DynamicOverlay.Add(BloomThresholdSlider);
-            BloomThresholdLabel = new UILabel() { Caption = "0.8", Position = new Vector2(AAX + 335, y + 2) };
-            DynamicOverlay.Add(BloomThresholdLabel);
-            BloomThresholdSlider.OnChange += (elem) =>
-            {
-                if (InternalChange) return;
-                GlobalSettings.Default.BloomThreshold = (float)(System.Math.Round(BloomThresholdSlider.Value * 20.0) / 20.0);
-                ApplyAndRefresh(true);
-            };
-        }
-
-        private void AddBloomIntensityRow(string label, int y)
-        {
-            var lbl = new UILabel() { Caption = label, Position = new Vector2(AAX + 25, y + 2) };
-            DynamicOverlay.Add(lbl);
-            BloomIntensitySlider = new UISlider()
-            {
-                Orientation = 0, Texture = GetTexture(0x42500000001),
-                MinValue = 0f, MaxValue = 1f, AllowDecimals = true,
-                Position = new Vector2(AAX + 175, y + 8)
-            };
-            BloomIntensitySlider.SetSize(150f, 0f);
-            DynamicOverlay.Add(BloomIntensitySlider);
-            BloomIntensityLabel = new UILabel() { Caption = "0.6", Position = new Vector2(AAX + 335, y + 2) };
-            DynamicOverlay.Add(BloomIntensityLabel);
-            BloomIntensitySlider.OnChange += (elem) =>
-            {
-                if (InternalChange) return;
-                GlobalSettings.Default.BloomIntensity = (float)(System.Math.Round(BloomIntensitySlider.Value * 20.0) / 20.0);
-                ApplyAndRefresh(true);
-            };
-        }
-
-        private void SetBloomSliders(float threshold, float intensity)
-        {
-            if (BloomThresholdSlider != null) { BloomThresholdSlider.Value = threshold; if (BloomThresholdLabel != null) BloomThresholdLabel.Caption = threshold.ToString("0.0#"); }
-            if (BloomIntensitySlider != null) { BloomIntensitySlider.Value = intensity; if (BloomIntensityLabel != null) BloomIntensityLabel.Caption = intensity.ToString("0.0#"); }
-        }
-
-        private void AddAORadiusRow(string label, int y)
-        {
-            var lbl = new UILabel() { Caption = label, Position = new Vector2(AAX + 25, y + 2) };
-            DynamicOverlay.Add(lbl);
-            AORadiusSlider = new UISlider()
-            {
-                Orientation = 0, Texture = GetTexture(0x42500000001),
-                MinValue = 0.1f, MaxValue = 2f, AllowDecimals = true,
-                Position = new Vector2(AAX + 175, y + 8)
-            };
-            AORadiusSlider.SetSize(150f, 0f);
-            DynamicOverlay.Add(AORadiusSlider);
-            AORadiusLabel = new UILabel() { Caption = "0.5", Position = new Vector2(AAX + 335, y + 2) };
-            DynamicOverlay.Add(AORadiusLabel);
-            AORadiusSlider.OnChange += (elem) =>
-            {
-                if (InternalChange) return;
-                GlobalSettings.Default.AORadius = (float)(System.Math.Round(AORadiusSlider.Value * 20.0) / 20.0);
-                ApplyAndRefresh(true);
-            };
-        }
-
-        private void AddAOIntensityRow(string label, int y)
-        {
-            var lbl = new UILabel() { Caption = label, Position = new Vector2(AAX + 25, y + 2) };
-            DynamicOverlay.Add(lbl);
-            AOIntensitySlider = new UISlider()
-            {
-                Orientation = 0, Texture = GetTexture(0x42500000001),
-                MinValue = 0f, MaxValue = 2f, AllowDecimals = true,
-                Position = new Vector2(AAX + 175, y + 8)
-            };
-            AOIntensitySlider.SetSize(150f, 0f);
-            DynamicOverlay.Add(AOIntensitySlider);
-            AOIntensityLabel = new UILabel() { Caption = "1.0", Position = new Vector2(AAX + 335, y + 2) };
-            DynamicOverlay.Add(AOIntensityLabel);
-            AOIntensitySlider.OnChange += (elem) =>
-            {
-                if (InternalChange) return;
-                GlobalSettings.Default.AOIntensity = (float)(System.Math.Round(AOIntensitySlider.Value * 20.0) / 20.0);
-                ApplyAndRefresh(true);
-            };
-        }
-
-        private void SetAOSliders(float radius, float intensity)
-        {
-            if (AORadiusSlider != null) { AORadiusSlider.Value = radius; if (AORadiusLabel != null) AORadiusLabel.Caption = radius.ToString("0.0#"); }
-            if (AOIntensitySlider != null) { AOIntensitySlider.Value = intensity; if (AOIntensityLabel != null) AOIntensityLabel.Caption = intensity.ToString("0.0#"); }
-        }
-
-        private void SelectValue(UICombobox combo, object[] objs, int value)
-        {
-            if (combo == null || objs == null) return;
-            for (int i = 0; i < objs.Length; i++)
-                if ((int)objs[i] == value) { combo.SelectedItem = objs[i]; return; }
-            if (objs.Length > 0) combo.SelectedItem = objs[0];
-        }
-
-        private void OnAAMode(int index)
-        {
-            if (index < 0 || index >= AAModes.Length) return;
-            var s = GlobalSettings.Default;
-            bool taaWasOff = !s.TAA;
-            s.MSAALevel = AAModes[index].msaa;
-            s.PostAA = AAModes[index].postAA;
-            s.TAA = AAModes[index].taa >= 1;
-            s.TAALite = AAModes[index].taa == 2; // lighter resolve technique; false for all other AA modes
-            if (!s.TAA) s.TAADebug = false; // debug rides on TAA; its own row (visible while TAA on) sets it
-            // Enabling Cosmic TAA auto-selects Cosmic TAAU as the upscaler (the Upscaler row's Cosmic entry
-            // un-grays); disabling leaves the stored preference (engine falls back to FSR 1 without TAA).
-            if (taaWasOff && s.TAA) s.Upscaler = 1;
-            ApplyAndRefresh();
-        }
-
-        // World.ChangeAAMode picks the SMAA pass with "cfg.PostAA >= 2" — so a legacy stored PostAA==2
-        // ("SMAA Low", dropped from the AAModes table above) still runs SMAA at the engine, but has no exact
-        // match in the table (which only has 0/1/3). Collapse it to the SMAA entry (3) so the dropdown shows
-        // what's actually running instead of falling through to the FXAA fallback below.
-        private static int NormalizedPostAA(int postAA) => (postAA >= 2) ? 3 : postAA;
-
-        // Map the current (MSAALevel, PostAA, TAA) settings back to an AAModes index for the dropdown. TAA
-        // wins (it's mutually exclusive in the menu); then exact match; otherwise prefer the hardware MSAA
-        // tier if one is set, else the post-AA method, else Off.
-        private int CurrentAAIndex()
-        {
-            var s = GlobalSettings.Default;
-            if (s.TAA)
-                for (int i = 0; i < AAModes.Length; i++)
-                    if (AAModes[i].taa == (s.TAALite ? 2 : 1)) return i;
-            int postAA = NormalizedPostAA(s.PostAA);
-            for (int i = 0; i < AAModes.Length; i++)
-                if (AAModes[i].msaa == s.MSAALevel && AAModes[i].postAA == postAA && AAModes[i].taa == 0) return i;
-            if (s.MSAALevel > 0)
-                for (int i = 0; i < AAModes.Length; i++)
-                    if (AAModes[i].msaa == s.MSAALevel && AAModes[i].postAA == 0 && AAModes[i].taa == 0) return i;
-            if (postAA > 0)
-                for (int i = 0; i < AAModes.Length; i++)
-                    if (AAModes[i].msaa == 0 && AAModes[i].postAA != 0) return i;
-            return 0; // Off
-        }
-
-        private void AddGroupHeader(string caption, int y)
-        {
-            var style = TextStyle.DefaultTitle.Clone();
-            style.Size = 11;
-            DynamicOverlay.Add(new UILabel() { CaptionStyle = style, Caption = caption, Position = new Vector2(AAX + 25, y) });
-        }
-
-        private void ApplyAndRefresh(bool light = false)
-        {
-            var s = GlobalSettings.Default;
-            if (!FSOEnvironment.MSAASupport) s.MSAALevel = 0;
-            s.AntiAlias = (s.RenderScale > 1f) ? 2 : ((s.MSAALevel > 0 || s.PostAA > 0) ? 1 : 0);
-            s.Save();
-
-            LotView.WorldConfig.Current = new LotView.WorldConfig()
+            return new LotView.WorldConfig()
             {
                 LightingMode = s.LightingMode,
                 SmoothZoom = s.SmoothZoom,
@@ -931,6 +631,19 @@ namespace FSO.Client.UI.Panels
                 Complex = s.ComplexShaders,
                 EnableTransitions = s.EnableTransitions
             };
+        }
+
+        /// <summary>
+        /// Save and push the AA / render-scale / post settings. light = only the AA pipeline changed
+        /// (World.ChangeAAMode); otherwise the whole world config is re-applied.
+        /// </summary>
+        private void Apply(bool light)
+        {
+            var s = GlobalSettings.Default;
+            if (!FSOEnvironment.MSAASupport) s.MSAALevel = 0;
+            s.AntiAlias = (s.RenderScale > 1f) ? 2 : ((s.MSAALevel > 0 || s.PostAA > 0) ? 1 : 0);
+            s.Save();
+            LotView.WorldConfig.Current = BuildWorldConfig(s);
 
             var vm = (GameFacade.Screens.CurrentUIScreen as IGameScreen)?.vm;
             if (vm != null)
@@ -938,41 +651,166 @@ namespace FSO.Client.UI.Panels
                 if (light) vm.Context.World.ChangeAAMode(GameFacade.GraphicsDevice);
                 else vm.Context.World.ChangedWorldConfig(GameFacade.GraphicsDevice);
             }
-
             RefreshSelections();
+        }
+
+        /// <summary>Save and push world settings (lighting, shadows, surroundings, toggles).</summary>
+        private void SaveAndApplyWorld()
+        {
+            var s = GlobalSettings.Default;
+            s.Save();
+            FSOEnvironment.TexCompress = (s.TexCompression & 1) > 0;
+            var oldSurrounding = LotView.WorldConfig.Current.SurroundingLots;
+            LotView.WorldConfig.Current = BuildWorldConfig(s);
+
+            var vm = (GameFacade.Screens.CurrentUIScreen as IGameScreen)?.vm;
+            if (vm != null)
+            {
+                vm.Context.World.ChangedWorldConfig(GameFacade.GraphicsDevice);
+                if (oldSurrounding != s.SurroundingLotMode)
+                    SimAntics.Utils.VMLotTerrainRestoreTools.RestoreSurroundings(vm, vm.HollowAdj, true);
+            }
+            RefreshSelections();
+        }
+
+        private void OnAAMode(int index)
+        {
+            if (index < 0 || index >= AAModes.Length) return;
+            var s = GlobalSettings.Default;
+            bool taaWasOff = !s.TAA;
+            s.MSAALevel = AAModes[index].msaa;
+            s.PostAA = AAModes[index].postAA;
+            s.TAA = AAModes[index].taa >= 1;
+            s.TAALite = AAModes[index].taa == 2; // lighter resolve technique; false for all other AA modes
+            if (!s.TAA) s.TAADebug = false; // debug rides on TAA
+            // Enabling Cosmic TAA auto-selects Cosmic TAAU as the upscaler (the Upscaler row's Cosmic entry
+            // un-grays); disabling leaves the stored preference (engine falls back to FSR 1 without TAA).
+            if (taaWasOff && s.TAA) s.Upscaler = 1;
+            Apply(light: false);
+        }
+
+        // World.ChangeAAMode picks the SMAA pass with "cfg.PostAA >= 2" — so a legacy stored PostAA==2
+        // ("SMAA Low", dropped from the AAModes table above) still runs SMAA at the engine, but has no exact
+        // match in the table (which only has 0/1/3). Collapse it to the SMAA entry (3) so the dropdown shows
+        // what's actually running instead of falling through to the FXAA fallback below.
+        private static int NormalizedPostAA(int postAA) => (postAA >= 2) ? 3 : postAA;
+
+        // Map the current (MSAALevel, PostAA, TAA) settings back to an AAModes index for the dropdown. TAA
+        // wins (it's mutually exclusive in the menu); then exact match; otherwise prefer the hardware MSAA
+        // tier if one is set, else the post-AA method, else Off.
+        private int CurrentAAIndex()
+        {
+            var s = GlobalSettings.Default;
+            if (s.TAA)
+                for (int i = 0; i < AAModes.Length; i++)
+                    if (AAModes[i].taa == (s.TAALite ? 2 : 1)) return i;
+            int postAA = NormalizedPostAA(s.PostAA);
+            for (int i = 0; i < AAModes.Length; i++)
+                if (AAModes[i].msaa == s.MSAALevel && AAModes[i].postAA == postAA && AAModes[i].taa == 0) return i;
+            if (s.MSAALevel > 0)
+                for (int i = 0; i < AAModes.Length; i++)
+                    if (AAModes[i].msaa == s.MSAALevel && AAModes[i].postAA == 0 && AAModes[i].taa == 0) return i;
+            if (postAA > 0)
+                for (int i = 0; i < AAModes.Length; i++)
+                    if (AAModes[i].msaa == 0 && AAModes[i].postAA != 0) return i;
+            return 0; // Off
+        }
+
+        // --- reading settings back into the controls ------------------------------------------------
+
+        private static void Select(UICombobox combo, int value)
+        {
+            if (combo == null) return;
+            foreach (var item in combo.Items)
+                if ((int)item.Value == value) { combo.SelectedItem = item.Value; return; }
+            if (combo.Items.Count > 0) combo.SelectedItem = combo.Items[0].Value;
+        }
+
+        private static void SetSlider(UISlider slider, UILabel value, float v, string caption)
+        {
+            if (slider == null) return;
+            slider.Value = v;
+            if (value != null) value.Caption = caption;
         }
 
         private void RefreshSelections()
         {
             var s = GlobalSettings.Default;
             InternalChange = true;
-            SelectValue(AACombo, _aaObjs, CurrentAAIndex());
-            SetRenderScaleSlider(s.RenderScale);
-            SelectValue(MotionBlurCombo, _mblurObjs, s.VelocityDebug ? (s.VelocityDebugDepth ? MBLUR_DEBUG_DEPTH : MBLUR_DEBUG) : ((s.MotionBlur == 2) ? 2 : 0));
+
+            // checkboxes
+            TransitionsCheck.Selected = s.EnableTransitions;
+            WeatherCheck.Selected = s.Weather;
+            CityShadowsCheck.Selected = s.CityShadows;
+            EdgeScrollCheck.Selected = s.EdgeScroll;
+            SkyboxCheck.Selected = s.CitySkybox;
+            DirectionalCheck.Selected = s.DirectionalLight3D;
+            ComplexShadersCheck.Selected = s.ComplexShaders;
+            FSOEnvironment.TexCompress = (s.TexCompression & 1) > 0;
+            CompressionCheck.Selected = FSOEnvironment.TexCompress;
+
+            // performance
+            Select(VSyncCombo, s.VSync ? 1 : 0);
+            Select(FrameLimitCombo, s.FrameRateLimit);
+            Select(DynResCombo, s.DynamicResolution ? 1 : 0);
+            string res = "";
+            var gd = GameFacade.GraphicsDevice;
+            if (gd != null)
+            {
+                int w = Math.Max(1, (int)Math.Round(gd.Viewport.Width * s.RenderScale));
+                int h = Math.Max(1, (int)Math.Round(gd.Viewport.Height * s.RenderScale));
+                res = "  " + w + "×" + h;
+            }
+            // a scale saved before the tiers existed (or hand-edited) shows as its own Custom entry
+            var scaleItems = RenderScaleTiers.Select(t => new UIComboboxItem { Name = t.name, Value = t.key }).ToList();
+            int scaleKey = -1;
+            foreach (var t in RenderScaleTiers) if (Math.Abs(t.scale - s.RenderScale) < 0.005f) scaleKey = t.key;
+            if (scaleKey < 0)
+            {
+                scaleKey = (int)Math.Round(s.RenderScale * 1000);
+                scaleItems.Add(new UIComboboxItem { Name = "Custom (" + Math.Round(s.RenderScale * 100) + "%)", Value = scaleKey });
+            }
+            RenderScaleCombo.Items = scaleItems;
+            Select(RenderScaleCombo, scaleKey);
+            if (RenderScaleValue != null) RenderScaleValue.Caption = res.Trim();
             // the Cosmic TAAU entry is only selectable while TAA is on (grayed out otherwise)
             UpscalerCombo.Items = new List<UIComboboxItem>
             {
-                new UIComboboxItem { Name = "FSR 1", Value = _upscalerObjs[0] },
-                new UIComboboxItem { Name = "Sharp Bilinear", Value = _upscalerObjs[1] },
-                new UIComboboxItem { Name = "Cosmic TAAU", Value = _upscalerObjs[2], Disabled = !s.TAA },
+                new UIComboboxItem { Name = "FSR 1", Value = 0 },
+                new UIComboboxItem { Name = "Sharp Bilinear", Value = 2 },
+                new UIComboboxItem { Name = "Cosmic TAAU", Value = 1, Disabled = !s.TAA },
             };
-            // SelectValue takes the stored VALUE (not a list index); TAAU displays as FSR 1 while TAA
-            // is off (the render path falls back to EASU in that state too)
-            SelectValue(UpscalerCombo, _upscalerObjs, (s.Upscaler == 1 && !s.TAA) ? 0 : s.Upscaler);
-            SelectValue(TAADebugCombo, _taaDbgObjs, s.TAADebug ? 1 : 0);
-            TAADebugCombo.Visible = s.TAA;
-            if (TAADebugRowLabel != null) TAADebugRowLabel.Visible = s.TAA;
-            SetMotionBlurSlider(s.MotionBlurAmount);
-            SelectValue(BloomCombo, _bloomObjs, s.Bloom ? 1 : 0);
-            SetBloomSliders(s.BloomThreshold, s.BloomIntensity);
-            SelectValue(AOCombo, _aoObjs, s.AO ? 1 : 0);
-            SetAOSliders(s.AORadius, s.AOIntensity);
-            SetSharpenSlider(s.SharpenAmount);
-            // visible exactly when the dropdown shows an MSAA tier the engine is discarding (the TAA
-            // dropdown entries store MSAALevel 0, so this can only fire with TAA off — no row clash)
-            if (MSAANoteLabel != null)
-                MSAANoteLabel.Visible = s.MSAALevel > 0 && s.AO && s.AOIntensity > 0 && FSOEnvironment.Enable3D;
+            // TAAU displays as FSR 1 while TAA is off (the render path falls back to EASU in that state too)
+            Select(UpscalerCombo, (s.Upscaler == 1 && !s.TAA) ? 0 : s.Upscaler);
+            SetSlider(SharpenSlider, SharpenValue, s.SharpenAmount, (s.SharpenAmount > 0f) ? s.SharpenAmount.ToString("0.0#") : "Off");
+
+            // quality
+            Select(AACombo, CurrentAAIndex());
+            Select(ShadowCombo, (s.ShadowQuality <= 512) ? 512 : (s.ShadowQuality <= 1024 ? 1024 : 2048));
+            Select(LightingCombo, s.LightingMode);
+
+            // effects
+            Select(BloomCombo, s.Bloom ? 1 : 0);
+            SetSlider(BloomThresholdSlider, BloomThresholdValue, s.BloomThreshold, s.BloomThreshold.ToString("0.0#"));
+            SetSlider(BloomIntensitySlider, BloomIntensityValue, s.BloomIntensity, s.BloomIntensity.ToString("0.0#"));
+            Select(MotionBlurCombo, (s.MotionBlur == 2) ? 2 : 0);
+            // legacy configs may hold up to 1.0; show the nearest step, capped at 10
+            int mbSteps = Math.Min(MOTION_BLUR_STEPS, (int)Math.Round(s.MotionBlurAmount / MOTION_BLUR_STEP));
+            SetSlider(MotionBlurSlider, MotionBlurValue, mbSteps, mbSteps.ToString());
+            Select(AOCombo, s.AO ? 1 : 0);
+            SetSlider(AORadiusSlider, AORadiusValue, s.AORadius, s.AORadius.ToString("0.0#"));
+            SetSlider(AOIntensitySlider, AOIntensityValue, s.AOIntensity, s.AOIntensity.ToString("0.0#"));
+
+            // world
+            Select(SurroundingCombo, s.SurroundingLotMode);
+
+            // debug
+            Select(BufferViewCombo, s.VelocityDebug ? (s.VelocityDebugDepth ? VIEW_DEPTH : VIEW_VELOCITY) : 0);
+            Select(TAADebugCombo, s.TAADebug ? 1 : 0);
+
+            UpdateModeText(GraphicsModeControl.Mode);
             InternalChange = false;
+            if (CurrentPage != null) LayoutPage(CurrentPage); // sub-rows follow their parents
         }
 
         public override void Removed()

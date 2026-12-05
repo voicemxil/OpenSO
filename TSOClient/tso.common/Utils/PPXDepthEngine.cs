@@ -24,6 +24,18 @@ namespace FSO.Common.Utils
         private static SpriteBatch SB;
         public static float SSAA = 1f; //render scale: >1 supersample (downsample resolve), <1 upscale, 1 native
         public static int MSAA = 0;
+        // Dynamic resolution multiplier on the user's render scale (DynamicResolution sets it; 1 = off).
+        // Folded into SSAA by World.ChangeAAMode / ConfigureCityAA via ApplyDynamicScale.
+        public static float DynamicScale = 1f;
+        // true while the active presenter's config actually renders at SSAA (3D lot / 3D city), so the
+        // dynamic-resolution controller doesn't chase frame times on screens the scale can't affect
+        public static bool DynamicScaleApplies;
+        public static float ApplyDynamicScale(float userScale)
+        {
+            if (DynamicScale >= 0.999f) return userScale;
+            // never below 0.5x (or the user's own scale if they already run lower)
+            return System.Math.Max(userScale * DynamicScale, System.Math.Min(userScale, 0.5f));
+        }
         // current frame's TAA jitter (NDC), published by World.PreDraw; lets draws without a WorldState
         // (sky dome) un-jitter their motion vectors
         public static Vector2 TAAJitterNDC = Vector2.Zero;
