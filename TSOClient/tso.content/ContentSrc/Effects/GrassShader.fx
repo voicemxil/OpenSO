@@ -1091,6 +1091,7 @@ technique DrawBaseWithVelocity
 #endif;
     }
     // Parallax passes are the stock ones (no velocity output); present so pass indices match DrawBase.
+#if !SIMPLE
 	pass RoofParallax3D
 	{
 #if SM4
