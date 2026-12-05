@@ -10,13 +10,19 @@ namespace FSO.Client
         public override string HeadingComment => "OpenSO Settings File. Properties are self explanatory.";
         private static GlobalSettings defaultInstance;
 
+        /// <summary>True when there was no config.ini at startup (first launch of a fresh install).</summary>
+        public static bool IsNewInstall { get; private set; }
+
         public static GlobalSettings Default
         {
             get
             {
                 if (defaultInstance == null)
                 {
-                    defaultInstance = new GlobalSettings(Path.Combine(FSOEnvironment.UserDir, "config.ini"));
+                    var path = Path.Combine(FSOEnvironment.UserDir, "config.ini");
+                    // no config yet: a brand-new install (TSOGame picks a graphics preset by hardware)
+                    IsNewInstall = !File.Exists(path);
+                    defaultInstance = new GlobalSettings(path);
                     if (defaultInstance.DPIScaleFactor > 4 || defaultInstance.DPIScaleFactor == 0)
                         defaultInstance.DPIScaleFactor = 1; //sanity check
                     if (defaultInstance.ChatWindowsOpacity == 0 || defaultInstance.ChatWindowsOpacity > 1)

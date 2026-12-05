@@ -53,6 +53,8 @@ namespace FSO.IDE
             }
 
             if (!FSOProgram.InitWithArguments(args)) return;
+            // after InitWithArguments: needs MonoGame.Framework, which it makes loadable (see VistaHook)
+            FSO.Windows.Rendering.Vista.VistaHook.Register();
             (new VolcanicStartProxy()).Start(args);
         }
     }

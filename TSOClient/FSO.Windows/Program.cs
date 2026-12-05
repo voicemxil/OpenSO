@@ -24,6 +24,8 @@ namespace FSO.Windows
 
             if ((new FSOProgram()).InitWithArguments(args))
             {
+                // after InitWithArguments: needs MonoGame.Framework, which it makes loadable (see VistaHook)
+                if (OperatingSystem.IsWindows()) Rendering.Vista.VistaHook.Register();
                 var startProxy = new GameStartProxy();
                 startProxy.Start(UseDX);
             }

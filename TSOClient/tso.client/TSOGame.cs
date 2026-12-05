@@ -285,6 +285,17 @@ namespace FSO.Client
                 settings.GraphicsHeight = (int)(GraphicsDevice.Viewport.Height / FSOEnvironment.DPIScaleFactor);
             }
 
+            // a fresh install starts on the graphics preset its GPU should hold (never Ultra or Battery
+            // Saver); existing configs are left alone and show as Custom unless they match a preset
+            if (GlobalSettings.IsNewInstall)
+            {
+                var gpu = Utils.GraphicsPresets.QueryGPUName(GraphicsDevice);
+                var preset = Utils.GraphicsPresets.PickForHardware(gpu);
+                Utils.GraphicsPresets.Write(settings, preset);
+                settings.Save();
+                Console.WriteLine($"Graphics preset for new install: {preset} (GPU: {gpu ?? "unknown"})");
+            }
+
             //manage settings
             if (settings.LightingMode == -1)
             {

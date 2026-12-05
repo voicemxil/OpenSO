@@ -463,6 +463,13 @@ namespace FSO.Common.Utils
         /// change the layout signature in TemporalHistoryState can't observe).</summary>
         public static void InvalidateTAAHistory(string reason) => TAAHistory.Invalidate(reason);
         public static RenderTarget2D GetHistoryPrev() => TAAHistory.Prev;
+        /// <summary>
+        /// The temporal resolve has the history it needs: the Cosmic ping-pong is allocated, or an
+        /// external resolve (Vista V3) keeps its own and is ready to run. Gates the projection jitter.
+        /// </summary>
+        public static bool TemporalHistoryReady => TAAHistory.External
+            ? FSO.Common.Rendering.VistaUpscaler.Ready(GD)
+            : TAAHistory.Prev != null;
         public static RenderTarget2D GetHistoryCurr() => TAAHistory.Curr;
         public static RenderTarget2D GetMetaPrev() => TAAHistory.MetaPrev;
         public static RenderTarget2D GetMetaCurr() => TAAHistory.MetaCurr;

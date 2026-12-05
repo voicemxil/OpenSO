@@ -1468,7 +1468,7 @@ namespace FSO.Client.Rendering.City
             // is un-jittered, so the velocity buffer is jitter-free - JitterDeltaUV must stay zero or
             // TAAResolve would double-correct.
             bool cityTAA = usePPX && FSO.Common.Utils.PPXDepthEngine.TAAFunc != null
-                           && FSO.Common.Utils.PPXDepthEngine.GetHistoryPrev() != null;
+                           && FSO.Common.Utils.PPXDepthEngine.TemporalHistoryReady;
             Vector2 ndcJitter = Vector2.Zero;
             if (cityTAA)
             {
