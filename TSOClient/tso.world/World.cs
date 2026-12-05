@@ -1261,12 +1261,10 @@ namespace FSO.LotView
             scale = PPXDepthEngine.ApplyDynamicScale(scale);
             _AppliedDynamicScale = PPXDepthEngine.DynamicScale;
             bool taaOn = TaaCapable(cfg) && State.CameraMode == CameraRenderMode._3D;
-            // AO supersedes MSAA for the same reason, plus cost: a multisampled fp32 G-buffer is heavy,
-            // and its resolve averages depth/normals across silhouettes exactly where the AO estimator
-            // needs clean edges. Same predicate as the AO wiring below.
-            bool aoOn = cfg.AO && cfg.AOIntensity > 0f && WorldContent.SSAO != null
+            // AO reads the single-sampled prepass targets, so unlike TAA it leaves MSAA alone.
+            bool aoOn = cfg.AO && cfg.AOIntensity > 0f && WorldContent.GTAO != null
                         && FSOEnvironment.Enable3D && State.CameraMode == CameraRenderMode._3D;
-            if (taaOn || aoOn) msaa = 0;
+            if (taaOn) msaa = 0;
             // Cosmic TAAU: the TAA resolve replaces EASU as the render-scale<1 upscaler. Must be set BEFORE
             // EnableHistoryTargets below (it sizes history to the native grid in TAAU mode).
             // Supported on ALL backends: DirectX runs TAA_Core's TAAU reconstruction; GL runs TAALite,
@@ -1340,9 +1338,8 @@ namespace FSO.LotView
 
             if (lastm != PPXDepthEngine.MSAA || lasts != PPXDepthEngine.SSAA) PPXDepthEngine.InitScreenTargets();
 
-            // SSAO (Scalable Ambient Obscurance, SSAO.fx/AOPass.cs): aoOn decided above (it strips MSAA).
-            // The velocity predicate below includes it so the G-buffer allocates at the right precision
-            // (fp32 depth, never multisampled) on the first pass.
+            // Ambient occlusion (XeGTAO.fx / AOPass.cs): aoOn decided above. The velocity predicate below
+            // includes it so the prepass target allocates at the right precision (fp32 depth) on the first pass.
             PPXDepthEngine.AOPreciseDepth = aoOn;
 
             // velocity buffer for TAA / per-pixel motion blur / AO depth; 3D only, freed when all are off
