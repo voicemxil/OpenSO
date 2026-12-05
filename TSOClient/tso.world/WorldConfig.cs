@@ -50,6 +50,7 @@ namespace FSO.LotView
         public int MSAA = 0;            //hardware MSAA samples: 0/2/4/8
         public int SuperSampling = 1;   //legacy supersample factor: 1 (off) or 2; superseded by RenderScale
         public float RenderScale = 1f;  //render scale: <1 upscale (FSR/EASU), 1 native, >1 supersample
+        public float OutputScale = 1f;  //temporal AA output as a fraction of the window (<= 1); the post chain runs there, then a spatial upscale
         public int PostAA = 0;          //0=Off, 1=FXAA, 2=SMAA-Low, 3=SMAA-High (post-process shader pass)
         public int Sharpen = 0;         //0=Bilinear, 1=FSR (EASU+RCAS) resolve
         public float SharpenAmount = 0.25f;
@@ -69,7 +70,7 @@ namespace FSO.LotView
         public bool VelocityDebug = false;  //diagnostic: visualize MRT1 velocity buffer to screen (3D only)
         public bool VelocityDebugDepth = false; //diagnostic: velocity debug shows packed DEPTH (v.b) instead of hue
         public bool TAADebug = false;       //diagnostic: TAA meta/trust debug view (TAA dropdown "On + Debug")
-        public int Upscaler = 1;            //render scale < 1 upscaler: 0 = FSR 1 (EASU), 1 = Cosmic TAAU (needs TAA on), 2 = sharp bilinear
+        public int Upscaler = 0;            //spatial upscaler (to the window): 0 = FSR 1 (EASU), 2 = sharp bilinear. Temporal upscaling is part of TAA now.
 
         public bool Directional = true;
         public bool Complex = false;
