@@ -1,6 +1,7 @@
 ﻿using FSO.Client.UI.Controls;
 using FSO.Client.UI.Framework;
 using FSO.Files;
+using FSO.Common.Rendering.Framework.Model;
 using Microsoft.Xna.Framework;
 using System;
 using System.Collections.Generic;
@@ -14,6 +15,8 @@ namespace FSO.Client.UI.Hints
         public int HintNumber = 0;
         public string OKText;
         public bool Dead;
+        /// <summary>The window size this hint was last centred in.</summary>
+        private Point CentredIn;
 
         public UIButton PrevButton;
         public UIButton NextButton;
@@ -120,6 +123,23 @@ namespace FSO.Client.UI.Hints
             if (sizeBefore != null) Position += (sizeBefore.Value - Size) / 2;
             HideContainer.Y = PrevButton.Y + 5;
             HideContainer.AutoSize();
+        }
+
+        /// <summary>
+        /// Keeps the hint in the middle of the window. The first one opens during start-up, while the
+        /// window can still change size after the dialog has been placed. Only a new window size moves
+        /// it, so a hint the player has dragged stays where they put it.
+        /// </summary>
+        public override void Update(UpdateState state)
+        {
+            var screen = UIScreen.Current;
+            var window = new Point(screen.ScreenWidth, screen.ScreenHeight);
+            if (window != CentredIn)
+            {
+                CentredIn = window;
+                Position = new Vector2((int)(window.X - Size.X) / 2, (int)(window.Y - Size.Y) / 2);
+            }
+            base.Update(state);
         }
 
         public override void Removed()

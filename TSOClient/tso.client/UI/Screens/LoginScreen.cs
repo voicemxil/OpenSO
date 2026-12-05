@@ -20,12 +20,15 @@ using FSO.Common.Utils;
 using FSO.Common.Rendering.Framework.Model;
 
 using FSO.Client.UI.Archive;
+using Microsoft.Xna.Framework.Graphics;
 
 namespace FSO.Client.UI.Screens
 {
     public class LoginScreen : GameScreen, IDisposable
     {
         private UISetupBackground Background;
+        private UILoginScrim Scrim;
+        private UIImage Logo;
         public UILoginDialog LoginDialog;
         public UILoginProgress LoginProgress;
         private UILabel VersionLabel;
@@ -35,6 +38,10 @@ namespace FSO.Client.UI.Screens
         /// <summary>Height reserved for the single-line version caption. UILabel only reports a Size when
         /// one was explicitly assigned, so the bottom inset is measured from this instead.</summary>
         private const int VersionLineHeight = 14;
+        /// <summary>Inset of the sandbox button from the window's top-left corner.</summary>
+        private const int CornerMargin = 20;
+        /// <summary>Vertical space between the wordmark and the login dialog.</summary>
+        private const int LogoGap = 18;
 
         private UIAlert LastAlert;
 
@@ -60,6 +67,9 @@ namespace FSO.Client.UI.Screens
             Background = new UISetupBackground();
             this.Add(Background);
 
+            Scrim = new UILoginScrim();
+            this.Add(Scrim);
+
             /** Client version — pinned to the WINDOW's bottom-left, not to the background image.
                 The setup background is larger than the default window, so anchoring the caption inside
                 BackgroundCtnr (at a fixed y of 558) pushed it past the window edge and out of sight.
@@ -68,22 +78,21 @@ namespace FSO.Client.UI.Screens
             VersionLabel = new UILabel();
             VersionLabel.Caption = "Version " + GlobalSettings.Default.ClientVersion;
             this.Add(VersionLabel);
-            PositionVersionLabel();
+
+            Logo = new UIImage(LoadContentTexture("openso_wordmark.png"));
+            this.Add(Logo);
 
             /** Progress bar **/
             LoginProgress = new UILoginProgress();
-            LoginProgress.X = (ScreenWidth - (LoginProgress.Width + 20));
-            LoginProgress.Y = (ScreenHeight - (LoginProgress.Height + 20));
             LoginProgress.Opacity = 0.9f;
             this.Add(LoginProgress);
 
             /** Login dialog **/
             LoginDialog = new UILoginDialog(Login);
             LoginDialog.Opacity = 0.9f;
-            //Center
-            LoginDialog.X = (ScreenWidth - LoginDialog.Width) / 2;
-            LoginDialog.Y = (ScreenHeight - LoginDialog.Height) / 2;
             this.Add(LoginDialog);
+
+            PositionControls();
 
             //Add(new UIArchiveJoinDialog());
 
@@ -116,8 +125,8 @@ namespace FSO.Client.UI.Screens
             var gameplayButton = new UIButton(ui.Get("mode_sandboxbtn.png").Get(gd))
             {
                 Tooltip = GameFacade.Strings.GetString("f133", "1"),
-                Y = 10,
-                X = 10
+                Y = CornerMargin,
+                X = CornerMargin
             };
             this.Add(gameplayButton);
             gameplayButton.OnButtonClick += new ButtonClickDelegate(gameplayButton_OnButtonClick);
@@ -214,12 +223,50 @@ namespace FSO.Client.UI.Screens
         public override void GameResized()
         {
             base.GameResized();
-            PositionVersionLabel(); // re-pin: the window edge just moved
-            LoginProgress.X = (ScreenWidth - (LoginProgress.Width + 20));
-            LoginProgress.Y = (ScreenHeight - (LoginProgress.Height + 20));
+            PositionControls(); // the window edges just moved
+        }
 
-            LoginDialog.X = (ScreenWidth - LoginDialog.Width) / 2;
-            LoginDialog.Y = (ScreenHeight - LoginDialog.Height) / 2;
+        /// <summary>
+        /// Lays the screen out as a left-hand column (wordmark over the login dialog), leaving the middle and
+        /// right of the background clear, with the progress dialog in the bottom-right corner.
+        /// </summary>
+        private void PositionControls()
+        {
+            var dialogWidth = (int)LoginDialog.Width;
+            var dialogHeight = (int)LoginDialog.Height;
+            var progressWidth = (int)LoginProgress.Width;
+
+            // Indent the column proportionally, but give the space back on narrow windows so that it
+            // doesn't run under the progress dialog.
+            var beforeProgress = ScreenWidth - (progressWidth + CornerMargin * 2) - dialogWidth;
+            var columnX = Math.Max(CornerMargin, Math.Min((int)(ScreenWidth * 0.09f), beforeProgress));
+
+            var logoTex = Logo.Texture;
+            var logoHeight = dialogWidth * logoTex.Height / logoTex.Width;
+            var columnHeight = logoHeight + LogoGap + dialogHeight;
+            // Too short a window for both: keep the dialog, drop the wordmark.
+            Logo.Visible = ScreenHeight >= columnHeight + CornerMargin * 6;
+            if (!Logo.Visible) columnHeight = dialogHeight;
+            var columnY = Math.Max(0, (ScreenHeight - columnHeight) / 2);
+
+            Logo.SetSize(dialogWidth, logoHeight);
+            Logo.X = columnX;
+            Logo.Y = columnY;
+
+            LoginDialog.X = columnX;
+            LoginDialog.Y = columnY + columnHeight - dialogHeight;
+
+            LoginProgress.X = ScreenWidth - (progressWidth + CornerMargin);
+            LoginProgress.Y = ScreenHeight - ((int)LoginProgress.Height + CornerMargin);
+
+            Scrim.SolidWidth = columnX + dialogWidth / 2;
+            PositionVersionLabel();
+        }
+
+        private static Texture2D LoadContentTexture(string name)
+        {
+            using (var stream = File.Open(Path.Combine(FSOEnvironment.ContentDir, name), FileMode.Open, FileAccess.Read, FileShare.Read))
+                return ImageLoader.FromStream(GameFacade.GraphicsDevice, stream);
         }
 
         public void Dispose()
