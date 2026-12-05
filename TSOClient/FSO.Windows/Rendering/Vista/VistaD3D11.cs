@@ -19,12 +19,12 @@ namespace FSO.Windows.Rendering.Vista
     /// (MonoGame render targets lack the unordered-access bind flag). The result is copied into a
     /// MonoGame render target so the rest of the post chain stays unchanged.
     ///
-    /// Per frame: InputCS (adapt engine color/velocity) -> PrepCS -> ResolveCS (vista3.hlsl, verbatim)
-    /// -> OutputCS (back to gamma-encoded RGBA8) -> CopyResource into the output target.
+    /// Per frame: PrepCS -> ResolveCS (vista3.hlsl built with VISTA3_OPENSO, which reads the engine's gamma
+    /// colour and velocity MRT directly and writes gamma RGBA8) -> CopyResource into the output target.
     /// </summary>
     public sealed class VistaD3D11 : IVistaBackend
     {
-        // depth range used to encode (VistaIO InputCS) and decode (vista3 LinearDepth) the same way;
+        // depth range used to encode (vista3 LoadInputDepth) and decode (vista3 LinearDepth) the same way;
         // only relative depth reaches Vista's tests, so these needn't match the camera. FAR_Z is where the
         // sky and empty pixels land: far past the 800-unit range geometry can write, so a silhouette
         // against the sky always reads as a large depth step (disocclusion) even at the horizon.
@@ -35,15 +35,14 @@ namespace FSO.Windows.Rendering.Vista
         private readonly D3D.DeviceContext Context;
         private readonly MethodInfo GetNativeTexture, GetNativeSRV;
 
-        private D3D.ComputeShader InputCS, PrepCS, ResolveCS, OutputCS;
-        private readonly D3D.Buffer VistaCB, IOCB;
-        private readonly D3D.SamplerState Linear, Point;
+        private D3D.ComputeShader PrepCS, ResolveCS;
+        private readonly D3D.Buffer VistaCB;
+        private readonly D3D.SamplerState Linear;
 
         private readonly Tex[] HistColor = { new Tex(), new Tex() };
         private readonly Tex[] HistStat = { new Tex(), new Tex() };
         private readonly Tex[] Obs = { new Tex(), new Tex() };
-        private readonly Tex Evidence = new Tex(), InColor = new Tex(), InMotion = new Tex(), InDepth = new Tex();
-        private readonly Tex Result = new Tex(), ResultLdr = new Tex();
+        private readonly Tex Evidence = new Tex(), Result = new Tex();
         private int Current;
         private float PrevJitterX, PrevJitterY;
 
@@ -108,20 +107,9 @@ namespace FSO.Windows.Rendering.Vista
 
             VistaCB = new D3D.Buffer(Device, Marshal.SizeOf<VistaConstants>(), D3D.ResourceUsage.Default,
                 D3D.BindFlags.ConstantBuffer, D3D.CpuAccessFlags.None, D3D.ResourceOptionFlags.None, 0);
-            IOCB = new D3D.Buffer(Device, Marshal.SizeOf<IOConstants>(), D3D.ResourceUsage.Default,
-                D3D.BindFlags.ConstantBuffer, D3D.CpuAccessFlags.None, D3D.ResourceOptionFlags.None, 0);
             Linear = new D3D.SamplerState(Device, new D3D.SamplerStateDescription
             {
                 Filter = D3D.Filter.MinMagMipLinear,
-                AddressU = D3D.TextureAddressMode.Clamp,
-                AddressV = D3D.TextureAddressMode.Clamp,
-                AddressW = D3D.TextureAddressMode.Clamp,
-                ComparisonFunction = D3D.Comparison.Never,
-                MaximumLod = float.MaxValue,
-            });
-            Point = new D3D.SamplerState(Device, new D3D.SamplerStateDescription
-            {
-                Filter = D3D.Filter.MinMagMipPoint,
                 AddressU = D3D.TextureAddressMode.Clamp,
                 AddressV = D3D.TextureAddressMode.Clamp,
                 AddressW = D3D.TextureAddressMode.Clamp,
@@ -139,16 +127,11 @@ namespace FSO.Windows.Rendering.Vista
             try
             {
                 string vista = LoadSource("vista3.hlsl");
-                string io = LoadSource("VistaIO.hlsl");
-                var prep = VistaShaderCompiler.Compile(vista, "vista3.hlsl", "PrepCS", ("VISTA3_PREP", "1"));
-                var resolve = VistaShaderCompiler.Compile(vista, "vista3.hlsl", "ResolveCS");
-                var input = VistaShaderCompiler.Compile(io, "VistaIO.hlsl", "InputCS", ("VISTA_IO_INPUT", "1"));
-                var output = VistaShaderCompiler.Compile(io, "VistaIO.hlsl", "OutputCS", ("VISTA_IO_OUTPUT", "1"));
+                var prep = VistaShaderCompiler.Compile(vista, "vista3.hlsl", "PrepCS", ("VISTA3_PREP", "1"), ("VISTA3_OPENSO", "1"));
+                var resolve = VistaShaderCompiler.Compile(vista, "vista3.hlsl", "ResolveCS", ("VISTA3_OPENSO", "1"));
                 if (_Disposed) return;
                 PrepCS = new D3D.ComputeShader(Device, prep);
                 ResolveCS = new D3D.ComputeShader(Device, resolve);
-                InputCS = new D3D.ComputeShader(Device, input);
-                OutputCS = new D3D.ComputeShader(Device, output);
                 _Status = "ready";
                 _Ready = true;
                 Console.WriteLine("Vista V3 ready (shaders compiled or loaded from ShaderCache)");
@@ -204,8 +187,7 @@ namespace FSO.Windows.Rendering.Vista
                         HistColor[i].Ensure(Device, dw, dh, DXGI.Format.R16G16B16A16_Float);
                         HistStat[i].Ensure(Device, dw, dh, DXGI.Format.R16G16B16A16_Float);
                     }
-                    Result.Ensure(Device, dw, dh, DXGI.Format.R16G16B16A16_Float);
-                    ResultLdr.Ensure(Device, dw, dh, DXGI.Format.R8G8B8A8_UNorm);
+                    Result.Ensure(Device, dw, dh, DXGI.Format.R8G8B8A8_UNorm); // gamma-encoded, like the engine's targets
                 }
                 if (renderResize)
                 {
@@ -216,9 +198,6 @@ namespace FSO.Windows.Rendering.Vista
                     }
                     Evidence.Ensure(Device, rw, rh, DXGI.Format.R16G16B16A16_Float);
                     Context.ClearUnorderedAccessView(Evidence.UAV, new SharpDX.Mathematics.Interop.RawVector4(0, 0, 0, 0));
-                    InColor.Ensure(Device, rw, rh, DXGI.Format.R16G16B16A16_Float);
-                    InMotion.Ensure(Device, rw, rh, DXGI.Format.R16G16_Float);
-                    InDepth.Ensure(Device, rw, rh, DXGI.Format.R32_Float);
                 }
                 bool reset = displayResize || f.Reset;
 
@@ -234,23 +213,6 @@ namespace FSO.Windows.Rendering.Vista
                 long cpuStart = Timer != null ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
                 Timer?.Begin(Context);
 
-                // Pass 0: engine inputs -> Vista inputs (render res)
-                var io = new IOConstants
-                {
-                    SizeX = rw, SizeY = rh, InvSizeX = 1f / rw, InvSizeY = 1f / rh,
-                    DepthScale = f.VelocityDepthScale, NearZ = NEAR_Z, FarZ = FAR_Z,
-                };
-                Context.UpdateSubresource(ref io, IOCB);
-                cs.Set(InputCS);
-                cs.SetConstantBuffer(0, IOCB);
-                cs.SetSampler(0, Point);
-                cs.SetShaderResources(0, new[] { colorSRV, velocitySRV });
-                cs.SetUnorderedAccessViews(0, new[] { InColor.UAV, InMotion.UAV, InDepth.UAV });
-                Context.Dispatch((rw + 7) / 8, (rh + 7) / 8, 1);
-                cs.SetShaderResources(0, NoSRVs(2));
-                cs.SetUnorderedAccessViews(0, NoUAVs(3));
-                Timer?.Stamp(Context, 1);
-
                 // Vista constants (Vista3Constants in vista3.hlsl)
                 var k = Tuned;
                 k.RenderX = rw; k.RenderY = rh; k.DisplayX = dw; k.DisplayY = dh;
@@ -262,6 +224,8 @@ namespace FSO.Windows.Rendering.Vista
                 k.PreExposure = 1f; k.NearZ = NEAR_Z; k.FarZ = FAR_Z;
                 k.Reset = reset ? 1u : 0u;
                 k.ReactiveAmount = 0f; // no reactive mask
+                // velocity grid / colour grid: 1, except under supersampling (colour downsampled to native)
+                k.Pad0 = (float)f.Velocity.Width / rw;
                 Context.UpdateSubresource(ref k, VistaCB);
                 PrevJitterX = f.Jitter.X; PrevJitterY = f.Jitter.Y;
 
@@ -269,37 +233,27 @@ namespace FSO.Windows.Rendering.Vista
                 cs.Set(PrepCS);
                 cs.SetConstantBuffer(0, VistaCB);
                 cs.SetSampler(0, Linear);
-                cs.SetShaderResources(0, new[] { InColor.SRV, InDepth.SRV, InMotion.SRV, null,
+                // t0 engine colour, t1 unused, t2 engine velocity (VISTA3_OPENSO), t3 no reactive mask
+                cs.SetShaderResources(0, new[] { colorSRV, null, velocitySRV, null,
                     HistColor[prev].SRV, HistStat[prev].SRV, Obs[prev].SRV });
                 cs.SetUnorderedAccessViews(0, new[] { Evidence.UAV, Obs[Current].UAV });
                 Context.Dispatch((rw + 7) / 8, (rh + 7) / 8, 1);
                 cs.SetUnorderedAccessViews(0, NoUAVs(2));
-                Timer?.Stamp(Context, 2);
+                Timer?.Stamp(Context, 1);
 
                 // Pass 2: ResolveCS (display res)
                 cs.Set(ResolveCS);
-                cs.SetShaderResources(0, new[] { InColor.SRV, InDepth.SRV, InMotion.SRV, null,
+                cs.SetShaderResources(0, new[] { colorSRV, null, velocitySRV, null,
                     HistColor[prev].SRV, HistStat[prev].SRV, Obs[prev].SRV, Evidence.SRV });
                 cs.SetUnorderedAccessViews(0, new[] { Result.UAV, HistColor[Current].UAV, HistStat[Current].UAV });
                 Context.Dispatch((dw + 7) / 8, (dh + 7) / 8, 1);
                 cs.SetShaderResources(0, NoSRVs(8));
                 cs.SetUnorderedAccessViews(0, NoUAVs(3));
-                Timer?.Stamp(Context, 3);
-
-                // Pass 3: linear result -> gamma-encoded RGBA8, then into the engine's target
-                io.SizeX = dw; io.SizeY = dh; io.InvSizeX = 1f / dw; io.InvSizeY = 1f / dh;
-                Context.UpdateSubresource(ref io, IOCB);
-                cs.Set(OutputCS);
-                cs.SetConstantBuffer(0, IOCB);
-                cs.SetShaderResource(2, Result.SRV);
-                cs.SetUnorderedAccessView(0, ResultLdr.UAV);
-                Context.Dispatch((dw + 7) / 8, (dh + 7) / 8, 1);
-                cs.SetShaderResource(2, null);
-                cs.SetUnorderedAccessView(0, null);
                 cs.Set(null);
-                Timer?.Stamp(Context, 4);
-                Context.CopyResource(ResultLdr.Texture, outputTex);
-                Timer?.Stamp(Context, 5);
+                Timer?.Stamp(Context, 2);
+                // into the engine's render target (MonoGame targets can't be bound for unordered access)
+                Context.CopyResource(Result.Texture, outputTex);
+                Timer?.Stamp(Context, 3);
 
                 Context.OutputMerger.SetRenderTargets(savedDSV, savedRTVs);
                 savedDSV?.Dispose();
@@ -333,21 +287,20 @@ namespace FSO.Windows.Rendering.Vista
             foreach (var t in HistColor) t.Dispose();
             foreach (var t in HistStat) t.Dispose();
             foreach (var t in Obs) t.Dispose();
-            Evidence.Dispose(); InColor.Dispose(); InMotion.Dispose(); InDepth.Dispose();
-            Result.Dispose(); ResultLdr.Dispose();
-            InputCS?.Dispose(); PrepCS?.Dispose(); ResolveCS?.Dispose(); OutputCS?.Dispose();
-            VistaCB?.Dispose(); IOCB?.Dispose(); Linear?.Dispose(); Point?.Dispose();
+            Evidence.Dispose(); Result.Dispose();
+            PrepCS?.Dispose(); ResolveCS?.Dispose();
+            VistaCB?.Dispose(); Linear?.Dispose();
             Timer?.Dispose();
         }
 
         /// <summary>
         /// D3D11 timestamp queries around each pass, read back a few frames later without stalling.
-        /// Stamps: 0 start, 1 InputCS, 2 PrepCS, 3 ResolveCS, 4 OutputCS, 5 CopyResource.
+        /// Stamps: 0 start, 1 PrepCS, 2 ResolveCS, 3 CopyResource.
         /// </summary>
         private sealed class GpuTimer : IDisposable
         {
-            private const int RING = 6, STAMPS = 6, REPORT_EVERY = 120;
-            private static readonly string[] PassNames = { "input", "prep", "resolve", "output", "copy" };
+            private const int RING = 6, STAMPS = 4, REPORT_EVERY = 120;
+            private static readonly string[] PassNames = { "prep", "resolve", "copy" };
             private readonly D3D.Query[] Disjoint = new D3D.Query[RING];
             private readonly D3D.Query[,] Stamps = new D3D.Query[RING, STAMPS];
             private readonly long[] CpuTicks = new long[RING];
@@ -386,20 +339,20 @@ namespace FSO.Windows.Rendering.Vista
                 for (int k = 0; k < RING - 1; k++) Collect(ctx, (Slot + k) % RING, wait: false);
             }
 
+            // A frame counts only once its disjoint query AND every timestamp have answered: drivers can
+            // answer the disjoint query first, and dropping the frame then lost most samples at high
+            // resolution. wait = block until it has (only for a slot about to be reused).
             private void Collect(D3D.DeviceContext ctx, int i, bool wait = true)
             {
                 if (!Pending[i]) return;
-                var flags = D3D.AsynchronousFlags.DoNotFlush;
-                if (!ctx.GetData(Disjoint[i], flags, out D3D.QueryDataTimestampDisjoint dj))
-                {
-                    if (!wait) return;
-                    while (!ctx.GetData(Disjoint[i], D3D.AsynchronousFlags.None, out dj)) { }
-                }
-                Pending[i] = false;
-                if (dj.Disjoint || dj.Frequency == 0) return;
+                var flags = wait ? D3D.AsynchronousFlags.None : D3D.AsynchronousFlags.DoNotFlush;
+                D3D.QueryDataTimestampDisjoint dj;
+                while (!ctx.GetData(Disjoint[i], flags, out dj)) if (!wait) return;
                 var t = new long[STAMPS];
                 for (int j = 0; j < STAMPS; j++)
-                    if (!ctx.GetData(Stamps[i, j], D3D.AsynchronousFlags.None, out t[j])) return;
+                    while (!ctx.GetData(Stamps[i, j], flags, out t[j])) if (!wait) return;
+                Pending[i] = false;
+                if (dj.Disjoint || dj.Frequency == 0) return;
                 double toMs = 1000.0 / dj.Frequency;
                 for (int j = 0; j < STAMPS - 1; j++) SumMs[j] += (t[j + 1] - t[j]) * toMs;
                 double total = (t[STAMPS - 1] - t[0]) * toMs;
@@ -495,17 +448,8 @@ namespace FSO.Windows.Rendering.Vista
                 // small scale) normalises its change score down, so shading changes there were
                 // detected too late and left faint ghosts; 1.25 flushes them sooner.
                 ChangeStrength = 1.25f, BiasRate = 0.015f, LockDecay = 0.9f, EdgeSeed = 1f,
-                ReactiveAmount = 1f, Pad0 = 0f,
+                ReactiveAmount = 1f, Pad0 = 1f,
             };
-        }
-
-        // cbuffer VistaIOConstants (VistaIO.hlsl), 2 x 16 bytes
-        [StructLayout(LayoutKind.Sequential)]
-        private struct IOConstants
-        {
-            public int SizeX, SizeY;
-            public float InvSizeX, InvSizeY;
-            public float DepthScale, NearZ, FarZ, Pad0;
         }
     }
 

@@ -1,6 +1,8 @@
 // VISTA v3: lean two-pass analytical temporal upscaler & anti-aliasing core.
-// OpenSO copy of Prism-Reconstruction-Lab PrismLab/shaders/vista3.hlsl @ 0c6417fb, with two local
-// changes marked "OpenSO:" in PrepCS (still-surface disocclusion for slow movers at high frame rates).
+// OpenSO copy of Prism-Reconstruction-Lab PrismLab/shaders/vista3.hlsl @ 0c6417fb. Local changes are
+// marked "OpenSO:": still-surface disocclusion for slow movers at high frame rates (PrepCS), and, under
+// VISTA3_OPENSO, reading the engine's own targets directly (gamma RGBA8 colour + velocity MRT) and
+// writing gamma RGBA8 output, instead of separate adapter passes. Without the define it is upstream's I/O.
 //
 // Pass 1 — PrepCS (render resolution, 8x8 TG, 12x12 LDS = 6.19 KiB, single barrier):
 //   * Converts linear HDR to soft-knee accumulation space (K = 4) and exact [0, 1)
@@ -45,9 +47,16 @@ cbuffer Vista3Constants : register(b0)
     float ReactiveAmount, Pad0;
 };
 
+#ifdef VISTA3_OPENSO
+// OpenSO: the engine's scene colour (gamma-encoded RGBA8) and velocity MRT (rg = current - previous in
+// UV, un-jittered; b = linear view distance / 800, the sky writes exactly 1). t1 is unused.
+Texture2D<float4> InputColor   : register(t0);
+Texture2D<float4> InputVel     : register(t2);
+#else
 Texture2D<float4> InputColor   : register(t0);
 Texture2D<float>  InputDepth   : register(t1);
 Texture2D<float2> InputMotion  : register(t2);
+#endif
 Texture2D<float>  ReactiveMask : register(t3);
 Texture2D<float4> HistColor    : register(t4); // rgb: ToAccum(K=4), a: accumulated sample mass M
 Texture2D<float4> HistStat     : register(t5); // x: resample blur, y: lock, z: display-res jitter bias, w: raw signed luma residual
@@ -93,6 +102,42 @@ float3 FromYCoCg(float3 c)
 
 // Reverse-Z device depth (1 at NearZ, 0 at FarZ) -> linear view distance.
 float LinearDepth(float d) { return NearZ * FarZ / (NearZ + d * (FarZ - NearZ)); }
+
+// Input fetches (render-grid texel q). Upstream reads the bound textures as is.
+#ifdef VISTA3_OPENSO
+// OpenSO: decode the engine's targets inline.
+// Pad0 carries the velocity-grid / colour-grid ratio: 1, except under supersampling, where colour has
+// been downsampled to native while velocity stays at the render resolution.
+int2 VelTexel(int2 q) { return int2((float2(q) + 0.5) * Pad0); }
+float3 SrgbToLinear(float3 c)
+{
+    float3 lo = c / 12.92;
+    float3 hi = pow(max((c + 0.055) / 1.055, 0.0), 2.4);
+    return float3(c.r <= 0.04045 ? lo.r : hi.r, c.g <= 0.04045 ? lo.g : hi.g, c.b <= 0.04045 ? lo.b : hi.b);
+}
+float3 LinearToSrgb(float3 c)
+{
+    float3 lo = c * 12.92;
+    float3 hi = 1.055 * pow(max(c, 0.0), 1.0 / 2.4) - 0.055;
+    return float3(c.r <= 0.0031308 ? lo.r : hi.r, c.g <= 0.0031308 ? lo.g : hi.g, c.b <= 0.0031308 ? lo.b : hi.b);
+}
+float3 LoadInputColor(int2 q) { return SrgbToLinear(saturate(InputColor[q].rgb)); }
+// Linear distance / 800 -> reverse-Z device depth (the inverse of LinearDepth). The sky (b == 1) and
+// unwritten pixels (0) go to d = 0, i.e. FarZ, far past anything geometry can write, so silhouettes
+// against the sky always read as a large depth step. The next fp16 value below 1 is 0.99951.
+float LoadInputDepth(int2 q)
+{
+    float b = InputVel[VelTexel(q)].b;
+    if (b <= 1e-6 || b >= 0.9999) return 0.0;
+    float z = b * 800.0;
+    return saturate((NearZ * FarZ / max(z, NearZ) - NearZ) / (FarZ - NearZ));
+}
+float2 LoadInputMotion(int2 q) { return InputVel[VelTexel(q)].rg; }
+#else
+float3 LoadInputColor(int2 q) { return InputColor[q].rgb; }
+float LoadInputDepth(int2 q) { return InputDepth[q]; }
+float2 LoadInputMotion(int2 q) { return InputMotion[q]; }
+#endif
 
 float DecodeObsPeak(uint packedY)  { return float((packedY >> 13) & 1023u) / 1023.0; }
 float DecodeObsSpeed(uint packedY) { return exp2(float((packedY >> 24) & 127u) / 16.0) - 1.0; }
@@ -143,12 +188,12 @@ void PrepCS(uint3 tid : SV_DispatchThreadID, uint3 gid : SV_GroupID, uint lane :
     {
         int2 loc = int2(i % 12u, i / 12u);
         int2 q = clamp(origin + loc, 0, Render - 1);
-        float3 hdr = max(0.0, InputColor[q].rgb * invPreExp);
+        float3 hdr = max(0.0, LoadInputColor(q) * invPreExp);
         float3 tone = AccumToTone(ToAccum(hdr));
         float3 ycc = ToYCoCg(tone);
-        float rawD = InputDepth[q];
+        float rawD = LoadInputDepth(q);
         float z = LinearDepth(rawD);
-        float2 vel = InputMotion[q] * MotionPixels;
+        float2 vel = LoadInputMotion(q) * MotionPixels;
 
         PrepZ[i] = z;
         PrepYcc[i] = ycc;
@@ -1116,7 +1161,7 @@ void PrepCS(uint3 tid : SV_DispatchThreadID, uint3 gid : SV_GroupID, uint lane :
     {
         uint qPeak = min(1023u, uint(round(saturate(nextPeak) * 1023.0)));
         uint qSpd  = min(127u, uint(round(16.0 * log2(1.0 + curSpd))));
-        NextObsOut[p] = uint2(asuint(InputDepth[p]), (nextScroll & 63u) | ((nextMixMem & 127u) << 6) | (qPeak << 13) | (1u << 23) | (qSpd << 24));
+        NextObsOut[p] = uint2(asuint(LoadInputDepth(p)), (nextScroll & 63u) | ((nextMixMem & 127u) << 6) | (qPeak << 13) | (1u << 23) | (qSpd << 24));
     }
 
     float auxW = translucent > 0.005 ? -translucent : (curSpd >= 0.25 ? motionNoise : staticMix);
@@ -1128,7 +1173,11 @@ void PrepCS(uint3 tid : SV_DispatchThreadID, uint3 gid : SV_GroupID, uint lane :
 // PASS 2: ResolveCS (display resolution, 8x8 tile, compact 14x14 LDS < 8 KiB)
 // ===========================================================================
 
+#ifdef VISTA3_OPENSO
+RWTexture2D<unorm float4> Output : register(u0); // OpenSO: gamma-encoded RGBA8
+#else
 RWTexture2D<float4> Output    : register(u0);
+#endif
 RWTexture2D<float4> NextColor : register(u1);
 RWTexture2D<float4> NextStat  : register(u2);
 
@@ -1321,9 +1370,9 @@ void ResolveCS(uint3 tid : SV_DispatchThreadID, uint3 gid : SV_GroupID, uint lan
     {
         int2 loc = int2(i % uint(size.x), i / uint(size.x));
         int2 q = clamp(origin + loc, 0, Render - 1);
-        float3 hdr = max(0.0, InputColor[q].rgb * invPreExp);
-        TileAccumZ[i] = float4(ToAccum(hdr), LinearDepth(InputDepth[q]));
-        TileVel[i] = InputMotion[q] * MotionPixels;
+        float3 hdr = max(0.0, LoadInputColor(q) * invPreExp);
+        TileAccumZ[i] = float4(ToAccum(hdr), LinearDepth(LoadInputDepth(q)));
+        TileVel[i] = LoadInputMotion(q) * MotionPixels;
         TileEvid[i] = PrepEvidence[q];
     }
     GroupMemoryBarrierWithGroupSync();
@@ -1798,6 +1847,10 @@ void ResolveCS(uint3 tid : SV_DispatchThreadID, uint3 gid : SV_GroupID, uint lan
 
     NextColor[p] = float4(resolved, nextM);
     NextStat[p]  = float4(nextBlur, lockStrength, nextBias, nextResidual);
+#ifdef VISTA3_OPENSO
+    Output[p]    = float4(LinearToSrgb(saturate(FromAccum(resolved) * PreExposure)), 1.0);
+#else
     Output[p]    = float4(FromAccum(resolved) * PreExposure, 1.0);
+#endif
 }
 #endif

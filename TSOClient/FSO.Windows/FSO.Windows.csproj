@@ -43,9 +43,6 @@
     <EmbeddedResource Include="Rendering\Vista\vista3.hlsl">
       <LogicalName>Vista.vista3.hlsl</LogicalName>
     </EmbeddedResource>
-    <EmbeddedResource Include="Rendering\Vista\VistaIO.hlsl">
-      <LogicalName>Vista.VistaIO.hlsl</LogicalName>
-    </EmbeddedResource>
   </ItemGroup>
 
   <ItemGroup>
