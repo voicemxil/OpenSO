@@ -117,6 +117,10 @@ namespace FSO.Common.Audio
                         Volume = _volume,
                         Pan = _pan
                     };
+                    // MonoGame's OpenAL backend hands out audio sources from a pool and does not reset a
+                    // source's pitch when it is recycled, and a dynamic instance never sets it either. A
+                    // source last used by a pitched ambience note would play the music at that pitch.
+                    _inst.Pitch = 0f;
                     _inst.BufferNeeded += SubmitBufferAsync;
 
                     switch (_state)
