@@ -1380,6 +1380,11 @@ namespace FSO.LotView
         public static void ConfigureCityAA(GraphicsDevice gd)
         {
             PPXDepthEngine.InitGD(gd);
+            // A lot view configured the engine since the city last did. Its backbuffer can differ from
+            // what the city wants in ways the cache below cannot see (AO turns MSAA off in the lot only),
+            // and velocity targets allocated at the city's sample count beside a backbuffer at the lot's
+            // make an invalid target: the terrain then draws nothing and only the sky shows.
+            bool takeover = PPXDepthEngine.ConfigOwner != _CityTAAOwner;
             PPXDepthEngine.ConfigOwner = _CityTAAOwner;
             var cfg = WorldConfig.Current;
 
@@ -1437,7 +1442,7 @@ namespace FSO.LotView
             var bb = PPXDepthEngine.GetBackbuffer();
             int wantW = System.Math.Max(1, (int)System.Math.Round(scale * w));
             int wantH = System.Math.Max(1, (int)System.Math.Round(scale * h));
-            if (bb == null || _CityLastMSAA != msaa || _CityLastSSAA != scale || _CityLastW != w || _CityLastH != h
+            if (takeover || bb == null || _CityLastMSAA != msaa || _CityLastSSAA != scale || _CityLastW != w || _CityLastH != h
                 || bb.Width != wantW || bb.Height != wantH)
             {
                 PPXDepthEngine.InitScreenTargets();
