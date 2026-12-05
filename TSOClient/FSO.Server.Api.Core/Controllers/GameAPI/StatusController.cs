@@ -62,7 +62,7 @@ namespace FSO.Server.Api.Core.Controllers.GameAPI
                         id = shard.Id,
                         name = shard.Name,
                         status = shard.Status.ToString(),
-                        version = shard.VersionName,
+                        version = shard.VersionBranch,
                         map = shard.Map,
                         playersOnline = players,
                         lotsOnline = lotsOnline,
@@ -81,7 +81,7 @@ namespace FSO.Server.Api.Core.Controllers.GameAPI
             var model = new ServerStatusModel
             {
                 serverTime = DateTime.UtcNow,
-                gameVersion = shards.FirstOrDefault()?.VersionName,
+                gameVersion = shards.FirstOrDefault()?.VersionBranch,
                 playersOnline = totalPlayers,
                 lotsOnline = totalLots,
                 shards = shardSummaries.ToArray(),

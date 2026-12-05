@@ -7,10 +7,10 @@ namespace FSO.Common.Rendering
     {
         private static Color[] FinaleColors = new Color[]
         {
-            new Color(2, 2, 2),
-            new Color(2, 2, 2),
-            Color.Lerp(new Color(0, 0, 0), new Color(50, 70, 122)*1.25f, 0.5f),
-            new Color(70, 70, 70)*1.25f,
+            new Color(0, 0, 0),
+            new Color(0, 0, 0),
+            new Color(0, 0, 0),
+            new Color(70, 70, 70)*0.75f,//*1.25f,
             new Color(217, 109, 50), //sunrise
             new Color(255, 255, 255),
             new Color(255, 255, 255), //peak
@@ -27,6 +27,8 @@ namespace FSO.Common.Rendering
         private static double DayDuration = 0.60;
 
         private static double TargetEnd = 1.04;
+
+        private static bool FakeFinale;
 
         public static double BiasSunTime(double modTime)
         {
@@ -68,11 +70,21 @@ namespace FSO.Common.Rendering
             return intensity;
         }
 
+        public static void SetFakeFinale(bool value)
+        {
+            FakeFinale = value;
+        }
+
         public static bool IsFinale()
         {
-            var time = DateTime.UtcNow;
+            if (FakeFinale)
+            {
+                return true;
+            }
 
-            return time.Year == 2024 && time.Month == 12 && ((time.Day == 8 && time.Hour == 23) || (time.Day == 9 && time.Hour == 0));
+            var time = DateTime.UtcNow;
+            // NOTE: intentional
+            return time.Month == 12 && ((time.Day == 8 && time.Hour == 23) || (time.Day == 9 && time.Hour == 0));
         }
 
         public static float GetDarkness()
@@ -83,6 +95,21 @@ namespace FSO.Common.Rendering
         public static Color[] SwapFinaleColors(Color[] colors)
         {
             return IsFinale() ? FinaleColors : colors;
+        }
+
+        public static float GetStarMultiplier(float time)
+        {
+            if (IsFinale())
+            {
+                if (time > 0.5f)
+                {
+                    return 0;
+                }
+
+                return Math.Clamp((time - 0.002f) * 200f, 0, 1);
+            }
+
+            return 1;
         }
     }
 }

@@ -59,6 +59,10 @@ namespace FSO.SimAntics.Model
                 if (rate < 0) return rate;
                 if (LotMotives == null) LotMotives = Content.Content.Get().GlobalTuning.EntriesByName["lotmotives"];
                 if (vm.TSOState.PropertyCategory == 4 && type > 0) rate = (rate * 3) / 2; //1.5x gain multiplier on services lots
+                //server tunable: fso_tuning row ("motives", 0, 0) multiplies how fast needs fill from objects.
+                //absent row = stock speed. clients must run this code too, so only set it once they have updated.
+                var gainMul = vm.Tuning?.GetTuning("motives", 0, 0);
+                if (gainMul != null && gainMul.Value > 0) rate = (int)(((long)rate * (int)(gainMul.Value * 1000)) / 1000);
                 if (VMMotive.Comfort == type) return rate;
                 var ind = Array.IndexOf(VMAvatarMotiveDecay.DecrementMotives, type);
                 var cat = vm.TSOState.PropertyCategory;

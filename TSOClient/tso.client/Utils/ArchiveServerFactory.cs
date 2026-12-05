@@ -45,7 +45,8 @@ namespace FSO.Client.Utils
             // Database should exist, Data directory should exist.
             // Doesn't validate that they make any sense right now...
 
-            var dataFolder = manifest.LocalDir;
+            // This is allowed to use absolute paths right now. If users can download these from someone else, that should be changed.
+            var dataFolder = Path.Combine(Path.GetDirectoryName(manifest.ActivePath), manifest.LocalDir);
 
             dir = null;
 
@@ -91,23 +92,48 @@ namespace FSO.Client.Utils
             return File.Exists(path);
         }
 
+        private static string BytesToMiB(long bytes)
+        {
+            return $"{bytes / (1024f * 1024f):0.00} MiB";
+        }
+
         private void ExtractArchive(ArchiveManifest manifest, string path, Action<bool> onResult)
         {
             string extractPath = Path.Combine(Path.GetDirectoryName(manifest.ActivePath), "data/");
             var extractor = new UIZipExtractDialog(null, path, extractPath);
 
-            extractor.OnComplete += (result) =>
+            extractor.OnComplete += (result, error) =>
             {
-                UIScreen.RemoveDialog(extractor);
+                if (result)
+                {
+                    UIScreen.RemoveDialog(extractor);
 
-                manifest.LocalDir = extractPath;
-                manifest.Save();
+                    manifest.LocalDir = "data/";
+                    manifest.Save();
 
-                Config.ArchiveDataDirectory = extractPath;
-                onResult(true);
+                    GameThread.SetTimeout(() =>
+                    {
+                        try
+                        {
+                            File.Delete(path);
+                        }
+                        catch
+                        {
+                            // Not fatal, just wastes a lot of disk space.
+                        }
+                    }, 100);
+
+                    Config.ArchiveDataDirectory = extractPath;
+                    onResult(true);
+                }
+                else
+                {
+                    UIScreen.RemoveDialog(extractor);
+                    onResult(false);
+                }
             };
 
-            extractor.Start();
+            extractor.Start<MultithreadedZipExtractor>();
             UIScreen.GlobalShowDialog(extractor, true);
         }
 
@@ -128,45 +154,82 @@ namespace FSO.Client.Utils
                 return;
             }
 
-            var size = $"{int.Parse(manifest.Size) / (1024f * 1024f)} MB";
+            _ = long.TryParse(manifest.ZipSize, out long zipSize);
+            _ = long.TryParse(manifest.Size, out long size);
 
             UIAlert alert = null;
 
-            alert = UIScreen.GlobalShowAlert(new UIAlertOptions
+            var startDownload = () =>
             {
-                Title = GameFacade.Strings.GetString("f128", "1"),
-                Message = GameFacade.Strings.GetString("f128", "2", new string[] { manifest.Name, uri.Host, size }),
-                Width = 500,
-                Buttons = UIAlertButton.YesNo(x =>
-                {
-                    UIScreen.RemoveDialog(alert);
-                    var downloader = new UIWebDownloaderDialog(GameFacade.Strings.GetString("f128", "5"), new DownloadItem[]
-                    {
+                var downloader = new UIWebDownloaderDialog(GameFacade.Strings.GetString("f128", "5"),
+                   [
                         new DownloadItem {
                             Url = manifest.ZipLocation,
                             DestPath = downloadPath,
                             Name = manifest.Name
                         }
-                    });
-                    downloader.OnComplete += (bool success) => {
-                        UIScreen.RemoveDialog(downloader);
+                   ]);
 
-                        if (success && ZipDataPresent(manifest, out string _))
+                downloader.OnComplete += (bool success, string failedFile = null) =>
+                {
+                    UIScreen.RemoveDialog(downloader);
+
+                    if (success && ZipDataPresent(manifest, out _))
+                    {
+                        ExtractArchive(manifest, downloadPath, onResult);
+                    }
+                    else
+                    {
+                        UIScreen.GlobalShowAlert(new UIAlertOptions
                         {
-                            ExtractArchive(manifest, downloadPath, onResult);
-                        }
-                        else
+                            Title = GameFacade.Strings.GetString("f128", "10"),
+                            Message = GameFacade.Strings.GetString("f128", "11"),
+                            Buttons = UIAlertButton.Ok()
+                        }, true);
+
+                        onResult(false);
+                    }
+                };
+                GameThread.NextUpdate(y => UIScreen.GlobalShowDialog(downloader, true));
+            };
+
+            long warningSpace = zipSize + size;
+
+            alert = UIScreen.GlobalShowAlert(new UIAlertOptions
+            {
+                Title = GameFacade.Strings.GetString("f128", "1"),
+                Message = GameFacade.Strings.GetString("f128", "2", [manifest.Name, uri.Host, BytesToMiB(zipSize), BytesToMiB(size)]),
+                Width = 500,
+                Buttons = UIAlertButton.YesNo(x =>
+                {
+                    UIScreen.RemoveDialog(alert);
+                    var info = new DriveInfo(Path.GetFullPath(basePath));
+                    if (info.AvailableFreeSpace < warningSpace)
+                    {
+                        UIAlert alert = null;
+
+                        alert = UIScreen.GlobalShowAlert(new()
                         {
-                            onResult(true);
-                            UIScreen.GlobalShowAlert(new UIAlertOptions
+                            Title = GameFacade.Strings.GetString("f128", "154"),
+                            Message = GameFacade.Strings.GetString("f128", "153", [BytesToMiB(warningSpace), BytesToMiB(info.AvailableFreeSpace)]),
+                            Buttons = UIAlertButton.YesNo(x =>
                             {
-                                Title = GameFacade.Strings.GetString("f128", "10"),
-                                Message = GameFacade.Strings.GetString("f128", "11"),
-                                Buttons = UIAlertButton.Ok()
-                            }, true);
-                        }
-                    };
-                    GameThread.NextUpdate(y => UIScreen.GlobalShowDialog(downloader, true));
+                                UIScreen.RemoveDialog(alert);
+
+                                startDownload();
+                            },
+                            x =>
+                            {
+                                UIScreen.RemoveDialog(alert);
+
+                                onResult(false);
+                            })
+                        }, true);
+                    }
+                    else
+                    {
+                        startDownload();
+                    }
                 },
                 x =>
                 {
@@ -205,6 +268,7 @@ namespace FSO.Client.Utils
                 if (!success)
                 {
                     onResult(false);
+                    return;
                 }
 
                 StartWithConfig(onResult);

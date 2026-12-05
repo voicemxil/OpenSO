@@ -150,12 +150,10 @@ namespace FSO.LotView.Components
                 else if (RoofRects[i - 1]?.Count > 0)
                 {
                     // Whole story has no indoor tiles left, clear the old roof so it stops rendering.
+
                     RoofRects[i - 1] = null;
                     var dg = Drawgroups[i - 1];
-                    dg?.VertexBuffer?.Dispose();
-                    dg?.IndexBuffer?.Dispose();
-                    dg?.AdvVertexBuffer?.Dispose();
-                    dg?.AdvIndexBuffer?.Dispose();
+                    dg?.Dispose();
                     Drawgroups[i - 1] = null;
                 }
             }
@@ -271,10 +269,10 @@ namespace FSO.LotView.Components
 
                 var heightMod = 0;// height / 400f;
                 var pitch = RoofPitch;
-                var tl = ToWorldPos(rect.x1, rect.y1, 0, level, pitch) + new Vector3(0, heightMod, 0);
-                var tr = ToWorldPos(rect.x2, rect.y1, 0, level, pitch) + new Vector3(0, heightMod, 0);
-                var bl = ToWorldPos(rect.x1, rect.y2, 0, level, pitch) + new Vector3(0, heightMod, 0);
-                var br = ToWorldPos(rect.x2, rect.y2, 0, level, pitch) + new Vector3(0, heightMod, 0);
+                var tl = ToWorldPos(rect.x1, rect.y1, 0, level, pitch, 8, 8) + new Vector3(0, heightMod, 0);
+                var tr = ToWorldPos(rect.x2, rect.y1, 0, level, pitch, -8, 8) + new Vector3(0, heightMod, 0);
+                var bl = ToWorldPos(rect.x1, rect.y2, 0, level, pitch, 8, -8) + new Vector3(0, heightMod, 0);
+                var br = ToWorldPos(rect.x2, rect.y2, 0, level, pitch, -8, -8) + new Vector3(0, heightMod, 0);
                 
                 var m_tl = ToWorldPos(rect.x1 + height, rect.y1 + height, height, level, pitch) + new Vector3(0, heightMod, 0);
                 var m_tr = ToWorldPos(rect.x2 - height, rect.y1 + height, height, level, pitch) + new Vector3(0, heightMod, 0);
@@ -457,11 +455,7 @@ namespace FSO.LotView.Components
             
             if (Drawgroups[level - 2] != null && Drawgroups[level - 2].NumPrimitives > 0)
             {
-                Drawgroups[level - 2].VertexBuffer.Dispose();
-                Drawgroups[level - 2].IndexBuffer.Dispose();
-
-                Drawgroups[level - 2].AdvVertexBuffer?.Dispose();
-                Drawgroups[level - 2].AdvIndexBuffer?.Dispose();
+                Drawgroups[level - 2].Dispose();
             }
 
             var result = new RoofDrawGroup() { Data = data };
@@ -489,9 +483,9 @@ namespace FSO.LotView.Components
             Drawgroups[level - 2] = result;
         }
 
-        private Vector3 ToWorldPos(int x, int y, int z, int level, float pitch)
+        private Vector3 ToWorldPos(int x, int y, int z, int level, float pitch, int xBias = 0, int yBias = 0)
         {
-            return new Vector3((x / 16f) * 3f, (z * pitch / 16f) * 3f + ((level - 1) * 2.95f * 3f) + blueprint.GetAltitude(x / 16, y / 16) * 3, (y / 16f) * 3f);
+            return new Vector3((x / 16f) * 3f, (z * pitch / 16f) * 3f + ((level - 1) * 2.95f * 3f) + (blueprint.GetAltPoint((x + xBias) / 16, (y + yBias) / 16) - blueprint.BaseAlt) * blueprint.TerrainFactor * 3, (y / 16f) * 3f);
         }
 
         private static Point[] advanceByDir = new Point[]
@@ -791,11 +785,7 @@ namespace FSO.LotView.Components
             {
                 if (buf != null && buf.NumPrimitives > 0)
                 {
-                    buf.IndexBuffer.Dispose();
-                    buf.VertexBuffer.Dispose();
-                    
-                    buf.AdvIndexBuffer?.Dispose();
-                    buf.AdvVertexBuffer?.Dispose();
+                    buf.Dispose();
                 }
             }
         }
@@ -826,7 +816,7 @@ namespace FSO.LotView.Components
 
             device.RasterizerState = RasterizerState.CullClockwise;
             device.BlendState = BlendState.AlphaBlend;
-            int maxLevel = world.ScrollAnchor?.MyMario != null ? world.Level - 2 : world.Level - 1;
+            int maxLevel = world.ScrollAnchor?.MyPlatformer != null ? world.Level - 2 : world.Level - 1;
             for (int i = 0; i < Drawgroups.Length; i++)
             {
                 if (i > maxLevel) break;
@@ -938,7 +928,7 @@ namespace FSO.LotView.Components
             }
         }
 
-        public void DrawLMap(GraphicsDevice gd, LightData light, Matrix projection, Matrix lightTransform)
+        public bool DrawLMap(GraphicsDevice gd, LightData light, Matrix projection, Matrix lightTransform)
         {
             if (ShapeDirty)
             {
@@ -958,6 +948,8 @@ namespace FSO.LotView.Components
             s.M23 = 1;
             s.M32 = 1;
 
+            bool drewAny = false;
+
             for (int i = light.Level; i < Drawgroups.Length; i++)
             {
                 Effect.Level = (float)i + 1;
@@ -965,6 +957,8 @@ namespace FSO.LotView.Components
                 {
                     var dg = Drawgroups[i];
                     if (dg.NumPrimitives == 0) continue;
+
+                    drewAny = true;
 
                     Effect.UseTexture = false;
                     Effect.Projection = projection;
@@ -987,6 +981,8 @@ namespace FSO.LotView.Components
                     }
                 }
             }
+
+            return drewAny;
         }
     }
 
@@ -1001,7 +997,7 @@ namespace FSO.LotView.Components
         public int AdvNumPrimitives;
     }
 
-    public class RoofDrawGroup
+    public class RoofDrawGroup : IDisposable
     {
         public RoofData Data;
 
@@ -1012,5 +1008,13 @@ namespace FSO.LotView.Components
         public IndexBuffer AdvIndexBuffer;
         public VertexBuffer AdvVertexBuffer;
         public int AdvNumPrimitives;
+
+        public void Dispose()
+        {
+            VertexBuffer?.Dispose();
+            IndexBuffer?.Dispose();
+            AdvVertexBuffer?.Dispose();
+            AdvIndexBuffer?.Dispose();
+        }
     }
 }

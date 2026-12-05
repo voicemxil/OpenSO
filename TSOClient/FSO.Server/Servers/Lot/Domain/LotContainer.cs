@@ -1,4 +1,5 @@
-﻿using FSO.Common.Domain.Realestate;
+﻿using FSO.Common;
+using FSO.Common.Domain.Realestate;
 using FSO.Common.Domain.RealestateDomain;
 using FSO.Common.Enum;
 using FSO.Common.Model;
@@ -37,6 +38,7 @@ using System.Data;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
+using System.Runtime.CompilerServices;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -80,7 +82,6 @@ namespace FSO.Server.Servers.Lot.Domain
 
         private bool ShuttingDown;
 
-        private HashSet<uint> AvatarsToSave = new HashSet<uint>();
         private HashSet<IVoltronSession> SessionsToRelease = new HashSet<IVoltronSession>();
         private List<DbRelationship> RelationshipsToSave = new List<DbRelationship>();
         private DynamicTuning Tuning;
@@ -92,6 +93,7 @@ namespace FSO.Server.Servers.Lot.Domain
 
         private IShardRealestateDomain Realestate;
         private VMTSOSurroundingTerrain Terrain;
+        private bool OutOfBounds;
         private bool TransientLot;
         private bool UnownedLot;
         private bool JobLot;
@@ -100,9 +102,16 @@ namespace FSO.Server.Servers.Lot.Domain
         private Queue<Action> LotThreadActions = new Queue<Action>();
 
         private LiveSurroundLotConnection SurroundConnection;
+        private int HollowFrequency = 0;
+        private int HollowChangeCount;
         private HashSet<uint> FreeRoamLeaving = [];
 
-        private bool AllowGuestOpening => Config.AllOpenable || (Config.Archive?.Flags.HasFlag(FSO.Common.ArchiveConfigFlags.AllOpenable) ?? false);
+        private bool AllowGuestOpening => Config.AllOpenable || ArchiveFreeRoam;
+        private bool ArchiveFreeRoam => Config.Archive?.Flags.HasFlag(FSO.Common.ArchiveConfigFlags.AllOpenable) ?? false;
+        private bool IsSpectatorMode;
+
+        public bool AllowSurroundMessages => ArchiveFreeRoam; // Archive free roam ignores permissions limits, so no need to worry about broadcasting chat messages.
+        private uint VisualLocation => LotPersist.fake_location == 0 ? LotPersist.location : LotPersist.fake_location;
 
         private static HashSet<uint> ValidOOWGUIDs = new HashSet<uint>()
         {
@@ -170,6 +179,14 @@ namespace FSO.Server.Servers.Lot.Domain
             0x352A8ACE
         };
 
+        private static HashSet<string> JobTuningFilter =
+        [
+            "oj-rest-controller.iff",
+            "oj-robotfactorycontroller.iff",
+            "oj-nc-controller.iff",
+            "income_mul"
+        ];
+
         public LotContainer(IDAFactory da, LotContext context, ILotHost host, IKernel kernel, LotServerConfiguration config, IRealestateDomain realestate)
         {
             VM.UseWorld = false;
@@ -179,9 +196,13 @@ namespace FSO.Server.Servers.Lot.Domain
             Kernel = kernel;
             Config = config;
 
-            TransientLot = context.SpecialLot;
+            TransientLot = context.SpecialLot || context.Action == ClaimAction.LOT_CLEANUP_HOLLOW;
             UnownedLot = context.UnownedLot;
             JobLot = context.JobLot;
+
+            HollowFrequency = Config.Hollow_Sync_Frequency;
+
+            var skipAdj = context.Action.IsCleanup();
             if (JobLot) {
                 var jobPacked = Context.DbId - 0x200;
                 var jobLevel = (short)((jobPacked - 1) & 0xF);
@@ -197,15 +218,11 @@ namespace FSO.Server.Servers.Lot.Domain
                 LotAdj = new List<DbLot>();
                 LotRoommates = new List<DbRoommate>();
                 Terrain = new VMTSOSurroundingTerrain();
-                Tuning = new DynamicTuning(new DynTuningEntry[] {
-                    new DynTuningEntry()
-                    {
-                        tuning_type = "feature",
-                        tuning_table = 0,
-                        tuning_index = 1,
-                        value = 1
-                    }
-                });
+
+                using (var db = DAFactory.Get())
+                {
+                    Tuning = new DynamicTuning(db.Tuning.All(), JobTuningFilter);
+                }
 
                 for (int y = 0; y < 3; y++)
                 {
@@ -214,6 +231,8 @@ namespace FSO.Server.Servers.Lot.Domain
                         Terrain.Roads[x, y] = 0xF; //crossroads everywhere
                     }
                 }
+
+                OutOfBounds = true;
             }
             else if (UnownedLot)
             {
@@ -232,7 +251,7 @@ namespace FSO.Server.Servers.Lot.Domain
 
                 using (var db = DAFactory.Get())
                 {
-                    LotAdj = db.Lots.GetAdjToLocation(context.ShardId, LotPersist.location);
+                    LotAdj = skipAdj ? [] : db.Lots.GetAdjToLocation(context.ShardId, LotPersist.location);
                     Tuning = new DynamicTuning(db.Tuning.All());
                 }
 
@@ -246,7 +265,7 @@ namespace FSO.Server.Servers.Lot.Domain
                 using (var db = DAFactory.Get())
                 {
                     LotPersist = db.Lots.Get(context.DbId);
-                    LotAdj = db.Lots.GetAdjToLocation(context.ShardId, LotPersist.location);
+                    LotAdj = skipAdj ? [] : db.Lots.GetAdjToLocation(context.ShardId, VisualLocation);
                     LotRoommates = db.Roommates.GetLotRoommates(context.DbId);
                     Tuning = new DynamicTuning(db.Tuning.All());
                 }
@@ -259,10 +278,13 @@ namespace FSO.Server.Servers.Lot.Domain
         {
             Terrain = new VMTSOSurroundingTerrain();
 
-            var coords = MapCoordinates.Unpack(LotPersist.location);
+            var location = VisualLocation;
+            var coords = MapCoordinates.Unpack(location);
             var map = Realestate.GetMap();
 
-            if (LotPersist.location >= 0x10200 && LotPersist.location < 0x20000)
+            OutOfBounds = !map.IsInBounds(coords.X, coords.Y);
+
+            if (location >= 0x10200 && location < 0x20000)
             {
                 // Special off-world property. Currently these are all islands.
                 for (int y = 0; y < 3; y++)
@@ -343,9 +365,20 @@ namespace FSO.Server.Servers.Lot.Domain
 
         public byte[][] LoadAdj()
         {
-            LOG.Info("Loading adj lots for lot with dbid = " + Context.DbId);
             var result = new byte[9][];
-            var myPos = MapCoordinates.Unpack(LotPersist.location);
+
+            if (Context.Action.IsCleanup())
+            {
+                return result;
+            }
+
+            if (SurroundConnection != null)
+            {
+                SurroundConnection.GetSurroundings(result);
+            }
+
+            LOG.Info("Loading adj lots for lot with dbid = " + Context.DbId);
+            var myPos = MapCoordinates.Unpack(VisualLocation);
             foreach (var lot in LotAdj)
             {
                 try
@@ -357,6 +390,13 @@ namespace FSO.Server.Servers.Lot.Domain
                     var x = (pos.X - myPos.X) + 1;
                     var y = (pos.Y - myPos.Y) + 1;
                     if (x < 0 || x > 2 || y < 0 || y > 2) continue; //out of range (why does this happen?)
+
+                    if (result[y * 3 + x] != null)
+                    {
+                        // Got a more recent hollow lot from the surround connection.
+                        continue;
+                    }
+
                     using (FileStream fs = File.Open(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
                     {
                         int numBytesToRead = Convert.ToInt32(fs.Length);
@@ -381,6 +421,7 @@ namespace FSO.Server.Servers.Lot.Domain
             //first let's try load our adjacent lots.
             int attempts = 0;
             var lotStr = LotPersist.lot_id.ToString("x8");
+            int initialBackup = LotPersist.ring_backup_num;
 
             while (++attempts < Config.RingBufferSize)
             {
@@ -393,7 +434,7 @@ namespace FSO.Server.Servers.Lot.Domain
                         var marshal = new VMMarshal();
                         marshal.Deserialize(file);
 
-                        if (LotPersist.move_flags > 0)
+                        if (LotPersist.MoveFlags > 0)
                         {
                             //must rotate lot to face its new road direction!
                             var oldDir = ((VMTSOLotState)marshal.PlatformState).Size >> 16;
@@ -413,8 +454,13 @@ namespace FSO.Server.Servers.Lot.Domain
                         } 
                     }
 
-                    using (var db = DAFactory.Get())
-                        db.Lots.UpdateRingBackup(LotPersist.lot_id, LotPersist.ring_backup_num);
+                    if (LotPersist.ring_backup_num != initialBackup)
+                    {
+                        // Avoid the server trying to load this invalid save again.
+
+                        using var db = DAFactory.Get();
+                        db.Lots.UpdateRingBackupSilent(LotPersist.lot_id, LotPersist.ring_backup_num);
+                    }
 
                     return true;
                 }
@@ -438,9 +484,42 @@ namespace FSO.Server.Servers.Lot.Domain
             return false;
         }
 
+        public bool SaveHollow()
+        {
+            var lotStr = LotPersist.lot_id.ToString("x8");
+            Directory.CreateDirectory(Path.Combine(Config.SimNFS, "Lots/" + lotStr + "/"));
+            try
+            {
+                var hmarshal = Lot.HollowSave();
+
+                Host.InBackground(() => {
+                    try
+                    {
+                        string path = Path.Combine(Config.SimNFS, "Lots/" + lotStr + "/hollow.fsoh");
+                        using (var output = new FileStream(path, FileMode.Create))
+                        {
+                            hmarshal.SerializeInto(new BinaryWriter(output));
+                        }
+                    }
+                    catch (Exception e)
+                    {
+                        LOG.Warn(e, "Failed to save holow lot (to disk/db) with dbid = " + Context.DbId);
+                        LOG.Warn(e.StackTrace);
+                    }
+                });
+                return true;
+            }
+            catch (Exception e)
+            {
+                LOG.Warn(e, "Failed to save hollow lot with dbid = " + Context.DbId);
+                LOG.Warn(e.StackTrace);
+                return false;
+            }
+        }
+
         public bool SaveRing()
         {
-            if (TransientLot) return true; //transient lots never get saved.
+            if (TransientLot || IsSpectatorMode) return true; //transient/spectator lots never get saved.
             var newBackup = (sbyte)((LotPersist.ring_backup_num + 1) % Config.RingBufferSize);
             var lotStr = LotPersist.lot_id.ToString("x8");
             Directory.CreateDirectory(Path.Combine(Config.SimNFS, "Lots/" + lotStr + "/"));
@@ -468,7 +547,12 @@ namespace FSO.Server.Servers.Lot.Domain
                         using (var db = DAFactory.Get())
                         {
                             db.Lots.UpdateRingBackup(LotPersist.lot_id, newBackup);
-                            //db.Flush();
+
+                            if ((LotPersist.ArchiveFlags & LotArchiveFlags.ArchiveFromOldSave) != 0)
+                            {
+                                LotPersist.ArchiveFlags = LotArchiveFlags.ArchiveRules;
+                                db.Lots.UpdateArchiveFlags(LotPersist.lot_id, (sbyte)LotPersist.archive_flags);
+                            }
                         }
                     }
                     catch (Exception e)
@@ -542,14 +626,18 @@ namespace FSO.Server.Servers.Lot.Domain
 
             var persists = Lot.Context.ObjectQueries.MultitileByPersist.Keys.ToList();
             Dictionary<uint, DbObject> ownerInfo;
+            var adminOwners = new HashSet<uint>();
             using (var da = DAFactory.Get())
             {
                 ownerInfo = da.Objects.GetObjectOwners(persists).ToDictionary(x => x.object_id);
+                foreach (var id in ownerInfo.Values.Select(x => x.owner_id ?? 0).Where(x => x != 0 && !Lot.TSOState.Roommates.Contains(x)).Distinct())
+                    if (da.Avatars.GetModerationLevel(id) > 0) adminOwners.Add(id);
             }
 
             var ents = new List<VMEntity>(Lot.Entities);
             var needToCreate = new HashSet<uint>(RequiredGUIDs);
-            var removeAll = (LotPersist.move_flags & 6) > 0;
+            var removeAll = (LotPersist.MoveFlags & LotMoveFlags.ShouldClearObjects) > 0;
+            bool keepAsOwnerless = (LotPersist.ArchiveFlags & LotArchiveFlags.ArchiveFromOldSave) != 0;
             foreach (var ent in ents)
             {
                 needToCreate.Remove(ent.Object.OBJ.GUID);
@@ -581,7 +669,8 @@ namespace FSO.Server.Servers.Lot.Domain
                         //or if the object is not donated and the owner is not a roomie
                         if (info.lot_id != Context.DbId)
                             deleteMode = 2;
-                        else if (removeAll || !(Lot.TSOState.Roommates.Contains(((VMTSOObjectState)ent.TSOState).OwnerID) 
+                        else if (removeAll || !(Lot.TSOState.Roommates.Contains(((VMTSOObjectState)ent.TSOState).OwnerID)
+                            || adminOwners.Contains(((VMTSOObjectState)ent.TSOState).OwnerID)
                             || ((VMTSOObjectState)ent.TSOState).ObjectFlags.HasFlag(VMTSOObjectFlags.FSODonated)))
                             deleteMode = 1;
                     }
@@ -601,7 +690,19 @@ namespace FSO.Server.Servers.Lot.Domain
                             {
                                 total++;
                                 //this is run synchro.
-                                if (deleteMode == 1)
+                                if (keepAsOwnerless)
+                                {
+                                    foreach (var obj in delE.MultitileGroup.Objects)
+                                    {
+                                        if (obj.TSOState is VMTSOObjectState tsoobj)
+                                        {
+                                            tsoobj.OwnerID = 0;
+                                        }
+
+                                        obj.PersistID = 0;
+                                    }
+                                }
+                                else if (deleteMode == 1)
                                 {
                                     //return to inventory, since the object is actually on this lot
                                     VMGlobalLink.MoveToInventory(Lot, delE.MultitileGroup, (success, objid) =>
@@ -638,10 +739,12 @@ namespace FSO.Server.Servers.Lot.Domain
                 Lot.Context.CreateObjectInstance(obj, LotTilePos.OUT_OF_WORLD, Direction.NORTH);
             }
 
-            if ((LotPersist.move_flags & 2) > 0)
+            if ((LotPersist.MoveFlags & LotMoveFlags.New) > 0)
             {
                 BlueprintReset();
-                LotPersist.move_flags = 0;
+                //a spectator session is never saved: keep the flag so the reset and rotation
+                //still happen when the lot is next opened (or switched) to writable mode.
+                if (!IsSpectatorMode) LotPersist.MoveFlags = 0;
             }
         }
 
@@ -711,10 +814,14 @@ namespace FSO.Server.Servers.Lot.Domain
                 var randomChance = (jobType == 2 && jobLevel > 6) ? 2 : 1;
                 var lotID = JobMatchmaker.JobGradeToLotGroup[jobType][jobLevel] + (new Random()).Next(randomChance);
 
-                path = Content.Content.Get().GetPath("housedata/blueprints/" + JobMatchmaker.JobXMLName[jobType]
-                    + lotID.ToString().PadLeft(2, '0') + "_"
-                    + "00"
-                    + ".xml");
+                var filename = $"{JobMatchmaker.JobXMLName[jobType]}{lotID.ToString().PadLeft(2, '0')}_00.xml";
+
+                path = Path.Combine(FSOEnvironment.ContentDir, "Blueprints/" + filename);
+
+                if (!Path.Exists(path))
+                {
+                    path = Content.Content.Get().GetPath("housedata/blueprints/" + filename);
+                }
             }
             Lot.SendCommand(new VMBlueprintRestoreCmd
             {
@@ -737,8 +844,11 @@ namespace FSO.Server.Servers.Lot.Domain
         public void ResetVM()
         {
             LOG.Info("Resetting VM for lot with dbid = " + Context.DbId);
+            IsSpectatorMode = (Context.Action == ClaimAction.LOT_SPECTATOR);
             VMGlobalLink = Kernel.Get<LotServerGlobalLink>();
-            if (AllowGuestOpening && !JobLot)
+            VMGlobalLink.Readonly = IsSpectatorMode;
+
+            if (AllowGuestOpening && !OutOfBounds && LotPersist.fake_location == 0)
             {
                 var host = Kernel.Get<LiveSurroundHost>();
                 SurroundConnection = host.Connect(LotPersist.location, this, Host);
@@ -769,9 +879,10 @@ namespace FSO.Server.Servers.Lot.Domain
             Lot.Init();
 
             bool isNew = false;
-            bool isMoved = (LotPersist.move_flags > 0);
-            HollowLots = Task.Run(LoadAdj);
-            if (!TransientLot && LotPersist.ring_backup_num > -1 && AttemptLoadRing())
+            bool archiveOldSave = LotPersist.ArchiveFlags.HasFlag(LotArchiveFlags.ArchiveFromOldSave);
+            bool isMoved = LotPersist.MoveFlags > 0 || archiveOldSave;
+            HollowLots = OutOfBounds ? Task.FromResult(new byte[9][]) : Task.Run(LoadAdj);
+            if (((!TransientLot) || Context.Action == ClaimAction.LOT_CLEANUP_HOLLOW) && LotPersist.ring_backup_num > -1 && AttemptLoadRing())
             {
                 LOG.Info("Successfully loaded and cleaned fsov for dbid = " + Context.DbId);
             }
@@ -781,6 +892,27 @@ namespace FSO.Server.Servers.Lot.Domain
                 BlueprintReset();
             }
 
+            RefreshLotState(isNew, isMoved, archiveOldSave);
+
+            if (JobLot)
+            {
+                //for recording. must resave lot to get appropriate state changes from terrain population
+                //(important for playback to sync)
+                Lot.Tick();
+                Lot.ForwardCommand(new VMStateSyncCmd()
+                {
+                    State = Lot.Save(),
+                    Run = false,
+                });
+                Lot.Tick();
+            }
+
+            LotActive.Set();
+            ActiveYet = true;
+        }
+
+        private void RefreshLotState(bool isNew, bool isMoved, bool archiveOldSave)
+        {
             if (UnownedLot)
             {
                 // Maximum size (for admin placement)
@@ -790,9 +922,13 @@ namespace FSO.Server.Servers.Lot.Domain
             Lot.TSOState.Terrain = Terrain;
             Lot.TSOState.Name = LotPersist.name;
             Lot.TSOState.NhoodID = LotPersist.neighborhood_id;
-            Lot.TSOState.LotID = LotPersist.location;
+            Lot.TSOState.LotID = VisualLocation & (uint)(LotIdFlags.NormalMask);
             Lot.TSOState.SkillMode = LotPersist.skill_mode;
             Lot.TSOState.PropertyCategory = (byte)LotPersist.category;
+            Lot.TSOState.Flags =
+                (LotPersist.ArchiveFlags != 0 ? VMTSOLotStateFlags.Archived : 0) | 
+                (AllowGuestOpening && !JobLot && LotPersist.fake_location == 0 ? VMTSOLotStateFlags.AllowFreeRoam : 0);
+
             var isCommunity = LotPersist.category == LotCategory.community;
 
             if (isCommunity)
@@ -834,14 +970,22 @@ namespace FSO.Server.Servers.Lot.Domain
             Lot.Context.UpdateTSOBuildableArea();
 
             Lot.MyUID = uint.MaxValue - 1;
-            if ((LotPersist.move_flags & 2) > 0) isNew = true;
+            if ((LotPersist.MoveFlags & LotMoveFlags.New) > 0) isNew = true;
             ReturnInvalidObjects();
             if (!JobLot) ReturnOOWObjects();
 
+            var keepHeights = LotPersist.MoveFlags.HasFlag(LotMoveFlags.TerrainRegen) || archiveOldSave;
+            (byte[], short[])? restoreData = keepHeights ? VMLotTerrainRestoreTools.SnapshotTerrain(Lot) : null;
+
             var restoreType = UnownedLot ? RestoreLotType.Blank : (isCommunity ? RestoreLotType.Community : RestoreLotType.Normal);
-            if (isMoved || isNew) VMLotTerrainRestoreTools.RestoreTerrain(Lot, restoreType);
+            if (isMoved || isNew) VMLotTerrainRestoreTools.RestoreTerrain(Lot, restoreType, !keepHeights);
             VMLotTerrainRestoreTools.EnsureCoreObjects(Lot, restoreType);
             if (isNew) VMLotTerrainRestoreTools.PopulateBlankTerrain(Lot);
+
+            if (restoreData != null)
+            {
+                VMLotTerrainRestoreTools.RestoreBuildableTerrain(Lot, restoreData.Value);
+            }
 
             ResyncTime();
 
@@ -904,19 +1048,19 @@ namespace FSO.Server.Servers.Lot.Domain
                     }
                 }
             }
-            LotActive.Set();
-            ActiveYet = true;
+        }
 
-            if (JobLot)
+        private void ThrottledHollowBroadcast()
+        {
+            // Only broadcast once the current frequency has been passed since the last broadcast.
+
+            var msSinceLast = (Stopwatch.GetTimestamp() - LastHollowBroadcast) / (Stopwatch.Frequency / 1000);
+            if (msSinceLast >= HollowFrequency)
             {
-                //for recording. must resave lot to get appropriate state changes from terrain population 
-                //(important for playback to sync)
-                Lot.Tick();
-                Lot.ForwardCommand(new VMStateSyncCmd()
-                {
-                    State = Lot.Save(),
-                    Run = false,
-                });
+                HollowBroadcast();
+
+                // The base frequency is how often it should update when users are actively making changes.
+                HollowFrequency = Config.Hollow_Sync_Frequency;
             }
         }
 
@@ -929,72 +1073,54 @@ namespace FSO.Server.Servers.Lot.Domain
                 bool broadcastUpdate = msg.Build || true;
                 if (broadcastUpdate)
                 {
-                    if (LastHollowBroadcast == -1)
-                    {
-                        // In flight...
-                        return;
-                    }
+                    ScheduleHollowUpdate(HOLLOW_UPDATE_FREQ_MS);
+                }
+            }
+        }
 
-                    var msSinceLast = (Stopwatch.GetTimestamp() - LastHollowBroadcast) / (Stopwatch.Frequency / 1000);
+        private void ScheduleHollowUpdate(int frequency)
+        {
+            if (HollowFrequency == 0 || frequency < HollowFrequency)
+            {
+                HollowFrequency = frequency;
+            }
+        }
 
-                    if (msSinceLast > HOLLOW_UPDATE_FREQ_MS)
-                    {
-                        HollowBroadcast();
-                    }
-                    else
-                    {
-                        LastHollowBroadcast = -1;
-                        Task.Delay((int)(HOLLOW_UPDATE_FREQ_MS - msSinceLast), ClosedToken.Token).ContinueWith((task) =>
-                        {
-                            if (!task.IsCanceled)
-                            {
-                                BlockOnLotThread(HollowBroadcast);
-                            }
-                        });
-                    }
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        private void TryHollowSync()
+        {
+            if (Lot.Context.ChangeCount != HollowChangeCount)
+            {
+                if (HollowFrequency != 0 && SurroundConnection != null)
+                {
+                    ThrottledHollowBroadcast();
+                }
+                else
+                {
+                    HollowChangeCount = Lot.Context.ChangeCount;
                 }
             }
         }
 
         private void HollowBroadcast()
         {
-            var didBroadcast = SurroundConnection?.HollowBroadcast((Action<byte[]> onData) =>
+            if (HollowChangeCount != Lot.Context.ChangeCount)
             {
-                var hmarshal = Lot.HollowSave();
+                try
+                {
+                    var hmarshal = Lot.HollowSave();
 
-                Host.InBackground(() => {
-                    try
-                    {
+                    SurroundConnection.HollowBroadcast(hmarshal);
+                }
+                catch (Exception e)
+                {
+                    LOG.Warn(e, "Failed to generate hollow lot with dbid = " + Context.DbId);
+                    LOG.Warn(e.StackTrace);
+                }
 
-                        byte[] data;
-                        using (var output = new MemoryStream())
-                        {
-                            hmarshal.SerializeInto(new BinaryWriter(output));
-                            data = output.ToArray();
-                        }
-
-                        onData(data);
-
-                        if (!TransientLot)
-                        {
-                            var lotStr = LotPersist.lot_id.ToString("x8");
-                            string path = Path.Combine(Config.SimNFS, "Lots/" + lotStr + "/hollow.fsoh");
-
-                            using (var output = new FileStream(path, FileMode.Create))
-                            {
-                                output.Write(data);
-                            }
-                        }
-                    }
-                    catch (Exception e)
-                    {
-                        LOG.Warn(e, "Failed to save hollow lot (to disk/db) with dbid = " + Context.DbId);
-                        LOG.Warn(e.StackTrace);
-                    }
-                });
-            }) ?? false;
-
-            LastHollowBroadcast = didBroadcast ? Stopwatch.GetTimestamp() : 0;
+                LastHollowBroadcast = Stopwatch.GetTimestamp();
+                HollowChangeCount = Lot.Context.ChangeCount;
+            }
         }
 
         public void UpdateTuning(IEnumerable<DynTuningEntry> tuning)
@@ -1133,7 +1259,7 @@ namespace FSO.Server.Servers.Lot.Domain
                 long lastTick = 0;
                 long skippedTimeMs = 0;
 
-                if (Context.Action != ClaimAction.LOT_CLEANUP)
+                if (!Context.Action.IsCleanup())
                 {
                     // Someone will be joining us, so might as well get sync prepared now.
                     VMDriver.PrepareSync(Lot);
@@ -1147,9 +1273,12 @@ namespace FSO.Server.Servers.Lot.Domain
                     lastTick++;
                     //sometimes avatars can be killed immediately after their kill timer starts (this frame will run the leave lot interaction)
                     //this works around that possibility. 
-                    var preTickAvatars = Lot.Context.ObjectQueries.AvatarsByPersist.Values.Select(x => x).ToList();
-                    var noRoomies = !(preTickAvatars.Any(x => ((VMTSOAvatarState)x.TSOState).Permissions > VMTSOAvatarPermissions.Visitor)) 
-                        && (LotPersist.admit_mode < 4 && LotPersist.category != LotCategory.community) && !AllowGuestOpening;
+                    var preTickAvatars = Lot.Context.ObjectQueries.AvatarsByPersist.Values.ToList();
+                    //job lots, transient lots and community lots are for everyone: they never empty out or go read-only
+                    //just because nobody with roommate permissions is present.
+                    var noRoomies = !IsSpectatorMode && !JobLot && !TransientLot
+                        && LotPersist.category != LotCategory.community
+                        && !preTickAvatars.Any(x => x.KillTimeout == -1 && x.AvatarState.Permissions > VMTSOAvatarPermissions.Visitor);
 
                     try
                     {
@@ -1170,24 +1299,37 @@ namespace FSO.Server.Servers.Lot.Domain
                         return; //background thread has already released all our avatars and our claim. exit immediately.
                     }
 
-                    if (noRoomies && !noRemainingUsers)
+                    if (noRoomies && !noRemainingUsers && !ArchiveFreeRoam)
                     {
                         if (TimeToShutdown == -1)
                         {
-                            TimeToShutdown = (Context.Action == ClaimAction.LOT_CLEANUP) ? 1 : TICKRATE * 40;
+                            if (Context.Action.IsCleanup())
+                                TimeToShutdown = 1;
+                            else if (AllowGuestOpening)
+                                TimeToShutdown = TICKRATE * 15;
+                            else
+                                TimeToShutdown = TICKRATE * 40;
                         }
 
-                        if (--TimeToShutdown < TICKRATE * 10)
+                        // Only do the following if there are definitely avatars on the property. (and we can verify their permissions)
+                        if (--TimeToShutdown < TICKRATE * 10 && preTickAvatars.Count > 0)
                         {
-                            //no roommates are here, so all visitors must be kicked out.
-                            if (preTickAvatars.Count > 0)
+                            if (AllowGuestOpening)
                             {
-                                Host.Broadcast(null, new FSOVMProtocolMessage(true, "21", "22"));
+                                TransitionToSpectatorMode();
                             }
-                            foreach (var avatar in preTickAvatars)
+                            else if (LotPersist.admit_mode < 4 && LotPersist.category != LotCategory.community)
                             {
-                                if (avatar.KillTimeout == -1) avatar.UserLeaveLot();
-                                VMDriver.DropAvatar(avatar);
+                                //no roommates are here, so all visitors must be kicked out.
+                                if (preTickAvatars.Count > 0)
+                                {
+                                    Host.Broadcast(null, new FSOVMProtocolMessage(true, "21", "22"));
+                                }
+                                foreach (var avatar in preTickAvatars)
+                                {
+                                    if (avatar.KillTimeout == -1) avatar.UserLeaveLot();
+                                    VMDriver.DropAvatar(avatar);
+                                }
                             }
                         }
                     }
@@ -1198,7 +1340,7 @@ namespace FSO.Server.Servers.Lot.Domain
                         {
                             //lot shuts down 20 seconds after everyone leaves
                             //if we're doing a cleanup action, it closes immediately
-                            TimeToShutdown = (Context.Action == ClaimAction.LOT_CLEANUP) ? 1 : TICKRATE * 20;
+                            TimeToShutdown = (Context.Action.IsCleanup()) ? 1 : TICKRATE * 20;
                         }
                         else
                         {
@@ -1228,8 +1370,10 @@ namespace FSO.Server.Servers.Lot.Domain
                         TickFreeRoam();
                     }
 
+                    TryHollowSync();
+
                     var beingKilled = preTickAvatars.Where(x => x.KillTimeout == 1);
-                    if (beingKilled.Count() > 0)
+                    if (beingKilled.Any())
                     {
                         //avatars that are being killed could die before their user disconnects. It's important to save them immediately.
                         SaveAvatars(beingKilled, true);
@@ -1330,6 +1474,90 @@ namespace FSO.Server.Servers.Lot.Domain
             evt.WaitOne();
         }
 
+        private void TransitionFromSpectatorMode()
+        {
+            LOG.Info("Transitioning lot " + Context.DbId + " from spectator mode to writable mode.");
+            LotActive.Reset();
+            VMDriver.RecordAvatarStateForTransition(Lot);
+            IsSpectatorMode = false;
+            VMGlobalLink.Readonly = IsSpectatorMode;
+
+            bool loadedSave = false;
+
+            if (LotPersist.ring_backup_num >= 0)
+            {
+                VMDriver.Transitioning = true;
+                try
+                {
+                    var path = Path.Combine(Config.SimNFS, $"Lots/{LotPersist.lot_id:x8}/state_{LotPersist.ring_backup_num}.fsov");
+                    using var file = new BinaryReader(File.OpenRead(path));
+                    var marshal = new VMMarshal();
+                    marshal.Deserialize(file);
+
+                    bool archiveOldSave = LotPersist.ArchiveFlags.HasFlag(LotArchiveFlags.ArchiveFromOldSave);
+                    bool isMoved = LotPersist.MoveFlags > 0 || archiveOldSave;
+
+                    if (isMoved)
+                    {
+                        var oldDir = ((VMTSOLotState)marshal.PlatformState).Size >> 16;
+                        var newDir = VMLotTerrainRestoreTools.PickRoadDir(Terrain.Roads[1, 1]);
+                        var rotate = new VMLotRotate(marshal);
+                        rotate.Rotate(((newDir - oldDir) + 4) % 4);
+                    }
+
+                    Lot.Load(marshal);
+                    CleanLot();
+                    Lot.Reset();
+                    RefreshLotState(isNew: false, isMoved, archiveOldSave); // archive old save?
+                    loadedSave = true;
+                }
+                catch (Exception e)
+                {
+                    LOG.Warn(e, "Failed to load lot save for spectator transition on lot " + Context.DbId);
+                }
+                finally
+                {
+                    VMDriver.Transitioning = false;
+                }
+            }
+
+            if (loadedSave)
+                VMDriver.RejoinClients(Lot);
+            else
+                VMDriver.SyncAllClients();
+
+            LotSaveTicker = LOT_SAVE_PERIOD;
+            AvatarSaveTicker = AVATAR_SAVE_PERIOD;
+
+            LotActive.Set();
+        }
+
+        private void TransitionToSpectatorMode()
+        {
+            LOG.Info("Transitioning lot " + Context.DbId + " to spectator mode.");
+            LotActive.Reset();
+            VMDriver.RecordAvatarStateForTransition(Lot);
+
+            // First, make sure the driver doesn't send any of this to the client (it might convince their client to disconnect)
+            VMDriver.Transitioning = true;
+
+            // Try to force everyone to leave the lot safely.
+            CleanLot();
+
+            // Save the lot with nobody on it.
+            SaveRing();
+
+            // Transition to spectator mode and reintroduce the players who remained connected. (with a resync)
+            IsSpectatorMode = true;
+            VMGlobalLink.Readonly = IsSpectatorMode;
+
+            VMDriver.Transitioning = false;
+
+            VMDriver.RejoinClients(Lot, VMTSOAvatarFlags.Spectator);
+            Lot.SignalChatEvent(new VMChatEvent(null, VMChatEventType.Generic, "Lot transitioned to spectator mode."));
+            LotActive.Set();
+        }
+
         private bool TryBeginFreeRoam(uint persistID)
         {
             lock (FreeRoamLeaving)
@@ -1417,6 +1645,56 @@ namespace FSO.Server.Servers.Lot.Domain
             return allowed;
         }
 
+        private bool FreeRoamEdge(VMAvatar ava, Point edge)
+        {
+            // User appears to be attempting to leave the property. See if the lot can be entered and then tell the client to go and join it.
+
+            var location = LotPersist.location;
+            var coords = MapCoordinates.Unpack(location);
+            var cityOffset = LotTransitionInfo.RelativeChangeLotToCity(new Point(edge.X, edge.Y));
+            coords.X += (ushort)cityOffset.X;
+            coords.Y += (ushort)cityOffset.Y;
+
+            if (Realestate.IsOpenable(coords.X, coords.Y)
+                && FreeRoamAdmitCheck(ava, MapCoordinates.Pack(coords.X, coords.Y), cancelInteraction: false))
+            {
+                if (!TryBeginFreeRoam(ava.PersistID)) return true;
+
+                LOG.Info($"Edge check {edge} ({coords.X}, {coords.Y}) {Stopwatch.GetTimestamp()}");
+
+                var pid = ava.PersistID;
+
+                var info = new LotTransitionInfo()
+                {
+                    BeforeLocation = LotPersist.location,
+                    RelativeChangeX = edge.X,
+                    RelativeChangeY = edge.Y,
+
+                    AvatarLotTilePosX = ava.Position.x,
+                    AvatarLotTilePosY = ava.Position.y,
+                    AvatarDirection = ava.RadianDirection,
+
+                    Type = LotTransitionType.DirectControl
+                };
+
+                SaveAvatar(ava, () =>
+                {
+                    Host.ReleaseDbAvatarClaim(pid);
+
+                    Lot.ForwardCommand(new VMNetBeginFreeRoamCmd()
+                    {
+                        AvatarPID = pid,
+                        TargetLot = MapCoordinates.Pack(coords.X, coords.Y),
+                        Transition = info
+                    });
+                });
+
+                return true;
+            }
+
+            return false;
+        }
+
         public void TickFreeRoam()
         {
             foreach (var obj in Lot.Context.ObjectQueries.Avatars)
@@ -1437,48 +1715,7 @@ namespace FSO.Server.Servers.Lot.Domain
                     var edge = dcFrame.EdgeCheck(1);
                     if (edge != default)
                     {
-                        // User appears to be attempting to leave the property. See if the lot can be entered and then tell the client to go and join it.
-
-                        var location = LotPersist.location;
-                        var coords = MapCoordinates.Unpack(location);
-                        var cityOffset = LotTransitionInfo.RelativeChangeLotToCity(new Point(edge.X, edge.Y));
-                        coords.X += (ushort)cityOffset.X;
-                        coords.Y += (ushort)cityOffset.Y;
-
-                        if (Realestate.IsOpenable(coords.X, coords.Y)
-                            && FreeRoamAdmitCheck(ava, MapCoordinates.Pack(coords.X, coords.Y), cancelInteraction: false))
-                        {
-                            if (!TryBeginFreeRoam(ava.PersistID)) continue;
-
-                            LOG.Info($"Edge check {edge} ({coords.X}, {coords.Y}) {Stopwatch.GetTimestamp()}");
-
-                            var pid = ava.PersistID;
-
-                            var info = new LotTransitionInfo()
-                            {
-                                BeforeLocation = LotPersist.location,
-                                RelativeChangeX = edge.X,
-                                RelativeChangeY = edge.Y,
-
-                                AvatarLotTilePosX = ava.Position.x,
-                                AvatarLotTilePosY = ava.Position.y,
-                                AvatarDirection = ava.RadianDirection,
-
-                                Type = LotTransitionType.DirectControl
-                            };
-
-                            SaveAvatar(ava, () =>
-                            {
-                                Host.ReleaseDbAvatarClaim(pid);
-
-                                Lot.ForwardCommand(new VMNetBeginFreeRoamCmd()
-                                {
-                                    AvatarPID = pid,
-                                    TargetLot = MapCoordinates.Pack(coords.X, coords.Y),
-                                    Transition = info
-                                });
-                            });
-                        }
+                        if (FreeRoamEdge(ava, edge)) continue;
                     }
                     // Preload lots if the avatar is close to the edge.
                     // TODO
@@ -1549,6 +1786,20 @@ namespace FSO.Server.Servers.Lot.Domain
                         }
                     }
                 }
+                
+                if (ava.Platformer.Active)
+                {
+                    var pos = ava.Platformer.ToPos();
+                    if (pos != null)
+                    {
+                        var edge = VMDirectControlFrame.EdgeCheck(pos.Value, 1, Lot.Context.Architecture.Width, Lot.Context.Architecture.Height);
+
+                        if (edge != default)
+                        {
+                            if (FreeRoamEdge(ava, edge)) continue;
+                        }
+                    }
+                }
             }
         }
 
@@ -1611,29 +1862,19 @@ namespace FSO.Server.Servers.Lot.Domain
                     waitForDeletion = true;
                 }
                 else if (result && ava.KillTimeout != -1)
-                {
-                    // This avatar already called UserLeaveLot (KillTimeout ticks up toward
-                    // VMAvatar.FORCE_DELETE_TIMEOUT - 60 seconds - before the VM deletes them on its own).
-                    // We don't need to wait for that timeout just because a rejoin came in; force the
-                    // deletion now and wait below for it to land.
-                    //
-                    // This used to be gated on the avatar's leave-lot interaction (routine 8373) still
-                    // being the active BHAV stack frame ("we might be able to get rid of them instantly").
-                    // But once that interaction finishes playing out - e.g. the walk-off-lot animation
-                    // completes - the stack frame pops and this branch did nothing, so IsAvatarOnLot
-                    // returned true immediately with no retry: rejoining within that up-to-60s idle window
-                    // (after the user has already visibly left) always failed with "The PropertySim
-                    // believes your Sim is still in the property". KillTimeout != -1 alone already means
-                    // the avatar is exclusively in the leave-lot state (UserLeaveLot cancels every other
-                    // queued action), so it's safe to force-delete regardless of the current stack frame.
-                    Lot.ForwardCommand(new VMNetDeleteObjectCmd()
+                { 
+                    // If this avatar has started the leave lot animation, we might be able to get rid of them instantly.
+                    if (ava.Thread.Stack.Any(x => x.Callee == ava && x.Routine.ID == 8373) || (ava.Thread.IsQueueIdle() && ava.GetSlot(0) == null))
                     {
-                        ObjectID = ava.ObjectID,
-                        CleanupAll = true,
-                        Verified = true,
-                    });
+                        Lot.ForwardCommand(new VMNetDeleteObjectCmd()
+                        {
+                            ObjectID = ava.ObjectID,
+                            CleanupAll = true,
+                            Verified = true,
+                        });
 
-                    waitForDeletion = true;
+                        waitForDeletion = true;
+                    }
                 }
             });
 
@@ -1670,6 +1911,37 @@ namespace FSO.Server.Servers.Lot.Domain
                 }
             }
             if (RelationshipsToSave.Count > 0) BatchRelationshipSave();
+        }
+
+        private bool IsAvatarDebug(uint modLevel)
+        {
+            if (Config.Archive != null)
+            {
+                // Use the archive flags to gate debug features
+                var flags = Config.Archive.Flags;
+
+                if (flags.HasFlag(FSO.Common.ArchiveConfigFlags.DebugFeatures))
+                {
+                    int requiredLevel = 2;
+
+                    if (flags.HasFlag(FSO.Common.ArchiveConfigFlags.DebugFeaturesAllUsers))
+                    {
+                        requiredLevel = 0;
+                    }
+                    else if (flags.HasFlag(FSO.Common.ArchiveConfigFlags.DebugFeaturesMods))
+                    {
+                        requiredLevel = 1;
+                    }
+
+                    return modLevel >= requiredLevel;
+                }
+                else
+                {
+                    return false;
+                }
+            }
+
+            return modLevel > 0;
         }
 
         //Run on the background thread
@@ -1709,11 +1981,13 @@ namespace FSO.Server.Servers.Lot.Domain
                 }
 
                 var visitorType = DbLotVisitorType.visitor;
+                bool isRoommate = false;
                 if (myRoomieLots.Count > 0)
                 {
                     var roomieStatus = myRoomieLots.FindAll(x => x.lot_id == Context.DbId).FirstOrDefault();
                     if (roomieStatus != null && roomieStatus.is_pending == 0)
                     {
+                        isRoommate = true;
                         switch (roomieStatus.permissions_level)
                         {
                             case 0:
@@ -1726,6 +2000,28 @@ namespace FSO.Server.Servers.Lot.Domain
                         }
                     }
                 }
+
+                uint modLevel = avatar.moderation_level;
+
+                bool isAdmin = modLevel >= 1;
+                if (IsSpectatorMode)
+                {
+                    if (isRoommate || isAdmin || LotPersist.owner_id == avatar.avatar_id)
+                    {
+                        // Roommate, owner or admin joining, transition to writable mode
+                        lock (LotThreadActions)
+                        {
+                            LotThreadActions.Enqueue(() => TransitionFromSpectatorMode());
+                        }
+                    }
+                    else
+                    {
+                        state.AvatarFlags |= VMTSOAvatarFlags.Spectator;
+                    }
+                }
+
+                state.AvatarFlags |= IsAvatarDebug(modLevel) ? VMTSOAvatarFlags.Debug : 0;
+
                 Host.RecordStartVisit(session, visitorType);
 
                 var hollowLoadMask = (transitionInfo?.GetSurroundingLotMask() ?? HOLLOW_LOAD_ALL);
@@ -2042,6 +2338,7 @@ namespace FSO.Server.Servers.Lot.Domain
             if (!signalled) return; //give up
             VMTSOAvatarPermissions newLevel = VMTSOAvatarPermissions.Visitor;
             VMChangePermissionsMode mode = VMChangePermissionsMode.NORMAL;
+            bool? debug = null;
             switch (change)
             {
                 case ChangeType.ADD_ROOMMATE:
@@ -2062,6 +2359,7 @@ namespace FSO.Server.Servers.Lot.Domain
                         var ava = da.Avatars.Get(avatar_id);
                         var roomies = da.Roommates.GetAvatarsLots(avatar_id);
                         newLevel = GetAvatarPermissions(ava, roomies);
+                        debug = IsAvatarDebug(ava.moderation_level);
                     }
                     break;
             }
@@ -2073,6 +2371,7 @@ namespace FSO.Server.Servers.Lot.Domain
                     TargetUID = avatar_id,
                     Level = newLevel,
                     Mode = mode,
+                    Debug = debug,
                     ReplaceUID = replace_id,
                     Verified = true,
                 });
@@ -2095,43 +2394,53 @@ namespace FSO.Server.Servers.Lot.Domain
 
             VMDriver.EndRecord();
             LOG.Info("Lot with dbid = " + Context.DbId + " shutting down.");
-            if ((LotPersist.move_flags & 4) > 0)
-            {
-                //this lot is slated to be deleted from the database.
-                using (var da = DAFactory.Get())
-                {
-                    da.Lots.Delete(Context.DbId);
-                    var lotStr = LotPersist.lot_id.ToString("x8");
-                    Directory.Delete(Path.Combine(Config.SimNFS, "Lots/" + lotStr + "/"), true);
-                }
-            }
-            try
-            {
-                ReturnInvalidObjects();
-            }
-            catch (Exception) { }
-            SaveRing();
 
-            //if we have a null owner, this lot needs to be deleted.
-
-            if (!(TransientLot || LotPersist.category == LotCategory.community)) {
-                using (var da = DAFactory.Get())
+            if (!TransientLot)
+            {
+                if ((LotPersist.MoveFlags & LotMoveFlags.PermanentDelete) > 0)
                 {
-                    var lot = da.Lots.Get(Context.DbId);
-                    if (lot.owner_id == null)
+                    //this lot is slated to be deleted from the database.
+                    using (var da = DAFactory.Get())
                     {
-
-                        try
-                        {
-                            var lotStr = LotPersist.lot_id.ToString("x8");
-                            Directory.Delete(Path.Combine(Config.SimNFS, "Lots/" + lotStr + "/"), true);
-                        } catch (Exception)
-                        {
-                            
-                        }
-                        //note that the lot has to be deleted from db by lot allocations, since it still needs to unlock the location this property was at.
+                        da.Lots.Delete(Context.DbId);
+                        var lotStr = LotPersist.lot_id.ToString("x8");
+                        Directory.Delete(Path.Combine(Config.SimNFS, "Lots/" + lotStr + "/"), true);
                     }
                 }
+                try
+                {
+                    ReturnInvalidObjects();
+                }
+                catch (Exception e) { }
+
+                SaveRing();
+
+                //if we have a null owner, this lot needs to be deleted.
+                if (LotPersist.category != LotCategory.community)
+                {
+                    using (var da = DAFactory.Get())
+                    {
+                        var lot = da.Lots.Get(Context.DbId);
+                        if (lot.owner_id == null)
+                        {
+
+                            try
+                            {
+                                var lotStr = LotPersist.lot_id.ToString("x8");
+                                Directory.Delete(Path.Combine(Config.SimNFS, "Lots/" + lotStr + "/"), true);
+                            }
+                            catch (Exception)
+                            {
+
+                            }
+                            //note that the lot has to be deleted from db by lot allocations, since it still needs to unlock the location this property was at.
+                        }
+                    }
+                }
+            }
+            else if (Context.Action == ClaimAction.LOT_CLEANUP_HOLLOW && !Context.SpecialLot && !IsSpectatorMode)
+            {
+                SaveHollow();
             }
 
             SurroundConnection?.Dispose();

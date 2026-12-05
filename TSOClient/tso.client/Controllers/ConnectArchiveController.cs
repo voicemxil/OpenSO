@@ -12,6 +12,7 @@ using FSO.HIT;
 using FSO.Server.Embedded;
 using FSO.Server.Protocol.CitySelector;
 using FSO.Server.Protocol.Electron.Packets;
+using FSO.Server.Protocol.Utils;
 using FSO.UI.Model;
 
 namespace FSO.Client.Controllers
@@ -52,6 +53,35 @@ namespace FSO.Client.Controllers
             View.ShowSandboxMode();
         }
 
+        private void EnsureDisplayName(Action action)
+        {
+            var clientConfig = ClientArchiveConfiguration.Default;
+
+            if (!ClientArchiveConfiguration.ValidDisplayName(clientConfig.PlayerName))
+            {
+                ShowMainDialog(null);
+
+                UIArchiveDisplayName.ShowDisplayNameDialog((string newName) =>
+                {
+                    if (newName == null)
+                    {
+                        SwitchMode(ConnectArchiveMode.Landing);
+                    }
+                    else
+                    {
+                        ClientArchiveConfiguration.Default.PlayerName = newName;
+                        ClientArchiveConfiguration.Default.Save();
+
+                        action();
+                    }
+                });
+            }
+            else
+            {
+                action();
+            }
+        }
+
         public void SwitchMode(ConnectArchiveMode mode)
         {
             LastMode = mode;
@@ -60,10 +90,16 @@ namespace FSO.Client.Controllers
             switch (mode)
             {
                 case ConnectArchiveMode.Join:
-                    ShowMainDialog(new UIArchiveJoinDialog());
+                    EnsureDisplayName(() =>
+                    {
+                        ShowMainDialog(new UIArchiveJoinDialog());
+                    });
                     break;
                 case ConnectArchiveMode.JoinRPC:
-                    ShowMainDialog(new UIArchiveJoinRPCDialog());
+                    EnsureDisplayName(() =>
+                    {
+                        ShowMainDialog(new UIArchiveJoinRPCDialog());
+                    });
                     break;
                 case ConnectArchiveMode.Landing:
                     sandboxVisible = true;
@@ -76,7 +112,10 @@ namespace FSO.Client.Controllers
                     }
                     else
                     {
-                        ShowMainDialog(new UIArchiveCreateServer());
+                        EnsureDisplayName(() =>
+                        {
+                            ShowMainDialog(new UIArchiveCreateServer());
+                        });
                     }
                     break;
             }
@@ -137,10 +176,7 @@ namespace FSO.Client.Controllers
             this.onConnect = onConnect;
             this.onError = onError;
 
-            if (address.IndexOf(":") == -1)
-            {
-                address = address + ":33101";
-            }
+            address = PortTransformer.DefaultCityPort(address);
 
             CityConnectionRegulator.ConnectArchive(new ConnectArchiveRequest
             {
@@ -164,10 +200,7 @@ namespace FSO.Client.Controllers
 
         public void SelectAvatar(uint avatarId, uint lotId = 0)
         {
-            if (lotId != 0)
-            {
-                FSOFacade.Controller.SetArchiveLot(lotId);
-            }
+            FSOFacade.Controller.SetArchiveLot(lotId);
 
             CityConnectionRegulator.AsyncProcessMessage(new ArchiveAvatarSelectRequest()
             {
@@ -321,6 +354,15 @@ namespace FSO.Client.Controllers
                         //12 ^Metrics Purged^                   # Received Character data from DB...
                         View.SetProgress((9.0f / 14.0f) * 100, 12);
                         break;
+
+                    case "AskForCityData":
+                        View.SetProgress((10.0f / 14.0f) * 100, 8, "f100");
+                        break;
+
+                    case "ReceivedCityData":
+                        View.SetProgress((13.0f / 14.0f) * 100, 9, "f100");
+                        break;
+
                     case "Connected":
                         onConnect();
                         break;

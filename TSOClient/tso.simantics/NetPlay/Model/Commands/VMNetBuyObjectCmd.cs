@@ -66,6 +66,8 @@ namespace FSO.SimAntics.NetPlay.Model.Commands
 
                 if (Mode != PurchaseMode.Donate) CreatedGroup.InitialPrice = (int)value;
 
+                vm.Context.ChangeCount++;
+
                 return true;
             }
             else if (vm.GlobalLink != null && item != null)
@@ -130,6 +132,7 @@ namespace FSO.SimAntics.NetPlay.Model.Commands
 
         public override bool Verify(VM vm, VMAvatar caller)
         {
+            if (IsSpectator(caller)) return false;
             if (Verified) return true; //set internally when transaction succeeds. trust that the verification happened.
             value = 0; //do not trust value from net
             if (!vm.TS1)

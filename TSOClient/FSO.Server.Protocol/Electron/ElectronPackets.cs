@@ -48,6 +48,11 @@ namespace FSO.Server.Protocol.Electron
             typeof(UpdateAvatarAppearanceResponse),
             typeof(EditSimInfoRequest),
             typeof(EditSimInfoResponse),
+            typeof(CityUpdateRequest),
+            typeof(CityUpdateResponse),
+            typeof(CityUpdateCommand),
+            typeof(CityInitRequest),
+            typeof(CityInitResponse),
         };
 
         static ElectronPackets()

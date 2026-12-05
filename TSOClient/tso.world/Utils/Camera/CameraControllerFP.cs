@@ -1,7 +1,6 @@
-﻿using System;
-using FSO.Common;
+﻿using FSO.Common;
 using FSO.Common.Rendering.Framework.Model;
-using FSO.Common.Utils;
+using FSO.LotView.Components;
 using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Graphics;
 using Microsoft.Xna.Framework.Input;
@@ -16,6 +15,7 @@ namespace FSO.LotView.Utils.Camera
         public float SavedYRot;
         public bool FixedCam;
         public bool CaptureMouse;
+        private bool FollowTerrain = true;
 
         private GraphicsDevice GD;
 
@@ -26,11 +26,83 @@ namespace FSO.LotView.Utils.Camera
 
         public override void InvalidateCamera(WorldState state)
         {
-            var baseHeight = CamHeight + 3;
+            var baseHeight = FollowTerrain ? CamHeight + 3 : 3;
+
             Camera.Position = new Vector3(state.CenterTile.X * WorldSpace.WorldUnitsPerTile, baseHeight + FPCamHeight, state.CenterTile.Y * WorldSpace.WorldUnitsPerTile);
 
             var mat = Matrix.CreateRotationZ((_RotationY - (float)Math.PI / 2) * 0.99f) * Matrix.CreateRotationY(_RotationX);
             Camera.Target = Camera.Position + Vector3.Transform(new Vector3(-10, 0, 0), mat);
+        }
+
+        private void SetFPCamHeightClamped(float terrainHeight, float value)
+        {
+            if (FollowTerrain)
+            {
+                FPCamHeight = Math.Max((terrainHeight - CamHeight) - 2, value);
+            }
+            else
+            {
+                FPCamHeight = Math.Max(terrainHeight - 2, value);
+            }
+        }
+
+        private bool LastPressedFPToggle;
+
+        private void ApplyControllerMovement(World world, float terrainHeight, float power)
+        {
+            var gamepad = GamePad.GetState(0);
+            bool fpToggle = false;
+            if (gamepad.IsConnected && !SM64Component.Allowed)
+            {
+                var leftStick = gamepad.ThumbSticks.Left;
+                var rightStick = gamepad.ThumbSticks.Right;
+
+                //if (leftStick.Length() > 0.1f)
+                {
+                    world.Scroll(leftStick * new Vector2(1, -1) * power * 0.2f);
+                }
+
+                //if (rightStick.Length() > 0.1f)
+                {
+                    RotationX -= rightStick.X * power * 0.05f;
+                    RotationY -= rightStick.Y * power * 0.05f;
+                }
+
+                float heightVel = 0;
+
+                //if (gamepad.Triggers.Right > 0.03f)
+                {
+                    heightVel += gamepad.Triggers.Right * 0.5f;
+                }
+
+                //if (gamepad.Triggers.Left > 0.03f)
+                {
+                    heightVel -= gamepad.Triggers.Left * 0.5f;
+                }
+
+                fpToggle = gamepad.Buttons.LeftShoulder == ButtonState.Pressed;
+                if (fpToggle && !LastPressedFPToggle)
+                {
+                    SetFollowTerrain(!FollowTerrain);
+                }
+
+                if (heightVel != 0)
+                {
+                    SetFPCamHeightClamped(terrainHeight, FPCamHeight + heightVel * power);
+                }
+            }
+
+            LastPressedFPToggle = fpToggle;
+        }
+
+        private void SetFollowTerrain(bool value)
+        {
+            if (FollowTerrain != value)
+            {
+                FPCamHeight += value ? -CamHeight : CamHeight;
+
+                FollowTerrain = value;
+            }
         }
 
         public override void Update(UpdateState state, World world)
@@ -52,20 +124,29 @@ namespace FSO.LotView.Utils.Camera
                 var worldState = world.State;
                 var terrainHeight = CorrectCameraHeight(world);
                 var hz = FSOEnvironment.RefreshRate;
+                var power = 60f * FSOEnvironment.DeltaTime; // real frame delta, not the smoothed measured rate
                 if (state.WindowFocused)
                 {
                     var mx = (int)worldState.WorldSpace.WorldPxWidth / 2;
                     var my = (int)worldState.WorldSpace.WorldPxHeight / 2;
 
+                    // The cursor is re-centred in whole window points, then read back in pixels. Snap the
+                    // centre to a position that survives that round trip, or the rounding loss (an odd
+                    // pixel centre on Retina, a fractional notch offset) reads as a constant drift.
+                    var centerX = (int)(mx / FSOEnvironment.WindowPixelRatio);
+                    var centerY = FSOEnvironment.UnscaleMouseY(my);
+                    mx = (int)(centerX * FSOEnvironment.WindowPixelRatio);
+                    my = (int)((centerY - FSOEnvironment.WindowTopOffset) * FSOEnvironment.WindowPixelRatio);
+
                     var mpos = state.MouseState.Position;
                     var camera = Camera;
                     if (LastFP && !(mpos.X == 0 && mpos.Y == 0))
                     {
+                        // mouse deltas are already per-frame: no frame-time factor, or sensitivity tracks fps
                         RotationX -= ((mpos.X - mx) / 500f) * camera.FOV;
                         RotationY += ((mpos.Y - my) / 500f) * camera.FOV;
                     }
-                    // SetPosition takes OS window coordinates (points on macOS Retina); mx/my are pixels
-                    Mouse.SetPosition((int)(mx / FSOEnvironment.WindowPixelRatio), FSOEnvironment.UnscaleMouseY(my));
+                    Mouse.SetPosition(centerX, centerY);
 
                     var speed = (state.KeyboardState.IsKeyDown(Keys.LeftShift)) ? 1.5f : 0.5f;
 
@@ -90,6 +171,8 @@ namespace FSO.LotView.Utils.Camera
                     if (state.KeyboardState.IsKeyDown(Keys.E))
                         FPCamVelocity.Y += speed;
 
+                    ApplyControllerMovement(world, terrainHeight, power);
+
                     LastFP = true;
                 }
                 else
@@ -98,7 +181,7 @@ namespace FSO.LotView.Utils.Camera
                 }
 
                 world.Scroll(new Vector2(FPCamVelocity.X * FSOEnvironment.DeltaTime, FPCamVelocity.Z * FSOEnvironment.DeltaTime));
-                FPCamHeight = Math.Max((terrainHeight - CamHeight) - 2, FPCamHeight + (FPCamVelocity.Y * 3) * FSOEnvironment.DeltaTime);
+                SetFPCamHeightClamped(terrainHeight, FPCamHeight + (FPCamVelocity.Y * 3) * FSOEnvironment.DeltaTime);
                 //frame-rate independent decay: pow(0.9, dt*60) reduces to a single 0.9 multiply at 60fps,
                 //but no longer drops to zero iterations (and never decaying) when running below 60fps.
                 FPCamVelocity *= (float)Math.Pow(0.9, FSOEnvironment.DeltaTime * 60.0);

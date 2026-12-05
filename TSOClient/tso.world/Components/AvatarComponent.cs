@@ -30,7 +30,7 @@ namespace FSO.LotView.Components
         public int ALevel = 0;
         public _2DStandaloneSprite HeadlineSprite;
 
-        internal VisualMario MyMario;
+        internal VisualPlatformer MyPlatformer;
 
         private static Vector2[] PosCenterOffsets = new Vector2[]{
             new Vector2(2+16, 79+8),
@@ -59,7 +59,7 @@ namespace FSO.LotView.Components
 
         public Vector3 GetPelvisPosition()
         {
-            return MyMario == null ? GetRealPelvisPosition() : MyMario.GetMarioPosition();
+            return MyPlatformer == null ? GetRealPelvisPosition() : MyPlatformer.GetPlayerPosition();
         }
 
         public double RadianDirection;
@@ -142,9 +142,9 @@ namespace FSO.LotView.Components
             // UN-JITTERED projection: this position anchors UI elements (chat balloons, pie menus) in
             // screen space — the TAA jitter belongs to render sampling, and anchoring through the
             // jittered getter shakes the crisp native-res UI by the jitter every frame.
-            if (MyMario != null)
+            if (MyPlatformer != null)
             {
-                var pos = MyMario.GetMarioPosition();
+                var pos = MyPlatformer.GetPlayerPosition();
                 projected = Vector4.Transform(new Vector4(pos.X * 3, pos.Z * 3 + 1.5f, pos.Y * 3, 1), world.View * world.ProjectionUnjittered);
             }
             else
@@ -185,7 +185,7 @@ namespace FSO.LotView.Components
         public override Vector3 GetHeadlinePos()
         {
             var headpos = Avatar.Skeleton.GetBone("HEAD").AbsolutePosition / 3.0f;
-            return Vector3.Transform(new Vector3(headpos.X, headpos.Z, headpos.Y), Matrix.CreateRotationZ((float)(RadianDirection + Math.PI)));
+            return Vector3.Transform(new Vector3(headpos.X, headpos.Z, headpos.Y), GetRotationMatrix());
         }
 
         public override Vector3 GetLookTarget()
@@ -243,13 +243,25 @@ namespace FSO.LotView.Components
             }
         }
 
+        private Matrix GetRotationMatrix()
+        {
+            var result = Matrix.CreateRotationZ((float)(RadianDirection + Math.PI));
+
+            if (UseNormal)
+            {
+                return result * Matrix.Invert(NormalToMatrix());
+            }
+
+            return result;
+        }
+
         public override void Draw(GraphicsDevice device, WorldState world)
         {
             var pos = Position;
             Avatar.Position = WorldSpace.GetWorldFromTile(pos);
             if (Avatar.Skeleton == null) return;
             var headpos = Avatar.Skeleton.GetBone("HEAD").AbsolutePosition / 3.0f;
-            var tHead1 = Vector3.Transform(new Vector3(headpos.X, headpos.Z, headpos.Y), Matrix.CreateRotationZ((float)(RadianDirection + Math.PI)));
+            var tHead1 = Vector3.Transform(new Vector3(headpos.X, headpos.Z, headpos.Y), GetRotationMatrix());
             var transhead = tHead1 + pos - new Vector3(0.5f, 0.5f, 0f);
 
             if (!Visible || !VisibleToLocalPlayer(world)) return;

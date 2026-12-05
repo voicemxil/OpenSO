@@ -40,13 +40,13 @@ namespace FSO.Client.Network.Sandbox
             ((SandboxSession)cli.NetHandle).Write(msg);
         }
 
-        public void Broadcast(VMNetMessage msg, HashSet<VMNetClient> ignore)
+        public void Broadcast(VMNetMessage msg, HashSet<VMNetClient> include)
         {
             List<SandboxSession> cliClone;
             lock (Sessions) cliClone = new List<SandboxSession>(Sessions);
             foreach (var s in cliClone)
             {
-                if (ignore.Contains(s.Tag)) continue;
+                if (!include.Contains(s.Tag)) continue;
                 s.Write(msg);
             }
         }

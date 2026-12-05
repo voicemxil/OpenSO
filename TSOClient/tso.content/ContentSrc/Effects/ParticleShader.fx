@@ -69,12 +69,18 @@ struct ParticleOutput
 	float4 PrevClip : TEXCOORD4;
 };
 
+// Particle positions are authored at DOUBLE scale (the world matrices end in a 2x scale, the
+// billboard matrices in 0.5x) and brought back by a homogeneous w of 2. That w used to arise by
+// accident: centre.w (1) + billboard.w (1, from the rotation matrix's fourth column). On OpenGL the
+// sum came out as 1 (measured on macOS: smoke drew at exactly twice its position from the lot
+// origin, at twice the size), most likely because that fourth column is not uploaded. State the 2
+// outright instead of depending on it.
 float4 Billboard(float4 posIn, float4 modelPos) {
-	return posIn + mul(modelPos, InvRotation);
+	return float4(posIn.xyz + mul(float4(modelPos.xyz, 0), InvRotation).xyz, 2.0);
 }
 
 float4 XZBillboard(float4 posIn, float4 modelPos) {
-	return posIn + mul(modelPos, InvXZRotation);
+	return float4(posIn.xyz + mul(float4(modelPos.xyz, 0), InvXZRotation).xyz, 2.0);
 }
 
 float3 RotateXY(float3 posIn, float angle) {
@@ -203,7 +209,7 @@ ParticleOutput GenericBoxVS(in ParticleInput input)
 	float rotSpeed = sin(input.Position.y * 1000) * Parameters2.y;
 
 	float flakeSize = sin(input.Position.y * 1245)*Parameters2.z + Parameters3.w + realTime * Parameters2.w;
-	float4 realCtr = mul((input.Position + float4(positionMod, 0)), World);
+	float4 realCtr = mul(float4(input.Position.xyz + positionMod, 1), World);
 	if (ltTime > 1) flakeSize = 0;
 	float4 realPos = Billboard(realCtr, float4(RotateXY(input.ModelPosition, (rands.x*3.14)+rotSpeed*realTime) * flakeSize, 1));
 

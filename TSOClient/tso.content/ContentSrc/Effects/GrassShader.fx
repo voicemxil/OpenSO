@@ -17,11 +17,15 @@ float4 LightBrown;
 float4 DarkBrown;
 float4 DiffuseColor;
 float2 ScreenOffset;
+float LayerHeight;
 float GrassProb;
 float GrassFadeMul;
 // Negative texture LOD bias (~log2(renderScale)) under TAA/TAAU at render scale < 1, so the temporal
 // resolve converges at the original texture frequency (DLSS/FSR2 convention). 0 when TAA is off.
 float MipBias;
+
+float2 GreenLengthDensity;
+float2 BrownLengthDensity;
 
 float2 TexOffset;
 float4 TexMatrix;
@@ -296,10 +300,32 @@ float4 LightDot(float3 normal) {
 	return CM(dot(LightVec, normalize(normal)) * 0.5f + 0.5f);
 }
 
-float4 LightSpecular(float3 normal, float4 modelpos) {
+float4 LightSpecular(float4 baseColor, float3 normal, float4 modelpos) {
+    float4 specColor = DiffuseColor * lerp(baseColor, float4(1.0, 1.0, 1.0, 1.0), 0.25);
+
 	float3 pos = normalize(CamPos - modelpos.xyz);
 	float cosan = abs(dot(pos, normal));
-	return DiffuseColor*(1-pow(cosan, GrassShininess));
+    return specColor * (1 - pow(cosan, GrassShininess));
+}
+
+float2 GetLengthDensity(float liveness)
+{
+    return lerp(GreenLengthDensity, BrownLengthDensity, liveness);
+}
+
+// Takes the liveness (GrassInfo.x) rather than the vertex struct so the velocity variants
+// (GrassPSVTXv) share the exact same blade test.
+void GrassDiscard(float liveness, float2 rand)
+{
+    float2 lengthDensity = GetLengthDensity(liveness);
+	
+	// The closer to the top of the blade that we are, the less probable the blade is.
+    float bladeI = LayerHeight / lengthDensity.x;
+	
+    float adjustedProb = GrassProb * (1.0 - bladeI * 0.5) * lengthDensity.y;
+	
+    if (bladeI > 1.0 || rand.y > adjustedProb)
+        discard;
 }
 
 #if SIMPLE
@@ -310,9 +336,8 @@ void BladesPS(GrassPSVTX input, out float4 color:COLOR0)
 void BladesPS(GrassPSVTX input, out float4 color:COLOR0, out float4 depthB : COLOR1)
 {
 #endif
-
-    float2 rand = iterhash22(input.ScreenPos.xy+ScreenOffset); //nearest neighbour effect
-    if (rand.y > GrassProb*((2.0-input.GrassInfo.x)/2)) discard;
+    float2 rand = iterhash22(input.ScreenPos.xy + ScreenOffset); //nearest neighbour effect
+    GrassDiscard(input.GrassInfo.x, rand);
     //grass blade here
 
     float d = input.GrassInfo.w;
@@ -341,8 +366,8 @@ void BladesPSSimple(GrassPSVTX input, out float4 color:COLOR0)
 void BladesPSSimple(GrassPSVTX input, out float4 color:COLOR0, out float4 depthB : COLOR1)
 {
 #endif
-	float2 rand = iterhash22(input.ScreenPos.xy + ScreenOffset); //nearest neighbour effect
-	if (rand.y > GrassProb*((2.0 - input.GrassInfo.x) / 2)) discard;
+    float2 rand = iterhash22(input.ScreenPos.xy + ScreenOffset); //nearest neighbour effect
+    GrassDiscard(input.GrassInfo.x, rand);
 	//grass blade here
 
 	float d = input.GrassInfo.w;
@@ -366,14 +391,15 @@ void BladesPS3D(GrassPSVTX input, out float4 color:COLOR0)
 {
 	float a = 2 - sqrt(input.ScreenPos.z / (25 * GrassFadeMul));
 	if (a <= 0) discard;
-	float2 rand = iterhash22(input.GrassInfo.yz*100); //nearest neighbour effect
-	if (rand.y > GrassProb*((2.0 - input.GrassInfo.x) / 2)) discard;
+    float2 rand = iterhash22(input.GrassInfo.yz * 100); //nearest neighbour effect
+    GrassDiscard(input.GrassInfo.x, rand);
 	//grass blade here
 
 	float bladeCol = rand.x*0.6;
 	float4 green = lerp(LightGreen, DarkGreen, bladeCol);
 	float4 brown = lerp(LightBrown, DarkBrown, bladeCol);
-	color = gammaMad(lerp(green, brown, input.GrassInfo.x), lightProcessFloor(input.ModelPos) * LightDot(input.Normal), LightSpecular(input.Normal, input.ModelPos));
+    float4 baseColor = lerp(green, brown, input.GrassInfo.x);
+	color = gammaMad(baseColor, lightProcessFloor(input.ModelPos) * LightDot(input.Normal), LightSpecular(baseColor, input.Normal, input.ModelPos));
 	color.a = a;
 	float fade = (1 - RectangleFade(input.ModelPos.xz, 0.0)); // Since it works with stacked layers, the fade needs to be a bit stronger.
 	color.a *= fade * fade;
@@ -491,7 +517,8 @@ void BladesParallaxPS3D(GrassParallaxPSVTX input, out float4 color:COLOR0)
 	float bladeCol = rand.x*0.6;
 	float4 green = lerp(LightGreen, DarkGreen, bladeCol);
 	float4 brown = lerp(LightBrown, DarkBrown, bladeCol);
-	color = gammaMad(lerp(green, brown, input.GrassInfo.x), lightProcessFloor(input.ModelPos) * LightDot(input.Normal), LightSpecular(input.Normal, input.ModelPos));
+    float4 baseColor = lerp(green, brown, input.GrassInfo.x);
+	color = gammaMad(baseColor, lightProcessFloor(input.ModelPos) * LightDot(input.Normal), LightSpecular(baseColor, input.Normal, input.ModelPos));
 	color.a = a;
 	color.a *= (1 - RectangleFade(input.ModelPos.xz, 0.0));
 	color.a *= Alpha;
@@ -552,12 +579,14 @@ float4 LightSpecularVec(float3 normal, float3 pos) {
 	return DiffuseColor * (1 - pow(cosan, GrassShininess));
 }
 
-void RoofParallaxPS3D(GrassParallaxPSVTX input, out float4 color:COLOR0)
+void RoofParallaxPS3D(GrassParallaxPSVTX input, out float4 color : COLOR0, out float4 depthB : COLOR1)
 {
 	float3 viewDir = normalize(input.TangentViewPos.xyz - input.TangentModelPos);
 	float d = input.GrassInfo.w;
 	if (IgnoreColor == false) color = input.Color;
 	else color = float4(1, 1, 1, 1);//*DiffuseColor;
+
+	depthB = packDepth(d);
 	float2 texCoords = ParallaxMapping(input.GrassInfo.yz, viewDir);
 	color *= tex2Dgrad(TexSampler, texCoords, ddx(input.GrassInfo.yz), ddy(input.GrassInfo.yz));
 	if (color.a == 0) discard;
@@ -741,18 +770,18 @@ void BasePS3D(GrassPSVTX input, out float4 color:COLOR0)
 #endif
 
 			if (color.a == 0) discard;
-			color = gammaMad(color, lightProcessRoof(input.ModelPos) * LightDot(input.Normal), LightSpecular(input.Normal, input.ModelPos));
+			color = gammaMad(color, lightProcessRoof(input.ModelPos) * LightDot(input.Normal), LightSpecular(color, input.Normal, input.ModelPos));
 			color.a *= (1 - RectangleFade(input.ModelPos.xz, FadeWidth / 2));
 		} else {
 			// Ceiling colour.
 			color = float4(0.76, 0.78, 0.80, 1.00);
 
-			color = gammaMad(color, lightProcessRoofCeiling(input.ModelPos) * LightDot(input.Normal), LightSpecular(input.Normal, input.ModelPos));
+			color = gammaMad(color, lightProcessRoofCeiling(input.ModelPos) * LightDot(input.Normal), LightSpecular(color, input.Normal, input.ModelPos));
 			color.a *= (1 - RectangleFade(input.ModelPos.xz, FadeWidth / 2));
 		}
 	}
 	else {
-		color = gammaMad(color, lightProcessRoof(input.ModelPos) * LightDot(input.Normal), LightSpecular(input.Normal, input.ModelPos));
+		color = gammaMad(color, lightProcessRoof(input.ModelPos) * LightDot(input.Normal), LightSpecular(color, input.Normal, input.ModelPos));
 		float a = 1 - (2 - sqrt(input.ScreenPos.z / (25 * GrassFadeMul)));
 		if (a > 0) {
 			a = min(1, a);
@@ -764,7 +793,8 @@ void BasePS3D(GrassPSVTX input, out float4 color:COLOR0)
 			// mush. Half bias keeps grain near the stable footprint the non-temporal AA modes use.
 			float2 rand = tex2Dbias(TerrainNoiseMipSampler, float4(input.GrassInfo.yz * 100 / 1024.0, 0, MipBias * 0.5)).xy;
 			float multex = rand.x;
-			multex *= ((2.0 - input.GrassInfo.x) / 2);
+            float2 lengthDensity = GetLengthDensity(input.GrassInfo.x);
+            multex *= (0.5 + lengthDensity.y * 0.5) * (0.75 + lengthDensity.x * 0.25); // Base intensity (0-1): density (0.5-1.0) * length (0.75-1.0)
 			multex = (multex - 0.5) * 2.5 + 0.5;
 			multex *= a;
 
@@ -867,22 +897,23 @@ GrassPSOutputV BasePS3DV(GrassPSVTXv input)
 #endif
 #endif
             if (color.a == 0) discard;
-            color = gammaMad(color, lightProcessRoof(input.ModelPos) * LightDot(input.Normal), LightSpecular(input.Normal, input.ModelPos));
+            color = gammaMad(color, lightProcessRoof(input.ModelPos) * LightDot(input.Normal), LightSpecular(color, input.Normal, input.ModelPos));
             color.a *= (1 - RectangleFade(input.ModelPos.xz, FadeWidth / 2));
         } else {
             color = float4(0.76, 0.78, 0.80, 1.00);
-            color = gammaMad(color, lightProcessRoofCeiling(input.ModelPos) * LightDot(input.Normal), LightSpecular(input.Normal, input.ModelPos));
+            color = gammaMad(color, lightProcessRoofCeiling(input.ModelPos) * LightDot(input.Normal), LightSpecular(color, input.Normal, input.ModelPos));
             color.a *= (1 - RectangleFade(input.ModelPos.xz, FadeWidth / 2));
         }
     } else {
-        color = gammaMad(color, lightProcessRoof(input.ModelPos) * LightDot(input.Normal), LightSpecular(input.Normal, input.ModelPos));
+        color = gammaMad(color, lightProcessRoof(input.ModelPos) * LightDot(input.Normal), LightSpecular(color, input.Normal, input.ModelPos));
         float a = 1 - (2 - sqrt(input.ScreenPos.z / (25 * GrassFadeMul)));
         if (a > 0) {
             a = min(1, a);
             //blade mipmaps
             float2 rand = tex2Dbias(TerrainNoiseMipSampler, float4(input.GrassInfo.yz * 100 / 1024.0, 0, MipBias * 0.5)).xy; // half bias — see the grain-noise comment above
             float multex = rand.x;
-            multex *= ((2.0 - input.GrassInfo.x) / 2);
+            float2 lengthDensity = GetLengthDensity(input.GrassInfo.x);
+            multex *= (0.5 + lengthDensity.y * 0.5) * (0.75 + lengthDensity.x * 0.25); // same base intensity as BasePS3D
             multex = (multex - 0.5) * 2.5 + 0.5;
             multex *= a;
             float bladeCol = rand.y*0.6;
@@ -913,7 +944,7 @@ technique DrawBase
 #else
         VertexShader = compile vs_3_0 GrassVS();
         PixelShader = compile ps_3_0 BasePSSimple();
-#endif;
+#endif
 
     }
 
@@ -926,7 +957,7 @@ technique DrawBase
 #else
 		VertexShader = compile vs_3_0 GrassVS();
 		PixelShader = compile ps_3_0 BasePS();
-#endif;
+#endif
 
 	}
 
@@ -939,7 +970,7 @@ technique DrawBase
 #else
 		VertexShader = compile vs_3_0 GrassVS();
 		PixelShader = compile ps_3_0 BasePS3D();
-#endif;
+#endif
 
 	}
 
@@ -952,7 +983,7 @@ technique DrawBase
 #else
 		VertexShader = compile vs_3_0 GrassParallaxVS();
 		PixelShader = compile ps_3_0 RoofParallaxPS3D();
-#endif;
+#endif
 	}
 #endif
 
@@ -965,7 +996,7 @@ technique DrawBase
 #else
 		VertexShader = compile vs_3_0 GrassParallaxVS();
 		PixelShader = compile ps_3_0 FloorParallaxPS3D();
-#endif;
+#endif
 	}
 #endif
 }
@@ -981,7 +1012,7 @@ technique DrawGrid
 #else
 		VertexShader = compile vs_3_0 GrassVS();
 		PixelShader = compile ps_3_0 GridPS();
-#endif;
+#endif
 
 	}
 
@@ -994,7 +1025,7 @@ technique DrawGrid
 #else
 		VertexShader = compile vs_3_0 GrassVS();
 		PixelShader = compile ps_3_0 GridPS3D();
-#endif;
+#endif
 
 	}
 
@@ -1007,7 +1038,7 @@ technique DrawGrid
 #else
 		VertexShader = compile vs_3_0 GrassVS();
 		PixelShader = compile ps_3_0 GridPSTex3D();
-#endif;
+#endif
 
 	}
 }
@@ -1022,7 +1053,7 @@ technique DrawBlades
 #else
 		VertexShader = compile vs_3_0 GrassVS();
 		PixelShader = compile ps_3_0 BladesPSSimple();
-#endif;
+#endif
 	}
 
 	pass MainBlades
@@ -1033,7 +1064,7 @@ technique DrawBlades
 #else
 		VertexShader = compile vs_3_0 GrassVS();
 		PixelShader = compile ps_3_0 BladesPS();
-#endif;
+#endif
 	}
 
 	pass MainBlades3D
@@ -1044,7 +1075,7 @@ technique DrawBlades
 #else
 		VertexShader = compile vs_3_0 GrassVS();
 		PixelShader = compile ps_3_0 BladesPS3D();
-#endif;
+#endif
 	}
 
 #if !SIMPLE
@@ -1056,7 +1087,7 @@ technique DrawBlades
 #else
 		VertexShader = compile vs_3_0 GrassParallaxVS();
 		PixelShader = compile ps_3_0 BladesParallaxPS3D();
-#endif;
+#endif
 	}
 #endif
 
@@ -1073,7 +1104,7 @@ technique DrawLMap
 #else
 		VertexShader = compile vs_3_0 GrassVS();
 		PixelShader = compile ps_3_0 BasePSLMap();
-#endif;
+#endif
 
 	}
 }
@@ -1089,7 +1120,7 @@ technique DrawMask
 #else
 		VertexShader = compile vs_3_0 GrassVS();
 		PixelShader = compile ps_3_0 BasePSMul();
-#endif;
+#endif
 
 	}
 }
@@ -1102,11 +1133,12 @@ GrassPSOutputV BladesPS3DV(GrassPSVTXv input)
     float a = 2 - sqrt(input.ScreenPos.z / (25 * GrassFadeMul));
     if (a <= 0) discard;
     float2 rand = iterhash22(input.GrassInfo.yz*100);
-    if (rand.y > GrassProb*((2.0 - input.GrassInfo.x) / 2)) discard;
+    GrassDiscard(input.GrassInfo.x, rand);
     float bladeCol = rand.x*0.6;
     float4 green = lerp(LightGreen, DarkGreen, bladeCol);
     float4 brown = lerp(LightBrown, DarkBrown, bladeCol);
-    float4 color = gammaMad(lerp(green, brown, input.GrassInfo.x), lightProcessFloor(input.ModelPos) * LightDot(input.Normal), LightSpecular(input.Normal, input.ModelPos));
+    float4 baseColor = lerp(green, brown, input.GrassInfo.x);
+    float4 color = gammaMad(baseColor, lightProcessFloor(input.ModelPos) * LightDot(input.Normal), LightSpecular(baseColor, input.Normal, input.ModelPos));
     color.a = a;
     float fade = (1 - RectangleFade(input.ModelPos.xz, 0.0));
     color.a *= fade * fade;

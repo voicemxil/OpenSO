@@ -13,6 +13,12 @@ namespace FSO.SimAntics.NetPlay.Model.Commands
         public sbyte level;
         public Direction dir;
 
+        public override bool Verify(VM vm, VMAvatar caller)
+        {
+            if (IsSpectator(caller)) return false;
+            return true;
+        }
+
         public override bool Execute(VM vm, VMAvatar caller)
         {
             VMEntity obj = vm.GetObjectById(ObjectID);
@@ -28,6 +34,7 @@ namespace FSO.SimAntics.NetPlay.Model.Commands
             {
                 obj.MultitileGroup.ExecuteEntryPoint(11, vm.Context); //User Placement
 
+                vm.Context.ChangeCount++;
                 vm.SignalChatEvent(new VMChatEvent(caller, VMChatEventType.Arch,
                     caller?.Name ?? "Unknown",
                     vm.GetUserIP(caller?.PersistID ?? 0),

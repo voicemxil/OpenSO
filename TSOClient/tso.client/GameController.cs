@@ -1,29 +1,29 @@
-﻿using System;
-using System.Collections.Generic;
-using FSO.Client.UI.Screens;
-using FSO.Client.Network;
-using FSO.Client.UI.Framework;
-using FSO.Client.GameContent;
-using Ninject;
-using FSO.Server.Protocol.CitySelector;
-using FSO.Client.Controllers;
-using FSO.Common.Utils;
-using FSO.Client.UI.Controls;
-using FSO.Client.UI.Panels;
-using FSO.Client.UI;
-using FSO.Common.DatabaseService.Model;
-using FSO.Server.Protocol.Electron.Packets;
-using FSO.Client.Utils;
-using FSO.Server.Protocol.Voltron.Packets;
+﻿using FSO.Client.Controllers;
 using FSO.Client.Controllers.Panels;
-using System.Collections.Immutable;
+using FSO.Client.GameContent;
+using FSO.Client.Network;
+using FSO.Client.UI;
+using FSO.Client.UI.Archive;
+using FSO.Client.UI.Controls;
+using FSO.Client.UI.Framework;
+using FSO.Client.UI.Panels;
+using FSO.Client.UI.Screens;
+using FSO.Client.Utils;
+using FSO.Common;
+using FSO.Common.DatabaseService.Model;
 using FSO.Common.DataService.Model;
 using FSO.Common.Serialization.Primitives;
+using FSO.Common.Utils;
+using FSO.Common.Utils.Interop;
+using FSO.Server.Clients;
+using FSO.Server.Embedded;
+using FSO.Server.Protocol.CitySelector;
+using FSO.Server.Protocol.Electron.Packets;
+using FSO.Server.Protocol.Voltron.Packets;
 using FSO.UI.Model;
 using MSDFData;
-using FSO.Server.Embedded;
-using FSO.Client.UI.Archive;
-using FSO.Common;
+using Ninject;
+using System.Collections.Immutable;
 
 namespace FSO.Client
 {
@@ -72,8 +72,17 @@ namespace FSO.Client
         public void Start()
         {
             var version = Content.Content.Get().VersionString;
-            if (version == "1.1097.1.0") StartLoading();
-            else WrongVersion();
+            // Upstream registers a file drag-and-drop handler here that drops straight into sandbox
+            // mode, even from the login screen. Not wired up in OpenSO.
+            if (FSOEnvironment.MissingTSO)
+            {
+                TsoInstaller();
+            }
+            else
+            {
+                if (version == "1.1097.1.0") StartLoading();
+                else WrongVersion();
+            }
         }
 
         /// <summary>
@@ -84,6 +93,51 @@ namespace FSO.Client
             var screen = Kernel.Get<TSOVersionPatchScreen>();
             GameFacade.Screens.RemoveCurrent();
             GameFacade.Screens.AddScreen(screen);
+        }
+
+        /// <summary>
+        /// Shows up if The Sims Online isn't detected, allows the user to download and extract the game files.
+        /// </summary>
+        public void TsoInstaller()
+        {
+            var screen = Kernel.Get<TSOInstallScreen>();
+            GameFacade.Screens.RemoveCurrent();
+            GameFacade.Screens.AddScreen(screen);
+        }
+
+        private void UpdaterCleanup()
+        {
+            try
+            {
+                if (File.Exists("updateError.txt"))
+                {
+                    UIAlert.Alert(GameFacade.Strings.GetString("f101", "30"), File.ReadAllText("updateError.txt"), true);
+                    File.Delete("updateError.txt");
+                }
+            }
+            catch (Exception)
+            {
+                //maybe signal to user that the updater update failed
+            }
+
+            try
+            {
+                if (File.Exists("update2.exe"))
+                {
+                    File.Delete("update.exe");
+                    File.Move("update2.exe", "update.exe");
+                }
+
+                if (File.Exists("update2"))
+                {
+                    File.Delete("update");
+                    File.Move("update2", "update");
+                }
+            }
+            catch (Exception)
+            {
+                //maybe signal to user that the updater update failed
+            }
         }
 
         /// <summary>
@@ -102,6 +156,19 @@ namespace FSO.Client
             {
                 DiscordRpcEngine.SendFSOPresence("In Main Menu");
             });
+        }
+
+        public void ShowServerLogin(string url)
+        {
+            GlobalSettings.Default.GameEntryUrl = url;
+            GlobalSettings.Default.CitySelectorUrl = url;
+            GlobalSettings.Default.Save();
+
+            var kernel = FSOFacade.Kernel;
+            kernel.Get<AuthClient>().SetBaseUrl(url);
+            kernel.Get<CityClient>().SetBaseUrl(url);
+
+            ShowServerLogin();
         }
 
         /// <summary>
@@ -162,7 +229,7 @@ namespace FSO.Client
             var easr = new Regulators.EditASimRegulator(null);
             var purch = new Regulators.PurchaseLotRegulator(null);
             var conn = new Regulators.LotConnectionRegulator(null, null, null);
-            var t2 = new Regulators.CityConnectionRegulator(null, null, null, null, Kernel, null);
+            var t2 = new Regulators.CityConnectionRegulator(null, null, null, null, Kernel, null, null);
             var neigh = new Regulators.GenericActionRegulator<NhoodRequest, NhoodResponse>(null);
             var bulletin = new Regulators.GenericActionRegulator<BulletinRequest, BulletinResponse>(null);
             var regu = new Regulators.RegulatorsModule();
@@ -219,7 +286,7 @@ namespace FSO.Client
                 new JoinLotProgressController(null, null),
                 new DisconnectController(null, null, null, null, null),
                 new GenericSearchController(null, null),
-                new NeighPageController(null, null),
+                new NeighPageController(null, null, null),
                 new RatingListController(null, null, null),
                 new RatingSummaryController(null, null, null),
                 new NeighborhoodActionController(null),
@@ -236,7 +303,7 @@ namespace FSO.Client
 
         public void InitializeArchive()
         {
-            ChangeState<TransitionScreen, ConnectArchiveController>((view, controller) =>
+            ChangeState<TransitionScreenWithUpdate, ConnectArchiveController>((view, controller) =>
             {
                 controller.Initialize();
                 DiscordRpcEngine.SendFSOPresence("In Archive Mode");
@@ -254,7 +321,7 @@ namespace FSO.Client
 
         public void SetArchiveLot(uint lotId)
         {
-            ArchiveLotId = lotId;
+            ArchiveLotId = lotId == 0 ? null : lotId;
         }
 
         public void ConnectToArchive(string displayName, string address, bool selfHost)
@@ -377,7 +444,9 @@ namespace FSO.Client
             Disconnect(!InCity);
         }
 
-        public void Disconnect(bool toLogin){
+        public void Disconnect(bool toLogin)
+        {
+            DiscordRpcEngine.Secret = null;
             FatalAlertPriority = 0;
             ChangeState<TransitionScreen, DisconnectController>((view, controller) =>
             {
@@ -503,21 +572,44 @@ namespace FSO.Client
             });
         }
 
+        private void ChangeState<TView>(Callback<TView> onCreated) where TView : UIScreen
+        {
+            Binding.DisposeAll();
+            GameThread.InUpdate(() =>
+            {
+                GameFacade.Cursor.SetCursor(Common.Rendering.Framework.CursorType.Normal); //reset cursor
+                if (CurrentController != null)
+                {
+                    if (CurrentController is IDisposable)
+                    {
+                        ((IDisposable)CurrentController).Dispose();
+                    }
+                }
+
+                var view = (UIScreen)Kernel.Get<TView>();
+                GameFacade.Screens.RemoveCurrent();
+                GameFacade.Screens.AddScreen(view);
+
+                CurrentController = null;
+                CurrentView = view;
+
+                onCreated((TView)view);
+            });
+        }
+
         public void EnterSandboxMode(string lotName, bool external)
         {
-            var screen = new SandboxGameScreen();
-            GameFacade.Screens.RemoveCurrent();
-            GameFacade.Screens.AddScreen(screen);
-            screen.Initialize(lotName, external);
-            DiscordRpcEngine.SendFSOPresence("Playing Sandbox Mode");
+            ChangeState<SandboxGameScreen, SandboxGameScreenController>((screen, controller) =>
+            {
+                screen.Initialize(lotName, external);
+                DiscordRpcEngine.SendFSOPresence("Playing Sandbox Mode");
+            });
         }
 
         public void ShowCredits()
         {
             var screen = Kernel.Get<Credits>();
-            GameFacade.Screens.RemoveCurrent();
-            GameFacade.Screens.AddScreen(screen);
-            DiscordRpcEngine.SendFSOPresence("Viewing Credits");
+            UIScreen.GlobalShowDialog(screen, true);
         }
 
         public void RegisterServer(EmbeddedServer server)
@@ -534,6 +626,12 @@ namespace FSO.Client
                     ShutdownDialog = new UIArchiveServerStatusDialog(false, Server, null);
 
                     UIScreen.GlobalShowDialog(ShutdownDialog, true);
+                }
+                else
+                {
+                    // Clicked close more than once. (forcibly close the game)
+                    Environment.Exit(0);
+                    return true;
                 }
 
                 return false;
@@ -596,6 +694,23 @@ namespace FSO.Client
             debugWindow.Show();
 			*/
             //debugWindow.PositionAroundGame(GameFacade.Game.Window);
+        }
+
+        private void DragDrop(string path)
+        {
+            var current = UIScreen.Current;
+            if (current is SandboxGameScreen || current is LoginScreen)
+            {
+                if (UIScreen.Current is SandboxGameScreen)
+                {
+                    var sand = (SandboxGameScreen)UIScreen.Current;
+                    sand.Initialize(path, false);
+                }
+                else
+                {
+                    FSOFacade.Controller.EnterSandboxMode(path, false);
+                }
+            }
         }
     }
 

@@ -3,10 +3,8 @@ using FSO.Client.Model.Archive;
 using FSO.Client.UI.Archive.Management;
 using FSO.Client.UI.Controls;
 using FSO.Client.UI.Framework;
-using FSO.Client.UI.Panels;
 using FSO.Client.Utils;
 using FSO.Common;
-using FSO.Common.DataService.Model;
 using FSO.Common.Utils;
 using FSO.Server.Embedded;
 using FSO.UI.Controls;
@@ -15,52 +13,68 @@ using Microsoft.Xna.Framework.Graphics;
 
 namespace FSO.Client.UI.Archive
 {
-    internal class UIArchiveCreateServer : UIDialog
+    internal class UIArchiveCreateServer : UIArchiveDialog
     {
         private const int CITY_IMAGE_WIDTH = 148;
         private const int CITY_IMAGE_HEIGHT = 112;
         private const int CITY_IMAGE_RADIUS = 8;
         private const int CITY_IMAGE_MARGIN = 4;
 
+        private struct ServerSubFlag
+        {
+            public ArchiveConfigFlags Value;
+            public string Caption;
+            public UIButton FlagCheck;
+            public UILabel Label;
+
+            public ServerSubFlag(ArchiveConfigFlags value, string caption)
+            {
+                Value = value;
+                Caption = caption;
+            }
+        }
+
         private struct ServerFlag
         {
             public ArchiveConfigFlags Value;
             public string Caption;
-            public bool DefaultValue;
             public int Indentation;
             public Action HelpAction;
             public UIButton FlagCheck;
+            public ServerSubFlag[] SubFlags;
 
-            public ServerFlag(ArchiveConfigFlags value, string caption, bool defaultValue, int indentation = 0, Action helpAction = null)
+            public ServerFlag(ArchiveConfigFlags value, string caption, int indentation = 0, Action helpAction = null, ServerSubFlag[] subFlags = null)
             {
                 Value = value;
                 Caption = caption;
-                DefaultValue = defaultValue;
                 Indentation = indentation;
                 HelpAction = helpAction;
                 FlagCheck = null;
+                SubFlags = subFlags;
             }
         }
 
-        private ServerFlag[] Flags = new ServerFlag[]
-        {
-            new ServerFlag(ArchiveConfigFlags.Offline, "Offline mode", false),
-            new ServerFlag(ArchiveConfigFlags.UPnP, "Use UPnP", true, 0, UPnPHelp),
-            new ServerFlag(ArchiveConfigFlags.HideNames, "Hide display names", false),
-            new ServerFlag(ArchiveConfigFlags.Verification, "Require user verification", false, 0, VerificationHelp),
+        private ServerFlag[] Flags =
+        [
+            new ServerFlag(ArchiveConfigFlags.Offline, GetString("200")),
+            new ServerFlag(ArchiveConfigFlags.UPnP, GetString("201"), 0, UPnPHelp),
+            new ServerFlag(ArchiveConfigFlags.Verification, GetString("202"), 0, VerificationHelp),
+            new ServerFlag(ArchiveConfigFlags.CityEditor, GetString("203"), 0, CityEditorHelp, [new ServerSubFlag(ArchiveConfigFlags.CityEditorMods, GetString("220")), new ServerSubFlag(ArchiveConfigFlags.CityEditorAllUsers, GetString("221"))]),
             default, // Gap (flag value is 0)
-            new ServerFlag(ArchiveConfigFlags.AllOpenable, "All lots openable", true, 0, AllOpenableHelp),
-            new ServerFlag(ArchiveConfigFlags.DebugFeatures, "All-player debug mode", false, 0, DebugModeHelp),
-            //new ServerFlag(ArchiveConfigFlags.None, "Skill/money speed scale", false),
-            new ServerFlag(ArchiveConfigFlags.AllowLotCreation, "Allow lot creation", true),
-            new ServerFlag(ArchiveConfigFlags.AllowSimCreation, "Allow character creation", true),
-            new ServerFlag(ArchiveConfigFlags.LockArchivedSims, "Lock archived characters", false, 1, ArchivedCharacterHelp),
-        };
+            new ServerFlag(ArchiveConfigFlags.AllOpenable, GetString("204"), 0, AllOpenableHelp),
+            new ServerFlag(ArchiveConfigFlags.DebugFeatures, GetString("205"), 0, DebugModeHelp, [new ServerSubFlag(ArchiveConfigFlags.DebugFeaturesMods, GetString("220")), new ServerSubFlag(ArchiveConfigFlags.DebugFeaturesAllUsers, GetString("221"))]),
+            new ServerFlag(ArchiveConfigFlags.AllowLotCreation, GetString("206")),
+            new ServerFlag(ArchiveConfigFlags.AllowSimCreation, GetString("207")),
+            new ServerFlag(ArchiveConfigFlags.LockArchivedSims, GetString("208"), 1, ArchivedCharacterHelp),
+            new ServerFlag(ArchiveConfigFlags.HideNames, GetString("209")),
+        ];
 
+        private UIArchiveDisplayName DisplayName;
         private UIButton ExportButton;
         private UIButton UsersButton;
         private UIButton CustomPortsButton;
         private UIButton EventsButton;
+        private UIButton CheatsButton;
         private UIButton StartButton;
         private UITextBox NameInput;
         private ArchiveConfiguration Config;
@@ -77,7 +91,7 @@ namespace FSO.Client.UI.Archive
             var clientConfig = ClientArchiveConfiguration.Default;
             Config = clientConfig.ToHostConfig();
 
-            Caption = "Host Server";
+            Caption = GetString("241");
 
             var vbox = new UIVBoxContainer();
 
@@ -87,12 +101,13 @@ namespace FSO.Client.UI.Archive
             imageBg.SetSize(CITY_IMAGE_WIDTH + CITY_IMAGE_MARGIN * 2, CITY_IMAGE_HEIGHT + CITY_IMAGE_MARGIN * 2);
             headHbox.Add(imageBg);
 
-            var saveVbox = new UIVBoxContainer();
-
-            saveVbox.Add(new UILabel()
+            var saveVbox = new UIVBoxContainer()
             {
-                Caption = "Save File:"
-            });
+                Spacing = 0
+            };
+
+            saveVbox.Add(DisplayName = new UIArchiveDisplayName());
+            saveVbox.Add(new UISpacer(8));
 
             SaveCombo = new UICombobox()
             {
@@ -101,19 +116,21 @@ namespace FSO.Client.UI.Archive
             SaveCombo.OnSelect += UpdateSelectedSave;
 
             saveVbox.Add(SaveCombo);
+            saveVbox.Add(new UISpacer(5));
 
             PopulateSaves();
             SelectSaveByName(clientConfig.SelectedArchiveName);
 
             saveVbox.Add(new UILabel()
             {
-                Caption = "Display name:"
+                Caption = GetString("230")
             });
+            saveVbox.Add(new UISpacer(2));
 
             saveVbox.Add(NameInput = new UITextBox()
             {
                 Size = new Microsoft.Xna.Framework.Vector2(160, 25),
-                CurrentText = clientConfig.PlayerName,
+                CurrentText = clientConfig.GetServerNameOrDefault(),
             });
 
             saveVbox.AutoSize();
@@ -164,6 +181,40 @@ namespace FSO.Client.UI.Archive
                         flagHbox.Add(helpBtn);
                     }
 
+                    if (flag.SubFlags != null)
+                    {
+                        for (int j = 0; j < flag.SubFlags.Length; j++)
+                        {
+                            flagHbox.Add(new UISpacer(0));
+
+                            ref var sub = ref flag.SubFlags[j];
+
+                            var subcheck = new UIButton(GetTexture(0x0000083600000001))
+                            {
+                                Visible = check.Selected,
+                                Selected = Config.Flags.HasFlag(sub.Value)
+                            };
+                            sub.FlagCheck = subcheck;
+
+                            flagHbox.Add(subcheck);
+                            var subvalue = sub.Value;
+
+                            subcheck.OnButtonClick += (elem) =>
+                            {
+                                ToggleFlag(subvalue);
+                            };
+
+                            var label = new UILabel()
+                            {
+                                Caption = sub.Caption,
+                                Visible = check.Selected,
+                            };
+
+                            flagHbox.Add(label);
+                            sub.Label = label;
+                        }
+                    }
+
                     flagHbox.AutoSize();
 
                     flagsVbox.Add(flagHbox);
@@ -186,27 +237,32 @@ namespace FSO.Client.UI.Archive
 
             actionsHbox.Add(ExportButton = new UIButton(custom.Get("archive_configexport.png").Get(gd))
             {
-                Tooltip = "Export Config"
+                Tooltip = GetString("231")
             });
 
             actionsHbox.Add(UsersButton = new UIButton(custom.Get("archive_configusers.png").Get(gd))
             {
-                Tooltip = "Users"
+                Tooltip = GetString("232")
             });
 
             actionsHbox.Add(CustomPortsButton = new UIButton(custom.Get("archive_configports.png").Get(gd))
             {
-                Tooltip = "Ports"
+                Tooltip = GetString("233")
             });
 
             actionsHbox.Add(EventsButton = new UIButton(custom.Get("archive_configevents.png").Get(gd))
             {
-                Tooltip = "Events"
+                Tooltip = GetString("234")
+            });
+
+            actionsHbox.Add(CheatsButton = new UIButton(custom.Get("archive_configcheats.png").Get(gd))
+            {
+                Tooltip = GetString("235")
             });
 
             Add(StartButton = new UIButton()
             {
-                Caption = "Start"
+                Caption = GetString("79")
             });
 
             actionsHbox.AutoSize();
@@ -236,19 +292,96 @@ namespace FSO.Client.UI.Archive
             UpdateSelectedSave(SaveCombo);
 
             SetSize((int)vbox.Size.X + 40, (int)vbox.Size.Y + 70);
-            Add(vbox);
+            DynamicOverlay.Add(vbox);
 
             NameInput.OnChange += ValidateInputs;
             CustomPortsButton.OnButtonClick += ChangePorts;
             EventsButton.OnButtonClick += EditEvents;
+            CheatsButton.OnButtonClick += Cheats;
             StartButton.OnButtonClick += Start;
             CloseButton.OnButtonClick += Close;
             ExportButton.OnButtonClick += Export;
             UsersButton.OnButtonClick += Users;
+            DisplayName.OnChange += DisplayNameChanged;
 
             ValidateInputs(NameInput);
 
             UpdateButtons();
+        }
+
+        private void DisplayNameChanged(string newName)
+        {
+            var clientConfig = ClientArchiveConfiguration.Default;
+            var defaultName = clientConfig.GetDefaultServerName();
+
+            if (NameInput.CurrentText == defaultName)
+            {
+                clientConfig.PlayerName = newName;
+                NameInput.CurrentText = clientConfig.GetDefaultServerName();
+            }
+        }
+
+        private void Cheats(UIElement button)
+        {
+            var selected = SaveCombo.SelectedItem as ArchiveManifest;
+
+            var factory = new ArchiveServerFactory(Config, null);
+            factory.Prepare(selected, (success) =>
+            {
+                if (success)
+                {
+                    UIScreen.GlobalShowDialog(new UIArchiveGameplayScale(Config), true);
+                }
+            });
+        }
+
+        private void NewFromTemplate(ArchiveManifest template)
+        {
+            var cityPicker = new UIArchiveCitySelector(template);
+            cityPicker.OnResult += (ArchiveManifest manifest) =>
+            {
+                SaveCombo.SelectedIndex = -1;
+                PopulateSaves();
+
+                int index = -1;
+                if (manifest != null)
+                {
+                    index = SaveCombo.Items.FindIndex(x => ((ArchiveManifest)x.Value).ActivePath == manifest.ActivePath);
+                }
+
+                if (index == -1)
+                {
+                    var clientConfig = ClientArchiveConfiguration.Default;
+                    SelectSaveByName(clientConfig.SelectedArchiveName);
+                }
+                else
+                {
+                    SaveCombo.SelectedIndex = index;
+                }
+            };
+
+            UIScreen.ShowDialog(cityPicker, true);
+        }
+
+        private Texture2D LoadCityThumbnail(string path)
+        {
+            try
+            {
+                //Take a copy so we dont change the original when we alpha mask it
+                Texture2D cityThumbTex = TextureUtils.Resize(GameFacade.GraphicsDevice, TextureUtils.TextureFromFile(
+                   GameFacade.GraphicsDevice, path), CITY_IMAGE_WIDTH, CITY_IMAGE_HEIGHT);
+
+                var mask = TextureGenerator.GenerateRoundedRectangle(GameFacade.GraphicsDevice, Color.White, CITY_IMAGE_WIDTH, CITY_IMAGE_HEIGHT, CITY_IMAGE_RADIUS);
+                TextureUtils.CopyAlpha(ref cityThumbTex, mask);
+
+                mask.Dispose();
+
+                return cityThumbTex;
+            }
+            catch
+            {
+                return null;
+            }
         }
 
         private void UpdateSelectedSave(object obj)
@@ -271,34 +404,41 @@ namespace FSO.Client.UI.Archive
 
             var selected = SaveCombo.SelectedItem as ArchiveManifest;
 
+            if (selected.Template)
+            {
+                NewFromTemplate(selected);
+            }
+
             // Load the city image.
-
-            string map = selected.Map;
-
-            var fsoMap = int.Parse(map) >= 100;
 
             try
             {
-                var cityThumb = (fsoMap) ?
-                Path.Combine(FSOEnvironment.ContentDir, "Cities/city_" + map + "/thumbnail.png")
-                : GameFacade.GameFilePath("cities/city_" + map + "/thumbnail.bmp");
+                if (selected.LocalDir != null)
+                {
+                    // TODO: get archive shard? currently just assumes it's 1
+                    var customThumbPath = Path.Combine(Path.GetDirectoryName(selected.ActivePath), selected.LocalDir, "City1/thumbnail.png");
 
-                //Take a copy so we dont change the original when we alpha mask it
-                Texture2D cityThumbTex = TextureUtils.Resize(GameFacade.GraphicsDevice, TextureUtils.TextureFromFile(
-                   GameFacade.GraphicsDevice, cityThumb), CITY_IMAGE_WIDTH, CITY_IMAGE_HEIGHT);
-
-                var mask = TextureGenerator.GenerateRoundedRectangle(GameFacade.GraphicsDevice, Color.White, CITY_IMAGE_WIDTH, CITY_IMAGE_HEIGHT, CITY_IMAGE_RADIUS);
-                TextureUtils.CopyAlpha(ref cityThumbTex, mask);
-
-                mask.Dispose();
-
-                CityImage.Texture = cityThumbTex;
+                    if (File.Exists(customThumbPath))
+                    {
+                        CityImage.Texture = LoadCityThumbnail(customThumbPath);
+                        return;
+                    }
+                }
             }
             catch
             {
-                CityImage.Texture = null;
-                return;
+                // Try load the default map image
             }
+
+            string map = selected.Map;
+            var fsoMap = int.Parse(map) >= 100;
+
+
+            var cityThumb = (fsoMap) ?
+                Path.Combine(FSOEnvironment.ContentDir, "Cities/city_" + map + "/thumbnail.png")
+                : GameFacade.GameFilePath("cities/city_" + map + "/thumbnail.bmp");
+
+            CityImage.Texture = LoadCityThumbnail(cityThumb);
         }
 
         private void EditEvents(UIElement button)
@@ -362,31 +502,17 @@ namespace FSO.Client.UI.Archive
         private void PopulateSaves()
         {
             var manifests = ArchiveSaves.ListManifests();
+            var templates = ArchiveSaves.ListManifests(true);
 
-            SaveCombo.Items = manifests.Select(x => new UIComboboxItem() { Name = x.Name, Value = x }).ToList();
+            SaveCombo.Items = [.. manifests.Select(x => new UIComboboxItem() { Name = x.Name, Value = x }), .. templates.Select(x => new UIComboboxItem() { Name = x.Name, Value = x }),];
 
             SaveCombo.SelectedIndex = manifests.Count > 0 ? 0 : -1;
-        }
-
-        private ArchiveConfigFlags GetDefaultFlags()
-        {
-            ArchiveConfigFlags result = ArchiveConfigFlags.None;
-
-            foreach (var flag in Flags)
-            {
-                if (flag.DefaultValue)
-                {
-                    result |= flag.Value;
-                }
-            }
-
-            return result;
         }
 
         private void UpdateButtons()
         {
             CustomPortsButton.Disabled = Config.Flags.HasFlag(ArchiveConfigFlags.UPnP);
-            CustomPortsButton.Tooltip = CustomPortsButton.Disabled ? GameFacade.Strings.GetString("f128", "18") : "Ports";
+            CustomPortsButton.Tooltip = CustomPortsButton.Disabled ? GetString("18") : GetString("233");
         }
 
         private void ToggleFlag(ArchiveConfigFlags flag)
@@ -395,9 +521,27 @@ namespace FSO.Client.UI.Archive
 
             foreach (var item in Flags)
             {
+                bool selected = (item.Value & Config.Flags) != 0;
                 if (item.FlagCheck != null)
                 {
-                    item.FlagCheck.Selected = (item.Value & Config.Flags) != 0;
+                    item.FlagCheck.Selected = selected;
+                }
+
+                if (item.SubFlags != null)
+                {
+                    foreach (var sub in item.SubFlags)
+                    {
+                        if (sub.FlagCheck != null)
+                        {
+                            sub.FlagCheck.Visible = selected;
+                            sub.FlagCheck.Selected = (sub.Value & Config.Flags) != 0;
+                        }
+
+                        if (sub.Label != null)
+                        {
+                            sub.Label.Visible = selected;
+                        }
+                    }
                 }
             }
 
@@ -438,35 +582,43 @@ namespace FSO.Client.UI.Archive
             var clientConfig = ClientArchiveConfiguration.Default;
             var selected = SaveCombo.SelectedItem as ArchiveManifest;
 
+            var defaultName = clientConfig.GetDefaultServerName();
+            clientConfig.ServerName = defaultName == NameInput.CurrentText ? "" : NameInput.CurrentText;
+            Config.Name = clientConfig.GetServerNameOrDefault();
+
             clientConfig.ApplyHostConfig(Config);
-            clientConfig.PlayerName = NameInput.CurrentText;
             clientConfig.SelectedArchiveName = selected?.Name ?? "";
             clientConfig.Save();
         }
 
         public static void UPnPHelp()
         {
-            UIAlert.Alert("UPnP", "UPnP attempts to automatically forward ports on your router to allow public access to your game server. Some routers have this disabled by default or simply don't support it, in which case you'll need to uncheck this option and manually forward the ports.", true);
+            UIAlert.Alert(GetString("201"), GetString("211"), true);
         }
 
         public static void AllOpenableHelp()
         {
-            UIAlert.Alert("All lots openable", "The original game server only allowed offline lots to be opened by their owner or roommates. When this option is set to true, any player can open any lot, as long as they are allowed to enter.", true);
+            UIAlert.Alert(GetString("204"), GetString("214"), true);
         }
 
         public static void DebugModeHelp()
         {
-            UIAlert.Alert("All-player debug mode", "The archive server gives admins the ability to spawn debug objects and use debug interactions. When this option is set to true, anyone can use in-lot debug features regardless of permissions.", true);
+            UIAlert.Alert(GetString("205"), GetString("215"), true);
         }
 
         public static void ArchivedCharacterHelp()
         {
-            UIAlert.Alert("Lock archived characters", "The archive server allows players to enter the game as any character that has been archived, or create their own. When this option is set to true, only admins and mods can enter the game as archived characters - normal users must create their own.", true);
+            UIAlert.Alert(GetString("208"), GetString("218"), true);
         }
 
         public static void VerificationHelp()
         {
-            UIAlert.Alert("User verification", "Without user verification, any user with the server IP can connect and join the city - authentication is automatic. Users can be banned by client and IP, but new users are always given the benefit of the doubt. \n\nWhen this option is enabled, new users will require verification from an admin or mod before they can interact with the game server. You can verify users from the User List ingame, which appears at the bottom left in the UCP. The button will start flashing if there are any pending verifications.", true);
+            UIAlert.Alert(GetString("202"), GetString("212"), true);
+        }
+
+        public static void CityEditorHelp()
+        {
+            UIAlert.Alert(GetString("203"), GetString("121"), true);
         }
     }
 }

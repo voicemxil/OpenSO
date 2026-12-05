@@ -303,6 +303,8 @@ namespace FSO.Client.UI
             }
             state.MouseEvents.Clear();
 
+            ValidateFocus(inputManager);
+
             state.InputManager = inputManager;
             Content.Content.Get()?.Changes.RunResModifications();
             mainUI.Update(state);
@@ -411,6 +413,34 @@ namespace FSO.Client.UI
             GlobalSettings.Default.GraphicsWidth = (int)(width / FSOEnvironment.DPIScaleFactor);
             GlobalSettings.Default.GraphicsHeight = (int)(height / FSOEnvironment.DPIScaleFactor);
             CurrentUIScreen?.GameResized();
+        }
+
+        private void ValidateFocus(InputManager inputManager)
+        {
+            var current = inputManager.GetFocus();
+            var root = UIScreen.Current;
+
+            if (current != null && current is UIElement elem)
+            {
+                // If the element is no longer visible or doesn't exist on the current screen, it should lose focus.
+
+                do
+                {
+                    if (!elem.Visible)
+                    {
+                        inputManager.SetFocus(null);
+                    }
+
+                    if (elem == root)
+                    {
+                        return;
+                    }
+
+                    elem = elem.Parent;
+                } while (elem != null);
+
+                inputManager.SetFocus(null);
+            }
         }
 
         private void HandleFocusNavigation(UpdateState state, UIContainer root)
@@ -541,7 +571,7 @@ namespace FSO.Client.UI
             Dialogs.Add(dialog);
             AdjustModal();
 
-            if (dialog.Modal)
+            if (dialog.Modal || dialog.Focus)
             {
                 var focusables = new List<IFocusableUI>();
                 CollectFocusables(dialog.Dialog, focusables);
@@ -601,6 +631,7 @@ namespace FSO.Client.UI
 
         public void PreDraw(GraphicsDevice device)
         {
+            bool fastRender = false;
             lock (m_ExtContainers)
             {
                 if (m_ExtContainers.Count > 0)
@@ -613,11 +644,15 @@ namespace FSO.Client.UI
                             if (!ext.HasUpdated) ext.Update(null);
                             ext.PreDraw(SpriteBatch);
                             ext.Draw(SpriteBatch);
+                            fastRender |= ext.RecentDraw > 0;
                         }
                     }
+
                     SpriteBatch.End();
                 }
             }
+
+            GameFacade.Game.InactiveSleepTime = fastRender ? TimeSpan.Zero : TimeSpan.FromMilliseconds(20);
 
             SpriteBatch.UIBegin(BlendState.AlphaBlend, SpriteSortMode.Immediate);
             this.PreDraw(SpriteBatch);
@@ -649,6 +684,7 @@ namespace FSO.Client.UI
     {
         public UIElement Dialog;
         public bool Modal;
+        public bool Focus;
         public object Controller;
         public UIContainer LogicalParent;
     }

@@ -63,7 +63,16 @@ namespace FSO.LotView.Utils.Camera
                 //convert to 3d then to 2d.
                 var c3d = new CameraController3D(GD, world.State);
                 c3d.BeforeActive(previous, world);
-                previous = c3d;
+                // Entering first person moved the centre tile from the view centre to the camera's own
+                // position; the 3D hand-off computes the way back (its SwitchCenter) but only applies it
+                // when the 3D camera actually becomes active. Apply it here too, or the 2D view lands
+                // centred on where the camera stood - panned away from what was on screen.
+                c3d.OnActive(previous, world);
+                // The restored centre tile is already a ground point (it came from the 2D view's centre
+                // on the way in), so use it as is. Projecting the 3D orbit target, which floats above
+                // the ground, back down along the view direction overshoots by a tile or so.
+                SwitchCenter = world.State.CenterTile;
+                return c3d;
             }
             if (previous is CameraController3D)
             {

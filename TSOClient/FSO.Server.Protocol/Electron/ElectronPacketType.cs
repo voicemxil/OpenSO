@@ -44,6 +44,11 @@ namespace FSO.Server.Protocol.Electron
         UpdateAvatarAppearanceResponse,
         EditSimInfoRequest,
         EditSimInfoResponse,
+        CityUpdateRequest,
+        CityUpdateResponse,
+        CityUpdateCommand,
+        CityInitRequest,
+        CityInitResponse,
         Unknown = 0xFFFF
     }
 

@@ -18,6 +18,7 @@ namespace FSO.Server.Embedded
 
             return new ServerConfiguration()
             {
+                Name = config.Name,
                 GameLocation = FSO.Content.Content.Get().BasePath,
                 Secret = Guid.NewGuid().ToString(),
                 Archive = config,
@@ -28,7 +29,7 @@ namespace FSO.Server.Embedded
                     Engine = "sqlite",
                     ConnectionString = $"Data Source={dbPath}",
                 },
-                
+
                 Services = new ServerConfigurationservices()
                 {
                     Tasks = new Servers.Tasks.TaskServerConfiguration()
@@ -104,6 +105,7 @@ namespace FSO.Server.Embedded
                             BirthdayGift = new Servers.Tasks.Domain.BirthdayGiftTaskTuning()
                             {
                                 items = new List<Servers.Tasks.Domain.BirthdayGiftItem>()
+                                /*
                                 {
                                     new Servers.Tasks.Domain.BirthdayGiftItem()
                                     {
@@ -114,6 +116,7 @@ namespace FSO.Server.Embedded
                                         mail_sender_name = "OpenSO Developers"
                                     }
                                 }
+                                */
                             }
                         }
                     },
@@ -127,7 +130,7 @@ namespace FSO.Server.Embedded
                             Internal_Host = $"127.0.0.1:{cityPort}",
                             Public_Host = $"{publicHost}:{cityPort}",
                             Use_SSL = false,
-                            
+
                             Neighborhoods = new Servers.City.CityServerNhoodConfiguration()
                             {
                                 Mayor_Elegibility_Limit = 4,
@@ -141,7 +144,9 @@ namespace FSO.Server.Embedded
                                 Cron = "0 4 * * *",
                                 Timeout = 3600,
                                 Visits_Retention_Period = 7,
-                            }
+                            },
+
+                            Initial_Funds = config.InitialFunds
                         }
                     },
                     Lots = new List<Servers.Lot.LotServerConfiguration>()
@@ -155,6 +160,7 @@ namespace FSO.Server.Embedded
                             Max_Lots = 100,
                             Use_SSL = false,
                             Tick_Rate_Divider = config.Flags.HasFlag(ArchiveConfigFlags.ReducedTickRate) ? 4 : 1,
+                            Hollow_Sync_Frequency = 5000, // 5 seconds
                             Cities = new Servers.Lot.LotServerConfigurationCity[]
                             {
                                 new Servers.Lot.LotServerConfigurationCity()
@@ -165,7 +171,7 @@ namespace FSO.Server.Embedded
                             }
                         }
                     }
-                } 
+                }
             };
         }
     }

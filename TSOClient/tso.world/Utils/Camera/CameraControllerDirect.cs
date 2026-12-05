@@ -59,15 +59,23 @@ namespace FSO.LotView.Utils.Camera
                     var mx = (int)worldState.WorldSpace.WorldPxWidth / 2;
                     var my = (int)worldState.WorldSpace.WorldPxHeight / 2;
 
+                    // The cursor is re-centred in whole window points, then read back in pixels. Snap the
+                    // centre to a position that survives that round trip, or the rounding loss (an odd
+                    // pixel centre on Retina, a fractional notch offset) reads as a constant drift.
+                    var centerX = (int)(mx / FSOEnvironment.WindowPixelRatio);
+                    var centerY = FSOEnvironment.UnscaleMouseY(my);
+                    mx = (int)(centerX * FSOEnvironment.WindowPixelRatio);
+                    my = (int)((centerY - FSOEnvironment.WindowTopOffset) * FSOEnvironment.WindowPixelRatio);
+
                     var mpos = state.MouseState.Position;
                     var camera = Camera;
                     if (LastFP && !(mpos.X == 0 && mpos.Y == 0))
                     {
+                        // mouse deltas are already per-frame: no frame-time factor, or sensitivity tracks fps
                         RotationX -= ((mpos.X - mx) / 500f) * camera.FOV;
                         RotationY += ((mpos.Y - my) / 500f) * camera.FOV;
                     }
-                    // SetPosition takes OS window coordinates (points on macOS Retina); mx/my are pixels
-                    Mouse.SetPosition((int)(mx / FSOEnvironment.WindowPixelRatio), FSOEnvironment.UnscaleMouseY(my));
+                    Mouse.SetPosition(centerX, centerY);
 
                     var wheel = state.MouseState.ScrollWheelValue;
 
@@ -175,7 +183,7 @@ namespace FSO.LotView.Utils.Camera
                 if (ThirdPersonDistance > 0)
                 {
                     var originalHeadPos = headPos;
-                    var tpPos = FirstPersonAvatar.Position + new Vector3(0, 0, 1.77f);
+                    var tpPos = FirstPersonAvatar.Position + new Vector3(0, 0, FirstPersonAvatar.IsPet ? 0.65f : 1.77f) * FirstPersonAvatar.Scale;
 
                     var frontVec = GetCameraDirection();
                     frontVec.Normalize();

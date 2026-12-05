@@ -1,5 +1,4 @@
 ﻿using FSO.Common.Rendering.Framework.Camera;
-using System;
 using FSO.Client.Controllers;
 using FSO.Common.Rendering.Framework.Model;
 using FSO.LotView;
@@ -21,6 +20,7 @@ namespace FSO.Client.Rendering.City
         private Point LastMouse;
         private bool MouseWasDown;
         private UILotControlTouchHelper Touch;
+        public bool MouseIsOn { get; private set; } = true;
         public CityCameraCenter CenterCam { get; set; }
 
         // Set a center delta, then tween to 0 to smootly move to a target location.
@@ -139,12 +139,15 @@ namespace FSO.Client.Rendering.City
             }
         }
 
+        private bool FPFollowTerrain = true;
+
         public CityCamera3D() : base(GameFacade.GraphicsDevice, new Vector3(256, 0, 256), new Vector3(256, 0, 256), Vector3.Up)
         {
             NearPlane = 0.25f;
             Touch = new UILotControlTouchHelper(this, false);
             Touch.MinZoom = 0.25f;
             Touch.MaxZoom = 2.5f;
+            Touch._3D = true;
             InvalidateCamera();
         }
 
@@ -253,8 +256,13 @@ namespace FSO.Client.Rendering.City
             {
                 Touch.MiceDown.Remove(state.CurrentMouseID);
             }
+            else if (type == UIMouseEventType.MouseOver)
+            {
+                MouseIsOn = true;
+            }
             else if (type == UIMouseEventType.MouseOut)
             {
+                MouseIsOn = false;
                 LastWheelPos = null;
             }
         }
@@ -280,10 +288,84 @@ namespace FSO.Client.Rendering.City
         private Vector3 FPCamVelocity;
         private Terrain Parent;
 
+        private void SetFPCamHeightClamped(float terrainHeight, float value)
+        {
+            if (FPFollowTerrain)
+            {
+                FPCamHeight = Math.Min(600, Math.Max((terrainHeight - CamHeight) - 0.25f, value));
+            }
+            else
+            {
+                FPCamHeight = Math.Min(600, Math.Max(terrainHeight - 0.25f, value));
+            }
+        }
+
+        private bool LastPressedFPToggle;
+
+        private void ApplyControllerMovement(float terrainHeight, float power)
+        {
+            var gamepad = GamePad.GetState(0);
+            bool fpToggle = false;
+            if (gamepad.IsConnected)
+            {
+                var leftStick = gamepad.ThumbSticks.Left;
+                var rightStick = gamepad.ThumbSticks.Right;
+
+                //if (rightStick.Length() > 0.1f)
+                {
+                    RotationX -= rightStick.X * power * 0.05f;
+                    RotationY -= rightStick.Y * power * 0.05f;
+                }
+
+                power *= 0.5f + FPCamHeight / 10f;
+
+                //if (leftStick.Length() > 0.1f)
+                {
+                    Scroll(leftStick * new Vector2(1, -1) * power * 0.3f, false);
+                }
+
+                float heightVel = 0;
+
+                //if (gamepad.Triggers.Right > 0.03f)
+                {
+                    heightVel += gamepad.Triggers.Right * 0.5f;
+                }
+
+                //if (gamepad.Triggers.Left > 0.03f)
+                {
+                    heightVel -= gamepad.Triggers.Left * 0.5f;
+                }
+
+                fpToggle = gamepad.Buttons.LeftShoulder == ButtonState.Pressed;
+                if (fpToggle && !LastPressedFPToggle)
+                {
+                    SetFollowTerrain(!FPFollowTerrain);
+                }
+
+                if (heightVel != 0)
+                {
+                    SetFPCamHeightClamped(terrainHeight, FPCamHeight + heightVel * power);
+                }
+            }
+
+            LastPressedFPToggle = fpToggle;
+        }
+
+        private void SetFollowTerrain(bool value)
+        {
+            if (FPFollowTerrain != value)
+            {
+                FPCamHeight += value ? -CamHeight : CamHeight;
+
+                FPFollowTerrain = value;
+            }
+        }
+
         public void Update(UpdateState state, Terrain city)
         {
             Focused = state.WindowFocused;
             Parent = city;
+
             Touch.Update(state);
             var inCity = Zoomed != TerrainZoomMode.Lot;
             if (TargetZoom > 2.3f)
@@ -307,24 +389,6 @@ namespace FSO.Client.Rendering.City
             }
             if (TargetZoom > 2f && inCity) TargetZoom -= (TargetZoom - 2f) * (1f - (float)Math.Pow(0.975f, 60f * FSOEnvironment.DeltaTime));
             Zoom3D += ((12f - (TargetZoom - 0.25f) * 6.8571428571428571428571428571429f) - Zoom3D) / 10;
-
-            /*
-             * replaced by touch helper
-             * 
-            if (LastWheelPos != null && state.WindowFocused && state.MouseState.ScrollWheelValue != 0 && Zoomed != TerrainZoomMode.Lot) {
-                var diff = state.MouseState.ScrollWheelValue - LastWheelPos.Value;
-                UserModZoom = diff != 0;
-                TargetZoom = TargetZoom + diff / 1600f;
-                TargetZoom = Math.Max(0.25f, Math.Min(TargetZoom, 2.5f));
-            }
-            if (state.WindowFocused)
-            {
-                LastWheelPos = state.MouseState.ScrollWheelValue;
-            } else
-            {
-                LastWheelPos = null;
-            }
-            */
 
             //rmb scroll
             if (state.MouseState.RightButton == ButtonState.Pressed)
@@ -442,8 +506,10 @@ namespace FSO.Client.Rendering.City
                     LastFP = false;
                 }
 
+                ApplyControllerMovement(terrainHeight, 60f * FSOEnvironment.DeltaTime);
+
                 Scroll(new Vector2(FPCamVelocity.X * FSOEnvironment.DeltaTime, FPCamVelocity.Z * FSOEnvironment.DeltaTime), false);
-                FPCamHeight = Math.Min(600, Math.Max((terrainHeight - CamHeight) - 0.25f, FPCamHeight + (FPCamVelocity.Y * 3) * FSOEnvironment.DeltaTime));
+                SetFPCamHeightClamped(terrainHeight, FPCamHeight + (FPCamVelocity.Y * 3) * FSOEnvironment.DeltaTime);
                 for (int i = 0; i < FSOEnvironment.RefreshRate / 60; i++)
                     FPCamVelocity *= 0.9f;
 
@@ -641,6 +707,11 @@ namespace FSO.Client.Rendering.City
             if (CameraMode)
             {
                 //if (FixedCam) return;
+                if (!FPFollowTerrain)
+                {
+                    baseHeight = 0;
+                }
+
                 Position = new Vector3(CenterTile.X, baseHeight + 0.5f + FPCamHeight, CenterTile.Y);
 
                 var mat = Matrix.CreateRotationZ((_RotationY - (float)Math.PI / 2) * 0.99f) * Matrix.CreateRotationY(_RotationX);

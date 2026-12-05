@@ -18,6 +18,7 @@ namespace FSO.Client.Model.Archive
             { "ZipLocation", ""},
             { "ZipHash", ""},
             { "LocalDir", ""},
+            { "Template", "False"},
         };
 
         public override Dictionary<string, string> DefaultValues
@@ -32,6 +33,8 @@ namespace FSO.Client.Model.Archive
         public string Map { get; set; }
         public string ZipLocation { get; set; }
         public string ZipHash { get; set; }
+        public string ZipSize { get; set; }
         public string LocalDir { get; set; }
+        public bool Template { get; set; }
     }
 }

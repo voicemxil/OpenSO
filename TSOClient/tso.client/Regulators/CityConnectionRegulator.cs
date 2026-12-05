@@ -5,9 +5,13 @@ using FSO.Common;
 using FSO.Common.DatabaseService;
 using FSO.Common.DatabaseService.Model;
 using FSO.Common.DataService;
+using FSO.Common.DataService.Model;
+using FSO.Common.Domain.Realestate;
+using FSO.Common.Domain.RealestateDomain;
 using FSO.Common.Domain.Shards;
 using FSO.Common.Model;
 using FSO.Common.Utils;
+using FSO.Content.Model;
 using FSO.Server.Clients;
 using FSO.Server.Clients.Framework;
 using FSO.Server.DataService.Model;
@@ -37,11 +41,15 @@ namespace FSO.Client.Regulators
         public AriesClient Client { get; internal set; }
         public CityConnectionMode Mode { get; internal set; } = CityConnectionMode.NORMAL;
         public ArchiveClientList UserList { get; internal set; }
+        public uint ModerationLevel { get; internal set; }
+
+        private Binding<Avatar> AvatarBinding;
 
         public ConnectArchiveRequest ArchiveSettings { get; private set; }
         public string ArchiveServerID { get; private set; }
         private string ArchiveToken;
         public ArchiveConfigFlags ArchiveConfig { get; private set; }
+        public bool SpectatorMode { get; private set; }
 
         private CityClient CityApi;
         private ShardSelectorServletResponse ShardSelectResponse;
@@ -49,7 +57,9 @@ namespace FSO.Client.Regulators
         private IDatabaseService DB;
         private IClientDataService DataService;
         private IShardsDomain Shards;
+        private IRealestateDomain Realestate;
         private int _ReestablishAttempt;
+        private IShardRealestateDomain ShardRealestate;
         private int ReestablishAttempt
         {
             get
@@ -64,7 +74,7 @@ namespace FSO.Client.Regulators
         }
         public bool CanReestablish;
 
-        public CityConnectionRegulator(CityClient cityApi, [Named("City")] AriesClient cityClient, IDatabaseService db, IClientDataService ds, IKernel kernel, IShardsDomain shards)
+        public CityConnectionRegulator(CityClient cityApi, [Named("City")] AriesClient cityClient, IDatabaseService db, IClientDataService ds, IKernel kernel, IShardsDomain shards, IRealestateDomain realestate)
         {
             this.CityApi = cityApi;
             this.Client = cityClient;
@@ -72,6 +82,7 @@ namespace FSO.Client.Regulators
             this.DB = db;
             this.DataService = ds;
             this.Shards = shards;
+            this.Realestate = realestate;
 
             AddState("Disconnected")
                 .Default()
@@ -145,10 +156,15 @@ namespace FSO.Client.Regulators
             AddState("AskForCharacterData").OnlyTransitionFrom("ReceivedAvatarData");
             AddState("ReceivedCharacterData").OnlyTransitionFrom("AskForCharacterData");
 
+            AddState("AskForCityData")
+                .OnData(typeof(CityInitResponse)).TransitionTo("ReceivedCityData")
+                .OnlyTransitionFrom("ReceivedCharacterData");
+            AddState("ReceivedCityData").OnlyTransitionFrom("AskForCityData");
+
             AddState("Connected")
                 .OnData(typeof(ServerByePDU)).TransitionTo("Disconnected")
                 .OnData(typeof(AriesDisconnected)).TransitionTo("UnexpectedDisconnect")
-                .OnlyTransitionFrom("ReceivedCharacterData", "Reestablished");
+                .OnlyTransitionFrom("ReceivedCharacterData", "ReceivedCityData", "Reestablished");
 
             AddState("UnexpectedDisconnect");
 
@@ -187,6 +203,8 @@ namespace FSO.Client.Regulators
                 .OnlyTransitionFrom("Reconnect");
 
             ClearUserList();
+
+            AvatarBinding = new Binding<Avatar>().WithBinding(this, "ModerationLevel", "Avatar_ModerationLevel");
 
             GameThread.SetInterval(() =>
             {
@@ -331,6 +349,7 @@ namespace FSO.Client.Regulators
                     shard = data as ShardSelectorServletRequest;
                     CurrentShard = shard;
                     ShardSelectResponse = CityApi.ShardSelectorServlet(shard);
+                    SpectatorMode = ShardSelectResponse.SpectatorMode;
                     this.AsyncProcessMessage(ShardSelectResponse);
                     break;
 
@@ -497,14 +516,65 @@ namespace FSO.Client.Regulators
                         }
                         else
                         {
+                            var ava = (Avatar)x.Result;
+                            AvatarBinding.Value = ava;
+
+                            ModerationLevel = ava.Avatar_ModerationLevel;
+
                             AsyncTransition("ReceivedCharacterData");
                         }
                     });
                     break;
 
                 case "ReceivedCharacterData":
-                    //For now, we will call this connected
-                    AsyncTransition("Connected");
+                    // If the city map was reported as "dynamic", we need to load the map from the server.
+                    {
+                        var shards = (ClientShards)Shards;
+                        var shardItem = shards.GetById(shards.CurrentShard ?? 1);
+                        if (shardItem.Map == "dynamic")
+                        {
+                            // We need to ask the city for the city data.
+                            AsyncTransition("AskForCityData");
+                        }
+                        else
+                        {
+                            //For now, we will call this connected
+                            AsyncTransition("Connected");
+                        }
+                        break;
+                    }
+
+                case "AskForCityData":
+                    Client.Write(
+                        new CityInitRequest()
+                        {
+                        }
+                    );
+                    break;
+
+                case "ReceivedCityData":
+                    var cityInit = data as CityInitResponse;
+
+                    GameThread.InUpdate(() =>
+                    {
+                        var shards = (ClientShards)Shards;
+                        var shardId = shards.CurrentShard ?? 1;
+                        var marshal = new CityMapMarshal();
+                        marshal.Read(cityInit.CityData);
+
+                        shards.SetShardMapBase(shardId, marshal);
+
+                        // Initialize the realestate with the initial command list
+
+                        ShardRealestate = Realestate.GetByShard(shardId);
+                        foreach (var cmd in cityInit.Commands)
+                        {
+                            ShardRealestate.AppendCommand(cmd.Command);
+                        }
+
+                        AsyncTransition("Connected");
+                    });
+
                     break;
 
                 case "Connected":
@@ -609,6 +679,7 @@ namespace FSO.Client.Regulators
                 case "Disconnected":
                     DiscordRpcEngine.Reset();
                     ((ClientShards)Shards).CurrentShard = null;
+                    Realestate.Reset();
                     ReestablishAttempt = 0;
                     CanReestablish = false;
                     ClearUserList();
@@ -626,7 +697,7 @@ namespace FSO.Client.Regulators
         {
 
             if (message is RequestClientSession || message is RequestClientSessionArchive ||
-                message is HostOnlinePDU || message is ServerByePDU || message is ArchiveAvatarSelectResponse)
+                message is HostOnlinePDU || message is ServerByePDU || message is ArchiveAvatarSelectResponse || message is CityInitResponse)
             {
                 this.AsyncProcessMessage(message);
             }
@@ -638,12 +709,10 @@ namespace FSO.Client.Regulators
                     // TODO: notify
                 });
             }
-            else if (message is AnnouncementMsgPDU)
+            else if (message is AnnouncementMsgPDU msg)
             {
                 GameThread.InUpdate(() =>
                 {
-                    var msg = (AnnouncementMsgPDU)message;
-
                     if (msg.Badge == 255)
                     {
                         // This message replaces the network error message when we disconnect.
@@ -664,15 +733,35 @@ namespace FSO.Client.Regulators
                     }
                 });
             }
-            else if (message is GlobalTuningUpdate)
+            else if (message is GlobalTuningUpdate tuning)
             {
-                var msg = (message as GlobalTuningUpdate);
-                DynamicTuning.Global = msg.Tuning;
-                Content.Content.Get().Upgrades.LoadNetTuning(msg.ObjectUpgrades);
+                DynamicTuning.Global = tuning.Tuning;
+                Content.Content.Get().Upgrades.LoadNetTuning(tuning.ObjectUpgrades);
             }
-            else if (message is ChangeRoommateResponse)
+            else if (message is CityUpdateResponse city)
             {
-
+                GameThread.NextUpdate(x =>
+                {
+                    foreach (var cmd in city.Commands)
+                    {
+                        ShardRealestate?.AppendCommand(cmd.Command);
+                    }
+                });
+            }
+            else if (message is CityUpdateCommand cmd)
+            {
+                GameThread.NextUpdate(x =>
+                {
+                    switch (cmd.Mode)
+                    {
+                        case CityUpdateCommandMode.Undo:
+                            ShardRealestate?.HandleUserCommand(cmd);
+                            break;
+                        case CityUpdateCommandMode.SetCityName:
+                            GameFacade.CurrentCityName = cmd.CityName;
+                            break;
+                    }
+                });
             }
         }
 

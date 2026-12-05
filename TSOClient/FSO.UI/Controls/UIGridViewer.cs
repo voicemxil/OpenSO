@@ -288,23 +288,40 @@ namespace FSO.Client.UI.Controls
 
             foreach (var key in state.NewKeys)
             {
+                int col = index % myColumns;
+                int newIndex;
+
                 switch (key)
                 {
-                    case Keys.Left:  index = Math.Max(0, index - 1); break;
-                    case Keys.Right: index = Math.Min(m_DataProvider.Count - 1, index + 1); break;
-                    case Keys.Up:    index = Math.Max(0, index - myColumns); break;
-                    case Keys.Down:  index = Math.Min(m_DataProvider.Count - 1, index + myColumns); break;
+                    case Keys.Left:
+                        if (col == 0) continue;
+                        newIndex = index - 1;
+                        break;
+                    case Keys.Right:
+                        if (col >= myColumns - 1) continue;
+                        newIndex = index + 1;
+                        break;
+                    case Keys.Up:
+                        newIndex = index - myColumns;
+                        break;
+                    case Keys.Down:
+                        newIndex = index + myColumns;
+                        break;
                     case Keys.Enter:
                         if (OnChange != null) OnChange(this);
                         continue;
                     default: continue;
                 }
 
+                if (newIndex < 0 || newIndex >= m_DataProvider.Count) continue;
+
+                index = newIndex;
+
                 int targetPage = index / ItemsPerPage;
                 if (targetPage != m_SelectedPage)
                     SelectedPage = targetPage;
 
-                SelectedItem = m_DataProvider[index];
+                SelectedIndex = index;
             }
         }
     }

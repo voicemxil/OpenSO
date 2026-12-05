@@ -16,6 +16,7 @@ namespace FSO.LotView.Model
     /// </summary>
     public class Blueprint
     {
+        public const float TerrainFactorConst = 3 / 160f;
         public List<BlueprintDamage> Damage = new List<BlueprintDamage>();
 
         public int Width;
@@ -113,7 +114,7 @@ namespace FSO.LotView.Model
 
         public short[] Altitude;
         public short[] AltitudeCenters;
-        public float TerrainFactor = 3 / 160f;
+        public float TerrainFactor = TerrainFactorConst;
         public int BaseAlt;
 
         // AF2022, obviously getting removed in a day
@@ -356,7 +357,7 @@ namespace FSO.LotView.Model
             this.Avatars.Remove(avatar);
             HeadlineObjects.Remove(avatar);
 
-            SM64?.RemoveMario(avatar);
+            SM64?.RemovePlayer(avatar);
         }
 
         public void SignalWallChange()
@@ -387,6 +388,38 @@ namespace FSO.LotView.Model
         {
             var offset = GetOffset(tileX, tileY);
             return Floors[level-1][offset];
+        }
+
+        public ushort GetPreciseFloor(Vector3 tile)
+        {
+            if (!TileInbounds(new Vector2(tile.X, tile.Y)))
+            {
+                return 0;
+            }
+
+            short tileX = (short)tile.X;
+            short tileY = (short)tile.Y;
+            float floorRelativeHeight = tile.Z - InterpAltitude(tile);
+
+            sbyte level = (sbyte)(Math.Max(0, Math.Min(Stories - 1, (int)(floorRelativeHeight / 2.95f))) + 1);
+
+            var wall = GetWall(tileX, tileY, level);
+            if ((wall.Segments & WallSegments.VerticalDiag) > 0)
+            {
+                if ((tile.X % 1) - (tile.Y % 1) > 0)
+                    return wall.TopLeftPattern;
+                else
+                    return wall.TopLeftStyle;
+            }
+            else if ((wall.Segments & WallSegments.HorizontalDiag) > 0)
+            {
+                if ((tile.X % 1) + (tile.Y % 1) > 15)
+                    return wall.TopLeftPattern;
+                else
+                    return wall.TopLeftStyle;
+            }
+
+            return GetFloor(tileX, tileY, level).Pattern;
         }
 
         public bool TileInbounds(Vector2 tile)

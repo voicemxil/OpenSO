@@ -23,6 +23,7 @@ using FSO.SimAntics.Primitives;
 using FSO.SimAntics.Model.Platform;
 using FSO.SimAntics.Model.TS1Platform;
 using FSO.Common.Model;
+using FSO.LotView.Components.Model;
 
 namespace FSO.SimAntics
 {
@@ -71,7 +72,6 @@ namespace FSO.SimAntics
         public int KillTimeout = -1;
         private static readonly int FORCE_DELETE_TIMEOUT = 60 * 30;
         private readonly ushort LEAVE_LOT_TREE = 8373;
-        private readonly ushort LEAVE_LOT_ACTION = 173;
 
         /*
             APPEARANCE DATA
@@ -160,6 +160,7 @@ namespace FSO.SimAntics
         public string[] SwimAnimations = new string[50];
         private STR BodyStrings;
         private VMAvatarType AvatarType;
+        public SM64VisualState Platformer;
         public override bool MovesOften
         {
             get
@@ -240,7 +241,11 @@ namespace FSO.SimAntics
                 var avatarc = (AvatarComponent)WorldUI;
                 avatarc.Avatar = Avatar;
                 var type = BodyStrings?.GetString(0) ?? "adult";
-                if (type != "adult" && type != "child") avatarc.IsPet = true;
+                if (type != "adult" && type != "child")
+                {
+                    avatarc.IsPet = true;
+                    avatarc.UseNormal = true;
+                }
             }
 
 
@@ -304,7 +309,7 @@ namespace FSO.SimAntics
 
                     var skinTone = data.GetString(14);
                     var skinToneSpl = skinTone.Split(';').Where(x => !string.IsNullOrEmpty(x)).ToArray();
-                    var randSkinTone = skinToneSpl[context.NextRandom((ulong)skinToneSpl.Length)];
+                    var randSkinTone = skinToneSpl.Length > 1 ? skinToneSpl[context.NextRandom((ulong)skinToneSpl.Length)] : skinToneSpl[0];
 
                     if (randSkinTone.Equals("lgt", StringComparison.InvariantCultureIgnoreCase)) SkinTone = AppearanceType.Light;
                     else if (randSkinTone.Equals("med", StringComparison.InvariantCultureIgnoreCase)) SkinTone = AppearanceType.Medium;
@@ -451,7 +456,6 @@ namespace FSO.SimAntics
                 short eventValue = 0;
                 short.TryParse(evt, out eventValue);
                 avatar.CurrentAnimationState.EventQueue.Add(eventValue);
-                if (eventValue < 100) avatar.CurrentAnimationState.EventsRun++;
             }
             var rhevt = tp.Properties["righthand"];
             if (rhevt != null)
@@ -476,7 +480,7 @@ namespace FSO.SimAntics
             if (UseWorld)
             {
                 var footstep = tp.Properties["footstep"];
-                if (footstep != null && primaryAnimation && GetPersonData(VMPersonDataVariable.IsGhost) == 0)
+                if (footstep != null && primaryAnimation && GetPersonData(VMPersonDataVariable.IsGhost) == 0 && Thread?.Context?.VM != null)
                 {
                     PlayTimepropsSound(VMFootsteps.GetFootstepEvent(Thread.Context.VM, this));
                 }
@@ -547,9 +551,10 @@ namespace FSO.SimAntics
             if (Thread != null)
             {
                 MotiveDecay.Tick(this, Thread.Context);
-                if (Position == LotTilePos.OUT_OF_WORLD && (PersistID > 0 || IsPet) && (Container == null || Container.Position == LotTilePos.OUT_OF_WORLD) && !Content.Content.Get().TS1)
+                if (!Content.Content.Get().TS1 && Position == LotTilePos.OUT_OF_WORLD && (PersistID > 0 || IsPet) && 
+                    (Container == null || Container.Position == LotTilePos.OUT_OF_WORLD) && Thread.IsQueueIdle())
                 {
-                    //uh oh!
+                    // FreeSO failsafe: Sims that are out of bounds + idle get snapped back to the spawn location
                     var mailbox = Thread.Context.VM.Entities.FirstOrDefault(x => (x.Object.OBJ.GUID == 0xEF121974 || x.Object.OBJ.GUID == 0x1D95C9B0));
                     if (mailbox != null) VMFindLocationFor.FindLocationFor(this, mailbox, Thread.Context, VMPlaceRequestFlags.Default);
                 }
@@ -651,7 +656,7 @@ namespace FSO.SimAntics
         {
             //interaction cancel should handle this
             //if (Thread.Context.VM.EODHost != null) Thread.Context.VM.EODHost.ForceDisconnect(this); //try this a lot.
-            if (Thread.Queue.Exists(x => x.ActionRoutine.ID == LEAVE_LOT_TREE && Thread.Queue.IndexOf(x) <= Thread.ActiveQueueBlock+1)) return; //we're already leaving
+            if (Thread.Queue.Exists(x => x.Callee == this && x.ActionRoutine.ID == LEAVE_LOT_TREE && Thread.Queue.IndexOf(x) <= Thread.ActiveQueueBlock+1)) return; //we're already leaving
             var actions = new List<VMQueuedAction>(Thread.Queue);
             foreach (var action in actions)
             {
@@ -660,7 +665,19 @@ namespace FSO.SimAntics
 
             var tree = GetRoutineWithOwner(LEAVE_LOT_TREE, Thread.Context);
 
-            var qaction = GetAction(LEAVE_LOT_ACTION, this, Thread.Context, false);
+            VMQueuedAction qaction = null;
+
+            // Try find the "leave lot" action on the current tree table, and enqueue it.
+            if (TreeTable != null)
+            {
+                var index = TreeTable.Interactions.FirstOrDefault(x => x.ActionFunction == LEAVE_LOT_TREE)?.TTAIndex;
+
+                if (index != null)
+                {
+                    qaction = GetAction((int)index.Value, this, Thread.Context, false);
+                }
+            }
+
             if (qaction != null)
             {
                 qaction.Flags |= TTABFlags.FSOSkipPermissions;
@@ -1200,8 +1217,10 @@ namespace FSO.SimAntics
             return (store > 0 && ico != null)?TextureUtils.Decimate(ico, gd, (1<<(2-store)) * decimateMul, false):ico;
         }
 
-        public SurroundPuppet GetSurroundPuppet()
+        public SurroundPuppet GetSurroundPuppet(bool withMessage)
         {
+            var tsoState = TSOState as VMTSOAvatarState;
+
             return new SurroundPuppet()
             {
                 Delta = KillTimeout != -1 ? SurroundPuppetDelta.Leaving : 0,
@@ -1213,7 +1232,9 @@ namespace FSO.SimAntics
                 VisualPositionStart = new Vector4(VisualPositionStart ?? VisualPosition, (float)RadianDirection),
                 Velocity = new Vector4(VisualPositionStart == null ? new Vector3() : Velocity, (float)TurnVelocity),
                 Appearances = BoundAppearances.Count == 0 ? [] : [.. BoundAppearances],
-                Animations = [.. Animations.Select(x => new SurroundPuppetAnimation(x.Anim.Name, x.CurrentFrame, x.Speed, x.Weight, x.EndReached, x.PlayingBackwards, x.Loop))]
+                Animations = [.. Animations.Select(x => new SurroundPuppetAnimation(x.Anim.Name, x.CurrentFrame, x.Speed, x.Weight, x.EndReached, x.PlayingBackwards, x.Loop))],
+
+                Message = withMessage ? new SurroundPuppetMessage(Message, Name, MessageTimeout, tsoState?.ChatColor.PackedValue ?? 0u, tsoState?.ChatTTSPitch ?? 0, PersonData[(int)VMPersonDataVariable.Gender] > 0) : default
             };
         }
 

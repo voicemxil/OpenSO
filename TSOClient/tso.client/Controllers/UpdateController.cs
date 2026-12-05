@@ -1,19 +1,21 @@
-﻿using FSO.Client.UI.Controls;
+﻿using FSO.Client.UI.Archive;
+using FSO.Client.UI.Controls;
 using FSO.Client.UI.Framework;
 using FSO.Client.UI.Panels;
 using FSO.Common;
 using FSO.Common.Utils;
+using FSO.Files.FSO;
 using FSO.Server.Clients;
-using System;
-using System.Collections.Generic;
+using Newtonsoft.Json;
+using RestSharp;
 using System.Diagnostics;
-using System.Linq;
+using System.Security.Cryptography;
 
 namespace FSO.Client.Controllers
 {
     public class UpdateController : IDisposable
     {
-        private UIAlert _UpdaterAlert;
+        private UIDialog _UpdaterAlert;
         public ApiClient Api;
         private Action<bool> Continue;
         // Target version_name requested by the server, kept so the update notice can name it.
@@ -60,20 +62,14 @@ namespace FSO.Client.Controllers
                         Width = 500,
                         Buttons = UIAlertButton.Ok(y =>
                         {
-                            //Regulator.AsyncTransition("AvatarData");
                             UIScreen.RemoveDialog(_UpdaterAlert);
                             Continue(true);
-                            //View.LoginDialog.Visible = true;
-                            //View.LoginProgress.Visible = true;
                         })
                     }, true);
                 }
                 else
                 {
                     Continue(false);
-                    //View.LoginDialog.Visible = true;
-                    //View.LoginProgress.Visible = true;
-                    //Regulator.AsyncReset();
                 }
             });
         }

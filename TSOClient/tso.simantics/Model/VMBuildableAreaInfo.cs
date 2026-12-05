@@ -105,6 +105,14 @@ namespace FSO.SimAntics.Model
         {
             if (vm.TSOState.PropertyCategory == 255) return 10000;
             else if (vm.TSOState.CommunityLot) return 100;
+            else
+            {
+                var limitOverride = vm.Tuning?.GetTuning("special", 0, 4);
+                if (limitOverride != null)
+                {
+                    return (int)limitOverride.Value;
+                }
+            }
             var lotInfo = vm.TSOState;
             var lotSize = lotInfo.Size & 255;
             var lotFloors = (lotInfo.Size >> 8) & 255;
@@ -129,6 +137,8 @@ namespace FSO.SimAntics.Model
             var limit = GetObjectLimit(vm);
             vm.TSOState.ObjectLimit = limit;
 
+            var disableOverbudget = !vm.TSOState.Flags.HasFlag(TSOPlatform.VMTSOLotStateFlags.Archived);
+
             //community lots cannot go overbudget, as the object limit does not change!
             if (!vm.TSOState.CommunityLot)
             {
@@ -151,7 +161,7 @@ namespace FSO.SimAntics.Model
                     {
                         if (o is VMGameObject)
                         {
-                            if (i >= limit)
+                            if (i >= limit && disableOverbudget)
                             {
                                 ((VMGameObject)o).Disabled |= VMGameObjectDisableFlags.ObjectLimitExceeded;
                                 ((VMGameObject)o).Disabled &= ~VMGameObjectDisableFlags.ObjectLimitThreadDisable;

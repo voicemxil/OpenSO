@@ -1,7 +1,10 @@
-﻿using FSO.Common.Content;
+﻿using FSO.Common;
+using FSO.Common.Content;
 using FSO.Common.Utils;
 using FSO.Files.Formats.IFF;
 using FSO.Files.Formats.IFF.Chunks;
+using FSO.Files.FSO;
+using Microsoft.Xna.Framework.Graphics;
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -18,9 +21,17 @@ namespace FSO.Content.Interfaces
         public Dictionary<ulong, GameObjectCatalogEnrich> CatalogEnrich = new Dictionary<ulong, GameObjectCatalogEnrich>();
         public List<GameObjectReference> ControllerObjects = new List<GameObjectReference>();
 
+        public Dictionary<ulong, Texture2D> IconCache = [];
+        public readonly FSOTreeDatabase TreeDatabase;
+
         public AbstractObjectProvider(Content contentManager)
         {
             this.ContentManager = contentManager;
+
+            if (IffFile.RETAIN_CHUNK_DATA)
+            {
+                TreeDatabase = new FSOTreeDatabase();
+            }
         }
 
         private bool WithSprites;
@@ -203,6 +214,37 @@ namespace FSO.Content.Interfaces
             }
             if (guid == 0) return null;
             return Get(guid);
+        }
+
+        public Texture2D GetOrAddGeneratedIcon(uint guid, Func<Texture2D> generator)
+        {
+            if (!IconCache.TryGetValue(guid, out Texture2D result))
+            {
+                result = generator();
+                IconCache[guid] = result;
+            }
+
+            return result;
+        }
+
+        public void InitTreeDatabase()
+        {
+            if (TreeDatabase != null)
+            {
+                string treePath = Path.Combine(FSOEnvironment.UserDir, "fallback_trees.ftre");
+                if (File.Exists(treePath))
+                {
+                    try
+                    {
+                        using var stream = File.Open(treePath, FileMode.Open, FileAccess.Read, FileShare.Read);
+                        TreeDatabase.Read(stream);
+                    }
+                    catch
+                    {
+                        // Failed to load, keep everything that loaded so far at least.
+                    }
+                }
+            }
         }
     }
 }

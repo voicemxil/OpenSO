@@ -8,11 +8,10 @@ using FSO.Server.Protocol.Electron.Model;
 using FSO.Server.Protocol.Electron.Packets;
 using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Graphics;
-using System.Collections.Generic;
 
 namespace FSO.Client.UI.Archive
 {
-    public class UIArchiveUserList : UIDialog
+    public class UIArchiveUserList : UIArchiveDialog
     {
         private ArchiveClientList LastList;
         private UIImage ListBackground;
@@ -29,7 +28,7 @@ namespace FSO.Client.UI.Archive
 
         public UIArchiveUserList() : base(UIDialogStyle.Close, true)
         {
-            Caption = "User List";
+            Caption = GetString("270");
 
             var gd = GameFacade.GraphicsDevice;
 
@@ -70,9 +69,9 @@ namespace FSO.Client.UI.Archive
                 Columns = new UIListBoxColumnCollection()
                 {
                     new UIListBoxColumn() { Width = 25, Alignment = TextAlignment.Left }, // Avatar button
-                    new UIListBoxColumn() { Width = 100, Alignment = TextAlignment.Left | TextAlignment.Middle }, // Display name, unique ID
+                    new UIListBoxColumn() { Width = 99, Alignment = TextAlignment.Left | TextAlignment.Middle }, // Display name, unique ID
                     new UIListBoxColumn() { Width = 20, Alignment = TextAlignment.Left | TextAlignment.Middle }, // Admin status
-                    new UIListBoxColumn() { Width = 14, Alignment = TextAlignment.Left | TextAlignment.Middle }, // Admin actions
+                    new UIListBoxColumn() { Width = 15, Alignment = TextAlignment.Left | TextAlignment.Middle }, // Admin actions
                 },
                 RowHeight = 20,
                 FontStyle = searchFont,
@@ -142,7 +141,7 @@ namespace FSO.Client.UI.Archive
 
         private void Kick(ArchiveClient client)
         {
-            UIAlert.YesNo($"Kick {client.DisplayName}", $"Are you sure you want to kick {client.DisplayName} from the server?", true, (bool result) =>
+            UIAlert.YesNo(GetString("271", client.DisplayName), GetString("272", client.DisplayName), true, (bool result) =>
             {
                 if (result)
                 {
@@ -154,7 +153,7 @@ namespace FSO.Client.UI.Archive
 
         private void Ban(ArchiveClient client)
         {
-            UIAlert.YesNo($"Ban {client.DisplayName}", $"Are you sure you want to ban {client.DisplayName} from the server? They won't be able to rejoin from the same client or IP, until they are manually unbanned from the users list.", true, (bool result) =>
+            UIAlert.YesNo(GetString("273", client.DisplayName), GetString("274", client.DisplayName), true, (bool result) =>
             {
                 if (result)
                 {
@@ -166,7 +165,7 @@ namespace FSO.Client.UI.Archive
 
         private void Ban(ArchivePendingVerification client)
         {
-            UIAlert.YesNo($"Ban {client.DisplayName}", $"Are you sure you want to ban {client.DisplayName} from the server? They won't be able to apply for verification from the same client or IP, until they are manually unbanned from the users list.", true, (bool result) =>
+            UIAlert.YesNo(GetString("273", client.DisplayName), GetString("275", client.DisplayName), true, (bool result) =>
             {
                 if (result)
                 {
@@ -185,6 +184,7 @@ namespace FSO.Client.UI.Archive
                 case 1:
                     return UserModIcon;
                 case 2:
+                case 3:
                     return UserAdminIcon;
             }
 
@@ -198,11 +198,11 @@ namespace FSO.Client.UI.Archive
             switch (level)
             {
                 case 0:
-                    return "User";
+                    return GetString("276");
                 case 1:
-                    return "Moderator";
+                    return GetString("277");
                 case 2:
-                    return "Administrator";
+                    return GetString("278");
             }
 
             return level.ToString(); //TODO
@@ -213,7 +213,7 @@ namespace FSO.Client.UI.Archive
             string before = GetModString(currentLevel);
             string after = GetModString(targetLevel);
 
-            UIAlert.YesNo($"Ban {client.DisplayName}", $"Are you sure you want change {client.DisplayName} from {before} to {after}?", true, (bool result) =>
+            UIAlert.YesNo(GetString("273", client.DisplayName), GetString("279", client.DisplayName, before, after), true, (bool result) =>
             {
                 if (result)
                 {
@@ -230,44 +230,46 @@ namespace FSO.Client.UI.Archive
 
             if (myLevel > 0)
             {
-                items.Add(new UIContextMenuItem("Approve", () => { Approve(client); }));
-                items.Add(new UIContextMenuItem("Reject", () => { Reject(client); }));
-                items.Add(new UIContextMenuItem("Ban", () => { Ban(client); }));
+                items.Add(new UIContextMenuItem(GetString("280"), () => { Approve(client); }));
+                items.Add(new UIContextMenuItem(GetString("281"), () => { Reject(client); }));
+                items.Add(new UIContextMenuItem(GetString("282"), () => { Ban(client); }));
             }
 
             new UIContextMenu(anchor, items, this);
         }
 
-        private void OpenActions(UIElement anchor, ArchiveClient client)
+        private void OpenActions(UIElement anchor, ArchiveClient client, int myLevel)
         {
-            int myLevel = 2;
             int theirLevel = (int)client.ModerationLevel;
 
             var items = new List<UIContextMenuItem>();
 
-            if (myLevel == 2)
+            if (myLevel > theirLevel)
             {
-                // Change moderation level for this user
-                if (theirLevel != 2)
+                if (myLevel >= 2)
                 {
-                    items.Add(new UIContextMenuItem("Make Admin", () => { ChangePermissions(client, theirLevel, 2); }));
+                    // Change moderation level for this user
+                    if (theirLevel != 2)
+                    {
+                        items.Add(new UIContextMenuItem(GetString("283"), () => { ChangePermissions(client, theirLevel, 2); }));
+                    }
+
+                    if (theirLevel != 1)
+                    {
+                        items.Add(new UIContextMenuItem(GetString("284"), () => { ChangePermissions(client, theirLevel, 1); }));
+                    }
+
+                    if (theirLevel != 0)
+                    {
+                        items.Add(new UIContextMenuItem(GetString("285"), () => { ChangePermissions(client, theirLevel, 0); }));
+                    }
                 }
 
-                if (theirLevel != 1)
+                if (myLevel > 0)
                 {
-                    items.Add(new UIContextMenuItem("Make Moderator", () => { ChangePermissions(client, theirLevel, 1); }));
+                    items.Add(new UIContextMenuItem(GetString("286"), () => { Kick(client); }));
+                    items.Add(new UIContextMenuItem(GetString("282"), () => { Ban(client); }));
                 }
-
-                if (theirLevel != 0)
-                {
-                    items.Add(new UIContextMenuItem("Revoke Admin/Mod", () => { ChangePermissions(client, theirLevel, 0); }));
-                }
-            }
-
-            if (myLevel > 0 && myLevel > theirLevel)
-            {
-                items.Add(new UIContextMenuItem("Kick", () => { Kick(client); }));
-                items.Add(new UIContextMenuItem("Ban", () => { Ban(client); }));
             }
 
             new UIContextMenu(anchor, items, this);
@@ -277,7 +279,7 @@ namespace FSO.Client.UI.Archive
         {
             LastList = list;
 
-            Caption = $"User List ({list?.Clients?.Length ?? 0})";
+            Caption = GetString("287", (list?.Clients?.Length ?? 0).ToString());
 
             bool flash = FlashActive();
 
@@ -298,7 +300,7 @@ namespace FSO.Client.UI.Archive
                         client,
                         "",
                         client.DisplayName,
-                        null,
+                        UserVerifyIcon,
                         actionButton)
                     {
                         CustomStyle = ListBoxColors,
@@ -306,13 +308,21 @@ namespace FSO.Client.UI.Archive
                     });
                 }
 
+                var screen = FindController<CoreGameScreenController>();
+
+                var myId = screen.MyID();
+                var myClient = list.Clients.FirstOrDefault(x => myId == x.AvatarId);
+                int myLevel = (int)(myClient.AvatarId != 0 ? myClient.ModerationLevel : screen.ModerationLevel);
+
                 foreach (var client in list.Clients)
                 {
                     var actionButton = new UIButton(AdminActionsButtonTexture);
 
+                    var hasActions = myLevel > client.ModerationLevel;
+
                     actionButton.OnButtonClick += (UIElement element) =>
                     {
-                        OpenActions(element, client);
+                        OpenActions(element, client, myLevel);
                     };
 
                     items.Add(new UIListBoxItem(
@@ -321,8 +331,8 @@ namespace FSO.Client.UI.Archive
                             ? (object)""
                             : new UIPersonButton() { FrameSize = UIPersonButtonSize.SMALL, AvatarId = client.AvatarId },
                         client.DisplayName,
-                        GetModIcon(client.ModerationLevel),
-                        actionButton)
+                        hasActions ? GetModIcon(client.ModerationLevel) : null,
+                        hasActions ? actionButton : GetModIcon(client.ModerationLevel))
                     {
                         CustomStyle = ListBoxColors
                     });

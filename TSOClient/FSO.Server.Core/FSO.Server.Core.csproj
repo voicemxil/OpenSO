@@ -19,6 +19,11 @@
     <!-- R2R removes JIT warmup spikes when the first lots spin up after a deploy. Needs a RID at
          publish time (CI and docker both pass one); per-push CI overrides this off for speed. -->
     <PublishReadyToRun>true</PublishReadyToRun>
+	<Deterministic>true</Deterministic>
+  </PropertyGroup>
+
+  <PropertyGroup Condition="'$(GITHUB_ACTIONS)' == 'true'">
+	<ContinuousIntegrationBuild>true</ContinuousIntegrationBuild>
   </PropertyGroup>
 
   <ItemGroup>

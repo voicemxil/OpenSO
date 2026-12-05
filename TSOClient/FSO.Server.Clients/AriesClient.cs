@@ -45,7 +45,8 @@ namespace FSO.Server.Clients
     /// </summary>
     public class AriesClient
     {
-        private const int ConnectTimeoutMs = 10000;
+        /// <summary>Connect timeout in milliseconds.</summary>
+        public int Timeout = 10000;
         private const uint MaxFrameSize = 128 * 1024 * 1024; // sanity cap; largest legit frames (lot states) are a few MB
 
         private IKernel Kernel;
@@ -189,7 +190,7 @@ namespace FSO.Server.Clients
             {
                 session.Tcp = new TcpClient(target.AddressFamily);
                 session.Tcp.NoDelay = true;
-                using (var timeout = new CancellationTokenSource(ConnectTimeoutMs))
+                using (var timeout = new CancellationTokenSource(Timeout))
                 {
                     await session.Tcp.ConnectAsync(target.Address, target.Port, timeout.Token);
                 }

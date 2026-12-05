@@ -1,11 +1,13 @@
 ﻿using FSO.Client.Utils;
 using FSO.Client.Utils.GameLocator;
 using FSO.Common;
+using FSO.Files.FSO;
 using FSO.UI;
 using System.Reflection;
 
 namespace FSO.Client
 {
+
     public class FSOProgram : IFSOProgram
     {
         public bool UseDX { get; set; }
@@ -92,9 +94,11 @@ namespace FSO.Client
                                 break;
                             case "3d":
                                 FSOEnvironment.Enable3D = true;
+                                FSOEnvironment.Default3D = true;
                                 break;
                             case "2d":
                                 FSOEnvironment.Enable3D = false;
+                                FSOEnvironment.Default3D = false;
                                 break;
                             case "touch":
                                 FSOEnvironment.SoftwareKeyboard = true;
@@ -118,14 +122,23 @@ namespace FSO.Client
 
             UseDX = MonogameLinker.Link(useDX);
 
-            var path = gameLocator.FindTheSimsOnline();
+            var settingsPath = GlobalSettings.Default.StartupPath;
+
+            var path = ILocator.ValidPath(settingsPath) ? settingsPath : gameLocator.FindTheSimsOnline();
+
+            if (!Path.EndsInDirectorySeparator(path))
+            {
+                path += Path.DirectorySeparatorChar;
+            }
 
             if (path != null)
             {
                 //check if this path has tso in it. tuning.dat should be a good indication.
-                if (!File.Exists(Path.Combine(path, "tuning.dat")))
+                if (!ILocator.ValidPath(path))
                 {
-                    ShowDialog("The Sims Online appears to be missing. The game expects TSO at directory '" + path + "', but some core files are missing from that folder. If you know you installed TSO into a different directory, please move it into the directory specified.");
+                    // The OpenSO Launcher installs The Sims Online; upstream's in-client TSO downloader
+                    // (TSOInstallScreen) is not used here.
+                    ShowDialog("The Sims Online appears to be missing. The game expects TSO at directory '" + path + "', but some core files are missing from that folder. Install or repair the game files with the OpenSO Launcher, then start OpenSO again.");
                     return false;
                 }
 
@@ -185,8 +198,8 @@ namespace FSO.Client
 
         private string GetClientVersion()
         {
-            string ExeDir = GlobalSettings.Default.StartupPath;
-
+            // OpenSO's client version comes from version.txt (written by the release pipeline and
+            // compared against the server's version at login) - not upstream's version.json.
             if (File.Exists("version.txt"))
             {
                 using (StreamReader Reader = new StreamReader(File.Open("version.txt", FileMode.Open, FileAccess.Read, FileShare.Read)))

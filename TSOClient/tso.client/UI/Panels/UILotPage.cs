@@ -3,16 +3,16 @@ using FSO.Client.Controllers.Panels;
 using FSO.Client.Rendering.City;
 using FSO.Client.UI.Controls;
 using FSO.Client.UI.Framework;
+using FSO.Client.UI.Panels.Profile;
 using FSO.Client.UI.Screens;
 using FSO.Client.Utils;
+using FSO.Common;
 using FSO.Common.DataService.Model;
 using FSO.Common.Enum;
+using FSO.Common.Rendering.Framework.Model;
 using FSO.Common.Utils;
 using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Graphics;
-using System;
-using System.Collections.Generic;
-using FSO.Common.Rendering.Framework.Model;
 
 namespace FSO.Client.UI.Panels
 {
@@ -66,6 +66,14 @@ namespace FSO.Client.UI.Panels
         public Texture2D HouseCategory_CommunityButtonImage;
         public Texture2D RoommateThumbButtonImage { get; set; }
         public Texture2D VisitorThumbButtonImage { get; set; }
+
+        public string LotName
+        {
+            set
+            {
+                HouseNameButton.Caption = GameFacade.Strings.TransformLotName(value);
+            }
+        }
 
         private UILotThumbButton LotThumbnail { get; set; }
         private UIRoommateList RoommateList { get; set; }
@@ -159,7 +167,7 @@ namespace FSO.Client.UI.Panels
             HouseCategory_CommunityButtonImage = ui.Get("lotp_community_small.png").Get(GameFacade.GraphicsDevice);
 
             CurrentLot = new Binding<Lot>()
-                .WithBinding(HouseNameButton, "Caption", "Lot_Name")
+                .WithBinding(this, "LotName", "Lot_Name")
                 .WithBinding(NeighborhoodNameButton, "Caption", "Lot_NeighborhoodName")
                 .WithBinding(HouseValueLabel, "Caption", "Lot_Price", x => MoneyFormatter.Format((uint)x))
                 .WithBinding(OccupantsNumberLabel, "Caption", "Lot_NumOccupants", x => x.ToString())
@@ -374,8 +382,13 @@ namespace FSO.Client.UI.Panels
         public void AsyncAPIThumb(uint lotID)
         {
             if (ThumbLock != null) ThumbLock.Held--;
-            //LotThumbnail.SetThumbnail(DefaultThumb, CurrentLot.Value?.Id ?? 0);
+            var prevLock = ThumbLock;
             ThumbLock = FindController<CoreGameScreenController>().Terrain.LockLotThumb(lotID);
+
+            if (prevLock != ThumbLock)
+            {
+                LotThumbnail.SetThumbnail(null, CurrentLot.Value?.Id ?? 0); // Maybe make this DefaultThumb when we know the tile is occupied.
+            }
         }
 
         private void RefreshUI()
@@ -416,17 +429,14 @@ namespace FSO.Client.UI.Panels
                 if (OriginalDescription != CurrentLot.Value.Lot_Description)
                 {
                     OriginalDescription = CurrentLot.Value.Lot_Description;
-                    HouseDescriptionTextEdit.CurrentText = OriginalDescription;
-                }
-
-                if (isEmpty)
-                {
-                    LotThumbnail.SetThumbnail(null, CurrentLot.Value.Id);
+                    HouseDescriptionTextEdit.CurrentText = TransformLotDescription(CurrentLot.Value.Lot_Name, OriginalDescription);
                 }
             }
 
             bool inBounds = CurrentLot.Value == null || CurrentLot.Value.Lot_Location_Packed < 0x10200 || CurrentLot.Value.Lot_Location_Packed >= 0x20000;
-            var canJoin = isMyProperty || isRoommate || (inBounds && (isOnline || isCommunity)) || (controller?.CanOpenAnyLot ?? false) || GameFacade.EnableMod;
+            var canJoin = isMyProperty || isRoommate || (inBounds && (isOnline || isCommunity)) || (controller?.CanOpenAnyLot ?? false);
+
+            // TODO (indicate that the rules are being broken if canJoin is true because of a nonzero mod level
 
             HouseNameButton.Disabled = !isMyProperty;
 
@@ -464,6 +474,24 @@ namespace FSO.Client.UI.Panels
                 LotThumbnail.Disabled = true;
             }
         }
+
+        private string TransformLotDescription(string name, string desc)
+        {
+            if (name.StartsWith('{') && name.EndsWith('}') && desc.StartsWith('{') && desc.EndsWith('}'))
+            {
+                var split = desc.Substring(1, name.Length - 2).Split(':');
+
+                if (split.Length == 3 && split[0] == "job" && int.TryParse(split[1], out int type) && int.TryParse(split[2], out int level))
+                {
+                    string lotName = GameFacade.Strings.GetString("UIText", "f132", (type * 100 + level).ToString()) ?? "Unknown";
+                    JobInformation jobInfo = JobInformation.FromLotInfo(level, type);
+                    return GameFacade.Strings.GetString("f132", "1000", [jobInfo.Type, jobInfo.Title, level.ToString(), jobInfo.Hours, jobInfo.CarpoolHours]);
+                }
+            }
+
+            return desc;
+        }
+
         public override void Draw(UISpriteBatch batch)
         {
             if (!Visible) return;
@@ -471,6 +499,84 @@ namespace FSO.Client.UI.Panels
                 UITerrainHighlight.DrawArrow(batch, ((CoreGameScreen)GameFacade.Screens.CurrentUIScreen).CityRenderer, 
                     (Position + (_Open? Size : BackgroundContractedImage.Size) / 2)* Common.FSOEnvironment.DPIScaleFactor, (int)CurrentLot.Value.Id, new Color(200, 225, 255));
             base.Draw(batch);
+        }
+
+        private void AutoPlaceCenter()
+        {
+            var width = GameScreen.Current.ScreenWidth;
+            var height = GameScreen.Current.ScreenHeight;
+
+            Position = new Vector2((width - ContractedBackgroundImage.Width) / 2, (height - ContractedBackgroundImage.Height) / 2);
+        }
+
+        private bool IsPositionValid(Vector2 position)
+        {
+            var width = GameScreen.Current.ScreenWidth;
+            var height = GameScreen.Current.ScreenHeight;
+
+            var trueWidth = BackgroundExpandedImage.Visible ? Size.X : BackgroundContractedImage.Width;
+
+            if (position.X < 0 || position.Y < 0 || position.X + trueWidth > width || position.Y + Size.Y > height)
+            {
+                return false;
+            }
+
+            var myHitbox = new Rectangle(position.ToPoint(), Size.ToPoint());
+            var ucpHitbox = new Rectangle(0, height - 200, 300, 200);
+
+            if (myHitbox.Intersects(ucpHitbox))
+            {
+                return false;
+            }
+
+            return true;
+        }
+
+        public void AutoPlace(int location)
+        {
+            var screen = GameFacade.Screens.CurrentUIScreen as CoreGameScreen;
+            
+            if (screen == null)
+            {
+                AutoPlaceCenter();
+                return;
+            }
+
+            var toOpt = UITerrainHighlight.GetEndpointFromLotId(screen.CityRenderer, location);
+
+            if (toOpt == null)
+            {
+                AutoPlaceCenter();
+                return;
+            }
+
+            var to = toOpt.Value / FSOEnvironment.DPIScaleFactor;
+
+            // Try place in all four directions.
+
+            var trueWidth = BackgroundExpandedImage.Visible ? Size.X : BackgroundContractedImage.Width;
+            var distance = 30f;
+
+            for (int i = 0; i < 4; i++)
+            {
+                var isY = i == 0 || i == 3;
+                var isNegative = (i % 2) == 0;
+
+                var relativeOffset = new Vector2(
+                    isY ? (trueWidth / -2) : (isNegative ? -trueWidth : 0),
+                    isY ? (isNegative ? -Size.Y : 0) : (Size.Y / -2)
+                    );
+
+                var dist = isNegative ? -distance : distance;
+                Position = to + new Vector2(isY ? 0 : dist, isY ? dist : 0) + relativeOffset;
+
+                if (IsPositionValid(Position))
+                {
+                    return;
+                }
+            }
+
+            AutoPlaceCenter();
         }
     }
 
@@ -512,6 +618,8 @@ namespace FSO.Client.UI.Panels
 
         private UILotRelationship _Mode;
 
+        public override Vector2 Size => RoommateButton.Size;
+
         public UILotThumbButton()
         {
         }
@@ -551,7 +659,6 @@ namespace FSO.Client.UI.Panels
 
         public void SetThumbnail(Texture2D thumbnail, uint lot)
         {
-            //if (Thumbnail.Texture != thumbnail && CurrentLotThumb != 0) Thumbnail.Texture.Dispose(); 
             Thumbnail.Texture = thumbnail;
             if (thumbnail != null)
             {
@@ -560,6 +667,11 @@ namespace FSO.Client.UI.Panels
                 Thumbnail.X = (VisitorButton.Texture.Width/4 - Thumbnail.Width) / 2.0f;
             }
             CurrentLotThumb = lot;
+        }
+
+        public void DisposeThumbnail()
+        {
+            Thumbnail.Texture.Dispose();
         }
 
         public UILotRelationship Mode

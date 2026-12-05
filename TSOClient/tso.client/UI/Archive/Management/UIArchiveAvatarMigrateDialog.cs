@@ -9,7 +9,7 @@ using Microsoft.Xna.Framework;
 
 namespace FSO.Client.UI.Archive.Management
 {
-    internal class UIArchiveAvatarMigrateDialog : UIDialog
+    internal class UIArchiveAvatarMigrateDialog : UIArchiveDialog
     {
         private ArchiveManagement Management;
 
@@ -22,23 +22,26 @@ namespace FSO.Client.UI.Archive.Management
         private ArchiveDbAvatar Avatar;
         private List<ArchiveDbUser> Data;
 
-        public UIArchiveAvatarMigrateDialog(ArchiveManagement management, ArchiveDbAvatar avatar) : base(UIDialogStyle.Close, true)
+        private Action OnAction;
+
+        public UIArchiveAvatarMigrateDialog(ArchiveManagement management, ArchiveDbAvatar avatar, Action onAction) : base(UIDialogStyle.Close, true)
         {
             Avatar = avatar;
             Management = management;
+            OnAction = onAction;
 
             var gd = GameFacade.GraphicsDevice;
 
             var ui = Content.Content.Get().CustomUI;
 
-            Caption = GameFacade.Strings.GetString("f128", "74");
+            Caption = GetString("74");
             var vbox = new UIVBoxContainer() { HorizontalAlignment = UIContainerHorizontalAlignment.Center };
 
             UILabel desc;
 
             vbox.Add(desc = new UILabel()
             {
-                Caption = GameFacade.Strings.GetString("f128", "75", [Avatar.Name]),
+                Caption = GetString("75", Avatar.Name),
                 Wrapped = true
             });
 
@@ -48,7 +51,7 @@ namespace FSO.Client.UI.Archive.Management
 
             searchContainer.Add(new UILabel()
             {
-                Caption = GameFacade.Strings.GetString("f128", "64")
+                Caption = GetString("64")
             });
 
             searchContainer.Add(SearchBox = new UITextBox() { });
@@ -61,9 +64,9 @@ namespace FSO.Client.UI.Archive.Management
             vbox.Add(new UISpacer(1, 8));
 
             vbox.Add(UserTable = new UIGenericTable([
-                new UITableColumn(GameFacade.Strings.GetString("f128", "49"), 128),
-                new UITableColumn(GameFacade.Strings.GetString("f128", "50"), 96),
-                new UITableColumn(GameFacade.Strings.GetString("f128", "51"), 62),
+                new UITableColumn(GetString("49"), 128),
+                new UITableColumn(GetString("50"), 96),
+                new UITableColumn(GetString("51"), 62),
                 ])
             { Loading = true });
 
@@ -73,7 +76,7 @@ namespace FSO.Client.UI.Archive.Management
 
             vbox2.Add(TransferButton = new UIButton()
             {
-                Caption = GameFacade.Strings.GetString("f128", "76")
+                Caption = GetString("76")
             });
 
             vbox2.AutoSize(); //TODO: somehow force horiz size from parent?
@@ -116,17 +119,18 @@ namespace FSO.Client.UI.Archive.Management
 
             var user = (ArchiveDbUser)selected.Data;
 
-            UIAlert.Prompt(GameFacade.Strings.GetString("f128", "77", [Avatar.Name, user.Name]), (result, alert) =>
+            UIAlert.Prompt(GetString("77", [Avatar.Name, user.Name]), (result, alert) =>
             {
                 if (result)
                 {
                     try
                     {
                         Management.MigrateAvatar((int)Avatar.ID, (int)user.ID);
+                        OnAction?.Invoke();
                     }
                     catch
                     {
-                        UIAlert.Alert("", GameFacade.Strings.GetString("f128", "78"), true);
+                        UIAlert.Alert("", GetString("78"), true);
                         return;
                     }
 

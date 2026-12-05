@@ -2,12 +2,10 @@
 using FSO.Client.UI.Framework;
 using FSO.Client.UI.Screens;
 using FSO.Common;
-using Microsoft.Xna.Framework;
-using System;
-using System.Collections.Generic;
 using FSO.Common.Rendering.Framework.Model;
 using FSO.Common.Utils;
 using FSO.LotView;
+using Microsoft.Xna.Framework;
 
 namespace FSO.Client.UI.Panels
 {

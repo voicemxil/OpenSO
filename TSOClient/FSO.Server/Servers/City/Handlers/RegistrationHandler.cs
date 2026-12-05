@@ -10,6 +10,7 @@ using FSO.Server.Common;
 using FSO.Server.Framework.Voltron;
 using FSO.Server.Protocol.Electron.Packets;
 using FSO.SimAntics.Engine.Scopes;
+using FSO.Common;
 
 namespace FSO.Server.Servers.City.Handlers
 {
@@ -75,6 +76,20 @@ namespace FSO.Server.Servers.City.Handlers
         /// <param name="packet"></param>
         public void Handle(IVoltronSession session, RSGZWrapperPDU packet)
         {
+            if (Context.Config.Archive != null)
+            {
+                if (!Context.Config.Archive.Flags.HasFlag(ArchiveConfigFlags.AllowSimCreation) && !session.HasModerationLevel(1))
+                {
+                    session.Write(new CreateASimResponse
+                    {
+                        Status = CreateASimStatus.FAILED,
+                        Reason = CreateASimFailureReason.CAS_DISABLED
+                    });
+
+                    return;
+                }
+            }
+
             PurchasableOutfit head = null;
             PurchasableOutfit body = null;
 
@@ -131,6 +146,8 @@ namespace FSO.Server.Servers.City.Handlers
 
             uint newId = 0;
 
+            bool isArchive = Context.Config.Archive != null;
+
             using (var db = DAFactory.Get())
             {
                 var newAvatar = new DbAvatar();
@@ -163,6 +180,11 @@ namespace FSO.Server.Servers.City.Handlers
                 {
                     newAvatar.budget = Math.Max(startingBudget, 100000);
                     newAvatar.moderation_level = 1;
+
+                    if (!isArchive)
+                    {
+                        newAvatar.budget = Math.Max(newAvatar.budget, 100000);
+                    }
                 }
 
                 try

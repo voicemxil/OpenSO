@@ -18,6 +18,7 @@
     <ApplicationDefaultFont>Segoe UI, 8.25pt</ApplicationDefaultFont>
 	<ForceDesignerDpiUnaware>true</ForceDesignerDpiUnaware>
 	<ErrorOnDuplicatePublishOutputFiles>false</ErrorOnDuplicatePublishOutputFiles>
+	<Deterministic>true</Deterministic>
   </PropertyGroup>
 
   <ItemGroup>
@@ -131,7 +132,12 @@
     <NuGetGlobalPackages Condition=" '$(OS)' != 'Windows_NT' ">$(HOME)/.nuget/packages</NuGetGlobalPackages>
   </PropertyGroup>
 
-  <Target Name="CopyMonoGameDLLs" AfterTargets="Build">
+
+  <PropertyGroup Condition="'$(GITHUB_ACTIONS)' == 'true'">
+    <ContinuousIntegrationBuild>true</ContinuousIntegrationBuild>
+  </PropertyGroup>
+
+  <Target Name="CopyMonoGameDLLsBuild" AfterTargets="Build">
     <!-- Remove root MonoGame.Framework.dll if it exists -->
     <Delete Files="$(OutputPath)MonoGame.Framework.dll" ContinueOnError="true" />
 
