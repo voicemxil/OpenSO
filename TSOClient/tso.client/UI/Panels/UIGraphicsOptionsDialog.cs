@@ -79,7 +79,7 @@ namespace FSO.Client.UI.Panels
             ("MSAA 8×",             8, 0, 0),
         };
 
-        // Vista V3 replaces both Cosmic resolves wherever it runs (D3D11 compute on Windows DirectX): the
+        // Vista V3 replaces both Cosmic resolves wherever it runs (D3D11 compute on DirectX, GL fragment shaders elsewhere): the
         // temporal AA entry and the temporal upscaler are labelled Vista V3 there, and Cosmic TAA Lite is
         // hidden (Vista ignores TAALite). Elsewhere the Cosmic entries stay as they are.
         private static bool Vista => FSO.Common.Rendering.VistaUpscaler.Supported(GameFacade.GraphicsDevice);
