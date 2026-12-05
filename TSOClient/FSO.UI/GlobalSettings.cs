@@ -117,7 +117,7 @@ namespace FSO.Client
             { "TAA", "false"},           //temporal AA (3D mode only; needs velocity buffer)
             { "TAALite", "false"},       //with TAA on: use the lighter "Cosmic TAA Lite" resolve technique
             { "MotionBlur", "0"},        //0=Off, 1=Camera (2D zoom/pan), 2=PerPixel (3D, needs velocity)
-            { "MotionBlurAmount", "0.5"},//motion blur strength 0..1
+            { "MotionBlurAmount", "0.15"},//motion blur strength 0..0.5 (shown as 0-10 in steps of 0.05; 0.15 = "3")
             { "Bloom", "false"},         //threshold bright-pass bloom (post-process)
             { "BloomThreshold", "1.0"},  //bloom luminance threshold (0..2)
             { "BloomIntensity", "0.5"},  //bloom composite strength (0..1, shader scales internally)

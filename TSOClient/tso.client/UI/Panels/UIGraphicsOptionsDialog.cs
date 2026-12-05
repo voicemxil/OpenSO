@@ -49,6 +49,8 @@ namespace FSO.Client.UI.Panels
         }
         private const int FRAME_LIMIT_DISPLAY = -1; // GlobalSettings.FrameRateLimit: match display refresh
         private const int VIEW_VELOCITY = 1, VIEW_DEPTH = 2;  // debug buffer view combo values
+        private const int MOTION_BLUR_STEPS = 10;            // strength slider 0..10
+        private const float MOTION_BLUR_STEP = 0.05f;        // MotionBlurAmount per step (10 = 0.5)
 
         // Unified anti-aliasing modes: mutually-exclusive (MSAA, PostAA) combinations — MSAA and SMAA are
         // never enabled together. The dropdown value is the index into this table. MSAA tiers above the GPU's
@@ -322,13 +324,14 @@ namespace FSO.Client.UI.Panels
             MotionBlurCombo = ComboRow("Motion Blur", "Per-pixel motion blur when the camera or objects move.",
                 new[] { "Off", "On" }, new[] { 0, 2 },  // 2 = per-pixel 3D
                 v => { GlobalSettings.Default.MotionBlur = v; Apply(light: true); });
-            // capped at 0.5 = the film-standard 180 degree shutter; higher is far too strong
-            MotionBlurSlider = SliderRow("Strength", "Shutter length; 0.5 matches a film camera.",
-                0f, 0.5f, out MotionBlurValue, v =>
+            // A 0-10 scale (as in GTA): each step is 0.05 of shutter, so 10 = 0.5, the film-standard 180
+            // degree shutter (higher is far too strong), and the default 3 = 0.15.
+            MotionBlurSlider = SliderRow("Strength", "How much motion blurs, from 0 to 10. 10 matches a film camera's shutter.",
+                0f, MOTION_BLUR_STEPS, out MotionBlurValue, v =>
                 {
-                    GlobalSettings.Default.MotionBlurAmount = (float)(Math.Round(v * 20.0) / 20.0); // 0.05 grid
+                    GlobalSettings.Default.MotionBlurAmount = (float)Math.Round(v) * MOTION_BLUR_STEP;
                     Apply(light: true);
-                }, indented: true, visibleWhen: () => GlobalSettings.Default.MotionBlur == 2);
+                }, indented: true, visibleWhen: () => GlobalSettings.Default.MotionBlur == 2, allowDecimals: false);
 
             AOCombo = ComboRow("Ambient Occlusion", "Soft contact shadows in corners and under objects.",
                 new[] { "Off", "On" }, new[] { 0, 1 },
@@ -473,7 +476,7 @@ namespace FSO.Client.UI.Panels
         }
 
         private UISlider SliderRow(string label, string help, float min, float max, out UILabel value, Action<float> onChange,
-            bool indented = false, Func<bool> visibleWhen = null)
+            bool indented = false, Func<bool> visibleWhen = null, bool allowDecimals = true)
         {
             var row = AddRow(help, indented, visibleWhen);
             RowLabel(row, label);
@@ -483,7 +486,7 @@ namespace FSO.Client.UI.Panels
                 Texture = GetTexture(SliderImage),
                 MinValue = min,
                 MaxValue = max,
-                AllowDecimals = true,
+                AllowDecimals = allowDecimals,
             };
             slider.SetSize(SLIDER_W, 0f);
             slider.OnChange += (elem) => { if (!InternalChange) onChange(slider.Value); };
@@ -791,8 +794,9 @@ namespace FSO.Client.UI.Panels
             SetSlider(BloomThresholdSlider, BloomThresholdValue, s.BloomThreshold, s.BloomThreshold.ToString("0.0#"));
             SetSlider(BloomIntensitySlider, BloomIntensityValue, s.BloomIntensity, s.BloomIntensity.ToString("0.0#"));
             Select(MotionBlurCombo, (s.MotionBlur == 2) ? 2 : 0);
-            float mb = Math.Min(s.MotionBlurAmount, 0.5f); // legacy configs may hold up to 1.0
-            SetSlider(MotionBlurSlider, MotionBlurValue, mb, mb.ToString("0.0#"));
+            // legacy configs may hold up to 1.0; show the nearest step, capped at 10
+            int mbSteps = Math.Min(MOTION_BLUR_STEPS, (int)Math.Round(s.MotionBlurAmount / MOTION_BLUR_STEP));
+            SetSlider(MotionBlurSlider, MotionBlurValue, mbSteps, mbSteps.ToString());
             Select(AOCombo, s.AO ? 1 : 0);
             SetSlider(AORadiusSlider, AORadiusValue, s.AORadius, s.AORadius.ToString("0.0#"));
             SetSlider(AOIntensitySlider, AOIntensityValue, s.AOIntensity, s.AOIntensity.ToString("0.0#"));
