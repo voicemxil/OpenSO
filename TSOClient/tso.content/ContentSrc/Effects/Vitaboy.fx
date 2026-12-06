@@ -19,6 +19,12 @@ float4x4 SkelBindings[50];
 bool SoftwareDepth;
 bool depthOutMode;
 
+// OpenSO: negative LOD bias under temporal AA at render scale < 1 (PPXDepthEngine.TAAMipBias, 0 otherwise),
+// like the world's shaders. Avatar textures now carry mips, so a Sim is no longer sampled at full-size
+// texels on a few pixels: that aliased under the jitter, and in motion the resolve smeared it.
+float MipBias;
+#define SAMPLE_MESH(uv) tex2Dbias(TexSampler, float4((uv), 0, MipBias))
+
 Texture MeshTex;
 sampler TexSampler = sampler_state {
 	texture = <MeshTex> ;
@@ -122,7 +128,7 @@ VitaVertexOut vsHeadObject(FSOMVertexIn v) {
 
 float4 aaTex(VitaVertexOut v) {
 #if SIMPLE
-	return tex2D(TexSampler, v.texCoord);
+	return SAMPLE_MESH(v.texCoord);
 #else
 	float2 texDDX = ddx(v.texCoord);
 	float2 texDDY = ddy(v.texCoord);
@@ -133,7 +139,7 @@ float4 aaTex(VitaVertexOut v) {
 		for (int y = -1; y < 2; y++)
 		{
 			float2 texCoord = v.texCoord + (texDDX * x / 3) + (texDDY * y / 3);
-			color += tex2D(TexSampler, texCoord);
+			color += SAMPLE_MESH(texCoord);
 		}
 	}
 	color /= 9;
@@ -172,7 +178,7 @@ float4 psVitaboyNoSSAA(VitaVertexOut v) : COLOR0
 		//SOFTWARE DEPTH
 		if (SoftwareDepth == true && depthOutMode == false && unpackDepth(tex2D(depthMapSampler, v.screenPos.xy)) < depth) discard;
 #endif
-		float4 color = tex2D(TexSampler, v.texCoord) * AmbientLight;
+		float4 color = SAMPLE_MESH(v.texCoord) * AmbientLight;
 		color.rgb *= pow((dot(normalize(v.normal), float3(0, 1, 0)) + 1) / 2, 0.5)*0.5 + 0.5f;
 		return color;
 	}
@@ -235,7 +241,7 @@ float4 psHeadObject(VitaVertexOut v) : COLOR0
 		//SOFTWARE DEPTH
 		if (SoftwareDepth == true && depthOutMode == false && unpackDepth(tex2D(depthMapSampler, v.screenPos.xy)) < depth) discard;
 	#endif
-		float4 color = tex2D(TexSampler, v.texCoord)*AmbientLight;
+		float4 color = SAMPLE_MESH(v.texCoord)*AmbientLight;
 		//specular component
 
 		float4 inPosition = v.modelPos;

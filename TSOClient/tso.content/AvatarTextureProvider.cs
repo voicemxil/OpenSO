@@ -10,7 +10,7 @@ namespace FSO.Content
     /// </summary>
     public class AvatarTextureProvider : TSOAvatarContentProvider<ITextureRef>
     {
-        public AvatarTextureProvider(Content contentManager) : base(contentManager, new TextureCodec(),
+        public AvatarTextureProvider(Content contentManager) : base(contentManager, new TextureCodec(new uint[0], true), // mips: Sims are minified, and TAA needs stable samples
             new Regex(".*/textures/.*\\.dat"),
             new Regex("Avatar/Textures/.*"))
         {
