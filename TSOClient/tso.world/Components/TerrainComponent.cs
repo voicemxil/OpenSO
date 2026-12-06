@@ -480,6 +480,9 @@ namespace FSO.LotView.Components
             // negative LOD bias under TAA upscale so the resolve recovers full texture frequency
             // (value computed in World.ChangeAAMode/ConfigureCityAA; RCObject consumes it too)
             Effect.MipBias = FSO.Common.Utils.PPXDepthEngine.TAAMipBias;
+            // blade hash un-jitter (GrassShader GrassBladeHash): NDC jitter -> render pixels, screen y down
+            var hj = world.TAAJitter * new Vector2(device.Viewport.Width * 0.5f, -device.Viewport.Height * 0.5f);
+            Effect.Parameters["HashJitterPx"]?.SetValue(hj);
 
             Effect.FadeRectangle = new Vector4(FadeDistance / 2f + SubworldOff.X, FadeDistance / 2f + SubworldOff.Y, FadeDistance, FadeDistance);
             Effect.FadeWidth = 35f*3;

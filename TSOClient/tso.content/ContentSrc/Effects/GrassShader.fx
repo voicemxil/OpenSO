@@ -199,22 +199,15 @@ float2 iterhash22(float2 uv) {
 	return tex2D(TerrainNoiseSampler, uv / 512.0).xy;
 }
 
-// OpenSO: blade hash with a footprint LOD under temporal AA (MipBias < 0). The blade cells (one noise
-// texel each) shrink below a pixel at mid distance; a jittered sample then lands on a different random
-// cell every frame, and the temporal resolve correctly averages that into flat green ("faded together").
-// Cells are coarsened by powers of two to at least one OUTPUT pixel (MipBias + 1 = log2(render/output
-// scale)), so each pixel sees a stable value the resolve accumulates as grain, like SMAA shows it.
-// Gradients are taken before any discard.
+// OpenSO: the blade hash ignores the TAA jitter. Blade cells shrink below a pixel at mid distance, and a
+// jittered lookup landed on a different random cell every frame, which the temporal resolve correctly
+// averaged into flat green. Looking the hash up at the pixel's UNJITTERED centre samples it exactly as
+// upstream does without TAA (the grain SMAA shows), while coverage and shading keep their jitter so blade
+// edges stay anti-aliased. HashJitterPx = the frame's jitter in render pixels (0 when TAA is off).
+float2 HashJitterPx;
 float2 GrassBladeHash(float2 uv)
 {
-    float2 cellUv = uv;
-    if (MipBias < 0.0)
-    {
-        float foot = max(length(ddx(uv)), length(ddy(uv))) * exp2(MipBias + 1.0);
-        float s = exp2(floor(log2(max(foot, 1.0))));
-        cellUv = (floor(uv / s) + 0.5) * s;
-    }
-    return iterhash22(cellUv);
+    return iterhash22(uv + ddx(uv) * HashJitterPx.x + ddy(uv) * HashJitterPx.y);
 }
 
 float4 packDepth(float d) {
