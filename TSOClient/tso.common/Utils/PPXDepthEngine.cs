@@ -38,14 +38,19 @@ namespace FSO.Common.Utils
         // true while the active presenter's config actually renders at SSAA (3D lot / 3D city), so the
         // dynamic-resolution controller doesn't chase frame times on screens the scale can't affect
         public static bool DynamicScaleApplies;
-        public const float DynamicMinScale = 0.25f;
-        public static float ApplyDynamicScale(float userScale)
+        // the render never drops below this fraction of the OUTPUT resolution (the temporal output, or the
+        // window without temporal upscaling)
+        public const float DynamicMinScale = 0.5f;
+        // the user's render scale (relative to the window) before dynamic resolution; for the perf overlay
+        public static float UserRenderScale = 1f;
+        public static float ApplyDynamicScale(float userScale, float outputScale)
         {
+            UserRenderScale = userScale;
             if (DynamicScale >= 0.999f) return userScale;
-            // Down to half the user's render scale (the controller's last step), but never below a quarter
-            // of the window. The floor used to be 0.5 of the window, which pinned dynamic resolution
-            // whenever the chosen scale was already at or below it (lower outputs, temporal quality modes).
-            return System.Math.Max(userScale * DynamicScale, System.Math.Min(userScale, DynamicMinScale));
+            // Down to half the user's render scale (the controller's last step), but never below half the
+            // output resolution: render and user scale are window-relative, the floor follows the output the
+            // temporal upscaler reconstructs. A setting already at or below that floor is left alone.
+            return System.Math.Max(userScale * DynamicScale, System.Math.Min(userScale, DynamicMinScale * outputScale));
         }
         // current frame's TAA jitter (NDC), published by World.PreDraw; lets draws without a WorldState
         // (sky dome) un-jitter their motion vectors

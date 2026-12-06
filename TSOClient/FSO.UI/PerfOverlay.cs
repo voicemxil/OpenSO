@@ -67,7 +67,16 @@ namespace FSO.Client.UI
             lines.Add($"Output  {output.X}x{output.Y}  ({Pct(output.Y, window.Y)} of window)");
             lines.Add($"Window  {window.X}x{window.Y}");
             if (DynamicResolution.Enabled)
-                lines.Add($"Dynamic res  {DynamicResolution.Scale * 100f:0}% of the render setting");
+            {
+                // The applied reduction, which can be less than the controller's step: the render never
+                // drops below half the output resolution (PPXDepthEngine.ApplyDynamicScale).
+                float step = DynamicResolution.Scale;
+                float user = PPXDepthEngine.UserRenderScale;
+                float applied = user > 0f ? PPXDepthEngine.SSAA / user : step;
+                string dyn = $"Dynamic res  {applied * 100f:0}% of the render setting";
+                if (applied > step + 0.005f) dyn += $"  (step {step * 100f:0}%, held at the 50%-of-output minimum)";
+                lines.Add(dyn);
+            }
             else
                 lines.Add("Dynamic res  off");
             return lines.ToArray();

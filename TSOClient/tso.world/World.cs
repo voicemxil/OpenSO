@@ -1266,9 +1266,6 @@ namespace FSO.LotView
             // on GL) — the pragmatic fix is TAALite, a low-branching port of this project's pre-R2/
             // pre-TAAU baseline TAA that sidesteps the suspected MojoShader branch-misevaluation bug
             // class behind the warble (see TAA.fx for the full writeup).
-            // dynamic resolution: a multiplier on the user's render scale (1 when off)
-            scale = PPXDepthEngine.ApplyDynamicScale(scale);
-            _AppliedDynamicScale = PPXDepthEngine.DynamicScale;
             bool taaOn = TaaCapable(cfg) && State.CameraMode == CameraRenderMode._3D;
             // AO supersedes MSAA for the same reason, plus cost: a multisampled fp32 G-buffer is heavy,
             // and its resolve averages depth/normals across silhouettes exactly where the AO estimator
@@ -1284,6 +1281,9 @@ namespace FSO.LotView
             // whenever the input is below it (quality modes, dynamic resolution). Temporal output below
             // the window (cfg.OutputScale) runs the post chain at output size, then a spatial upscale.
             float outScale = (taaOn && cfg.OutputScale > 0f && cfg.OutputScale < 0.999f) ? cfg.OutputScale : 1f;
+            // dynamic resolution: a multiplier on the user's render scale (1 when off), floored against the output
+            scale = PPXDepthEngine.ApplyDynamicScale(scale, outScale);
+            _AppliedDynamicScale = PPXDepthEngine.DynamicScale;
             PPXDepthEngine.OutputScale = outScale;
             PPXDepthEngine.TAAUEnabled = taaOn;
             // Vista V3 replaces the Cosmic resolve wherever the platform can run it (D3D11 compute on
@@ -1424,7 +1424,6 @@ namespace FSO.LotView
             // msaa (not just the engine field) so the _CityLastMSAA change-detect cache below stays coherent.
             // Runs on both backends now (see ChangeAAMode): DirectX uses the full Cosmic TAA/TAAU
             // technique, GL uses the simpler TAALite technique (picked by TAAResolve.cs).
-            scale = PPXDepthEngine.ApplyDynamicScale(scale); // dynamic resolution (1 when off)
             PPXDepthEngine.DynamicScaleApplies = true;
             bool cityTaaOn = TaaCapable(cfg);
             if (cityTaaOn) msaa = 0;
@@ -1435,6 +1434,7 @@ namespace FSO.LotView
             // All backends: see ChangeAAMode — TAALite (GL) is upscale-general now.
             // temporal AA upscales to the output whenever the input is below it (mirrors ChangeAAMode)
             float outScale = (cityTaaOn && cfg.OutputScale > 0f && cfg.OutputScale < 0.999f) ? cfg.OutputScale : 1f;
+            scale = PPXDepthEngine.ApplyDynamicScale(scale, outScale); // dynamic resolution (1 when off)
             PPXDepthEngine.OutputScale = outScale;
             PPXDepthEngine.TAAUEnabled = cityTaaOn;
             // Vista V3 where available, mirrors ChangeAAMode
