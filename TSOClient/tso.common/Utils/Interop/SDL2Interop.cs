@@ -51,5 +51,22 @@ namespace FSO.Common.Utils.Interop
         [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
         public delegate int d_sdl_gl_setswapinterval(int interval);
         public static d_sdl_gl_setswapinterval GLSetSwapInterval = FuncLoader.LoadFunction<d_sdl_gl_setswapinterval>(NativeLibrary, "SDL_GL_SetSwapInterval");
+
+        [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+        public delegate IntPtr d_sdl_gl_getprocaddress([MarshalAs(UnmanagedType.LPStr)] string proc);
+        public static d_sdl_gl_getprocaddress GLGetProcAddress = FuncLoader.LoadFunction<d_sdl_gl_getprocaddress>(NativeLibrary, "SDL_GL_GetProcAddress");
+
+        [UnmanagedFunctionPointer(CallingConvention.Winapi)]
+        private delegate IntPtr d_glgetstring(uint name);
+
+        /// <summary>GL_RENDERER of the current GL context (call on the GL thread), or null.</summary>
+        public static string GetGLRenderer()
+        {
+            var fn = GLGetProcAddress?.Invoke("glGetString") ?? IntPtr.Zero;
+            if (fn == IntPtr.Zero) return null;
+            var glGetString = Marshal.GetDelegateForFunctionPointer<d_glgetstring>(fn);
+            const uint GL_RENDERER = 0x1F01;
+            return Marshal.PtrToStringAnsi(glGetString(GL_RENDERER));
+        }
     }
 }

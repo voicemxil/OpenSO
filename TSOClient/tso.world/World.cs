@@ -680,8 +680,10 @@ namespace FSO.LotView
             // The lot and the city view share one PPXDepthEngine and each configures it for itself. When
             // the city was the last to do so (coming back from the map), the lot's settings - prepass
             // mode, AO, the MSAA level - must be applied again before it draws.
+            // Vista V3 dropping out at runtime (shader compile or device error) also re-applies: fall back to Cosmic TAA.
             if (AAModeDirty || _AppliedDynamicScale != PPXDepthEngine.DynamicScale
-                || (Visible && UseBackbuffer && PPXDepthEngine.ConfigOwner != this))
+                || (Visible && UseBackbuffer && PPXDepthEngine.ConfigOwner != this)
+                || (PPXDepthEngine.TAAHistory.External && !FSO.Common.Rendering.VistaUpscaler.Supported(device)))
             {
                 ChangeAAMode(device);
             }
@@ -702,7 +704,7 @@ namespace FSO.LotView
                 && State.CameraMode == CameraRenderMode._3D
                 && FSO.Common.Utils.PPXDepthEngine.TAAFunc != null
                 && FSO.Common.Utils.PPXDepthEngine.GetVelocityTarget() != null
-                && FSO.Common.Utils.PPXDepthEngine.GetHistoryPrev() != null;
+                && FSO.Common.Utils.PPXDepthEngine.TemporalHistoryReady;
             if (taaJitterReady)
             {
                 // a history reset restarts the jitter cycle at phase 0 (see ResetSerial): fresh
@@ -1272,6 +1274,10 @@ namespace FSO.LotView
             // Supported on ALL backends: DirectX runs TAA_Core's TAAU reconstruction; GL runs TAALite,
             // which is now upscale-general (native 1:1 is its degenerate case — see TAA.fx).
             PPXDepthEngine.TAAUEnabled = taaOn && cfg.Upscaler == 1;
+            // Vista V3 replaces the Cosmic resolve wherever the platform can run it (D3D11 compute on
+            // Windows DirectX); same slots, jitter and velocity, with its own history (External).
+            bool vista = taaOn && FSO.Common.Rendering.VistaUpscaler.Supported(gd);
+            PPXDepthEngine.TAAHistory.External = vista;
             // mip bias under TAA. The -2 spec floor assumes anisotropic sampling, which the SM4 object
             // path now uses; if a non-SM4 (trilinear) target ever shows leaf flicker, re-blunt there.
             PPXDepthEngine.TAAMipBias = (taaOn && scale < 0.999f && scale > 0f)
@@ -1309,7 +1315,8 @@ namespace FSO.LotView
             if (postFn != SMAAResolve.Draw) SMAAResolve.Dispose(); //free SMAA edge/weight targets when SMAA isn't the active spatial pass (reallocated on next use)
 
             bool taaReady = taaOn; // same predicate the MSAA force above used
-            PPXDepthEngine.TAAFunc = taaReady ? TAAResolve.Draw : null;
+            PPXDepthEngine.TAAFunc = taaReady ? (vista ? VistaResolve.Draw : TAAResolve.Draw) : null;
+            if (!vista) VistaResolve.Release();
             // this world now feeds the shared history; a presenter change (city <-> lot) invalidates it
             if (taaReady) PPXDepthEngine.TAAHistory.DeclareOwner(this);
 
@@ -1317,7 +1324,8 @@ namespace FSO.LotView
             bool sharpen = cfg.Sharpen > 0 && cfg.SharpenAmount > 0f && WorldContent.FSR != null;
             // TAA's history resample is a low-pass, so pair it with a modest auto-RCAS when the user
             // hasn't enabled their own sharpen (which wins untouched)
-            bool autoSharpen = !sharpen && taaReady && WorldContent.FSR != null;
+            // (not under Vista, whose resample is already sharpened: HistorySharpness)
+            bool autoSharpen = !sharpen && taaReady && !vista && WorldContent.FSR != null;
             if (autoSharpen)
             {
                 // key the ramp off the grid the image lives on: TAAU output is native-res, so use the
@@ -1349,7 +1357,8 @@ namespace FSO.LotView
             bool wantVelocity = FSOEnvironment.Enable3D && State.CameraMode == CameraRenderMode._3D
                                 && (cfg.TAA || cfg.MotionBlur == 2 || cfg.VelocityDebug || aoOn);
             PPXDepthEngine.EnableVelocityTarget(wantVelocity, prepass: true);
-            PPXDepthEngine.EnableHistoryTargets(cfg.TAA && State.CameraMode == CameraRenderMode._3D);
+            // Vista keeps its own history, so the Cosmic ping-pong is only allocated for Cosmic TAA
+            PPXDepthEngine.EnableHistoryTargets(cfg.TAA && State.CameraMode == CameraRenderMode._3D && !vista);
 
             bool motionBlur3D = wantVelocity && cfg.MotionBlur == 2 && WorldContent.MotionBlur != null && cfg.MotionBlurAmount > 0f;
             PPXDepthEngine.MotionBlurFunc = motionBlur3D ? PerPixelMotionBlur.Draw : null;
@@ -1364,7 +1373,7 @@ namespace FSO.LotView
 
             // velocity visualizer overrides the whole post chain; the TAA meta debug view lives on the
             // TAA dropdown. Velocity view wins if both are on.
-            Utils.TAAResolve.DebugAccum = cfg.TAADebug && taaReady;
+            Utils.TAAResolve.DebugAccum = cfg.TAADebug && taaReady && !vista;
             Utils.TAAResolve.LiteMode = cfg.TAALite;
             bool velocityDebug = wantVelocity && cfg.VelocityDebug && WorldContent.VelocityViz != null;
             PPXDepthEngine.VelocityDebugFunc = velocityDebug ? Utils.VelocityVisualizer.Draw : null;
@@ -1408,6 +1417,9 @@ namespace FSO.LotView
             // EnableHistoryTargets below (history sizes to the native grid in TAAU mode).
             // All backends: see ChangeAAMode — TAALite (GL) is upscale-general now.
             PPXDepthEngine.TAAUEnabled = cityTaaOn && cfg.Upscaler == 1;
+            // Vista V3 where available, mirrors ChangeAAMode
+            bool vista = cityTaaOn && FSO.Common.Rendering.VistaUpscaler.Supported(gd);
+            PPXDepthEngine.TAAHistory.External = vista;
             // mip bias mirrors ChangeAAMode
             PPXDepthEngine.TAAMipBias = (cityTaaOn && scale < 0.999f && scale > 0f)
                 ? System.Math.Max(-2f, (float)System.Math.Log(scale, 2.0)) : 0f;
@@ -1454,22 +1466,24 @@ namespace FSO.LotView
             PPXDepthEngine.AOPreciseDepth = false;
             bool wantVelocity = cfg.TAA || cfg.MotionBlur == 2 || cfg.VelocityDebug;
             PPXDepthEngine.EnableVelocityTarget(wantVelocity);
-            PPXDepthEngine.EnableHistoryTargets(cfg.TAA);
+            PPXDepthEngine.EnableHistoryTargets(cfg.TAA && !vista);
 
             bool motionBlur3D = wantVelocity && cfg.MotionBlur == 2 && WorldContent.MotionBlur != null && cfg.MotionBlurAmount > 0f;
             PPXDepthEngine.MotionBlurFunc = motionBlur3D ? PerPixelMotionBlur.Draw : null;
 
             // Terrain.Draw applies the matching projection jitter whenever TAAFunc is set
             bool taaReady = cityTaaOn
-                            && PPXDepthEngine.GetVelocityTarget() != null && PPXDepthEngine.GetHistoryPrev() != null;
-            PPXDepthEngine.TAAFunc = taaReady ? TAAResolve.Draw : null;
+                            && PPXDepthEngine.GetVelocityTarget() != null
+                            && (PPXDepthEngine.TAAHistory.External || PPXDepthEngine.GetHistoryPrev() != null);
+            PPXDepthEngine.TAAFunc = taaReady ? (vista ? VistaResolve.Draw : TAAResolve.Draw) : null;
+            if (!vista) VistaResolve.Release();
             // the city now feeds the shared history; a presenter change (lot <-> city) invalidates it
             if (taaReady) PPXDepthEngine.TAAHistory.DeclareOwner(_CityTAAOwner);
             PPXDepthEngine.EnableAOTargets(false); //AO is never used in the city view
             PPXDepthEngine.AOFunc = null;
 
             // debug selection mirrors ChangeAAMode; velocity view wins if both
-            Utils.TAAResolve.DebugAccum = cfg.TAADebug && taaReady;
+            Utils.TAAResolve.DebugAccum = cfg.TAADebug && taaReady && !vista;
             Utils.TAAResolve.LiteMode = cfg.TAALite;
             bool velocityDebug = wantVelocity && cfg.VelocityDebug && WorldContent.VelocityViz != null;
             PPXDepthEngine.VelocityDebugFunc = velocityDebug ? Utils.VelocityVisualizer.Draw : null;

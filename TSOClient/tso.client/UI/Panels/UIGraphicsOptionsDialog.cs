@@ -1,6 +1,7 @@
 ﻿using FSO.Client.UI.Controls;
 using FSO.Client.UI.Framework;
 using FSO.Client.UI.Screens;
+using FSO.Client.Utils;
 using FSO.Common;
 using FSO.Common.Rendering.Framework.Model;
 using FSO.Common.Utils;
@@ -20,7 +21,10 @@ namespace FSO.Client.UI.Panels
     {
         // --- layout ---------------------------------------------------------------------------------
         private const int DIALOG_W = 720, DIALOG_H = 500;
-        private const int NAV_X = 20, NAV_Y = 48, NAV_W = 130, NAV_H = 30, NAV_STEP = 34;
+        // the preset picker sits above the category list: it sets values on every page
+        private const int PRESET_Y = 46, PRESET_CTRL_Y = 66;
+        private const int NAV_X = 20, NAV_Y = 108, NAV_W = 130, NAV_H = 30, NAV_STEP = 34;
+        private const int PRESET_CUSTOM = -1;
         private const int PANE_X = 175, PANE_Y = 44, PANE_W = 520;
         private const int LABEL_X = 10, INDENT = 16, CONTROL_X = 200, COMBO_W = 220, SLIDER_W = 160;
         private const int ROW_H = 30, HEADER_H = 26, HELP_Y = 400;
@@ -75,6 +79,13 @@ namespace FSO.Client.UI.Panels
             ("MSAA 8×",             8, 0, 0),
         };
 
+        // Vista V3 replaces both Cosmic resolves wherever it runs (D3D11 compute on Windows DirectX): the
+        // temporal AA entry and the temporal upscaler are labelled Vista V3 there, and Cosmic TAA Lite is
+        // hidden (Vista ignores TAALite). Elsewhere the Cosmic entries stay as they are.
+        private static bool Vista => FSO.Common.Rendering.VistaUpscaler.Supported(GameFacade.GraphicsDevice);
+        private static string TemporalAAName => Vista ? "Vista V3" : "Cosmic TAA";
+        private static string TemporalUpscalerName => Vista ? "Vista V3" : "Cosmic TAAU";
+
         // --- pages and rows -------------------------------------------------------------------------
         private class Row
         {
@@ -110,7 +121,7 @@ namespace FSO.Client.UI.Panels
             SkyboxCheck, DirectionalCheck, ComplexShadersCheck;
         private UICombobox VSyncCombo, FrameLimitCombo, DynResCombo, UpscalerCombo, AACombo, ShadowCombo,
             LightingCombo, BloomCombo, MotionBlurCombo, AOCombo, SurroundingCombo, TAADebugCombo, BufferViewCombo;
-        private UICombobox RenderScaleCombo;
+        private UICombobox RenderScaleCombo, PresetCombo;
         private UISlider SharpenSlider, MotionBlurSlider, BloomThresholdSlider,
             BloomIntensitySlider, AORadiusSlider, AOIntensitySlider;
         private UILabel RenderScaleValue, SharpenValue, MotionBlurValue, BloomThresholdValue, BloomIntensityValue,
@@ -164,6 +175,8 @@ namespace FSO.Client.UI.Panels
                 DynamicOverlay.Add(nav);
             }
 
+            BuildPresetPicker();
+
             HelpLabel = new UILabel()
             {
                 Position = new Vector2(PANE_X + LABEL_X, HELP_Y),
@@ -178,6 +191,40 @@ namespace FSO.Client.UI.Panels
 
             OKButton.OnButtonClick += (btn) => UIScreen.RemoveDialog(this);
             GraphicsModeControl.ModeChanged += UpdateModeText;
+        }
+
+        // --- presets --------------------------------------------------------------------------------
+
+        private void BuildPresetPicker()
+        {
+            var style = TextStyle.DefaultTitle.Clone();
+            style.Size = 11;
+            DynamicOverlay.Add(new UILabel() { CaptionStyle = style, Caption = "Preset", Position = new Vector2(NAV_X, PRESET_Y) });
+
+            var items = new List<UIComboboxItem>();
+            for (int i = 0; i < GraphicsPresets.Names.Length; i++)
+                items.Add(new UIComboboxItem { Name = GraphicsPresets.Names[i], Value = i });
+            // shown whenever the settings match no preset; never picked directly
+            items.Add(new UIComboboxItem { Name = "Custom", Value = PRESET_CUSTOM, Disabled = true });
+            PresetCombo = new UICombobox() { Width = NAV_W, Position = new Vector2(NAV_X, PRESET_CTRL_Y) };
+            PresetCombo.Items = items;
+            PresetCombo.OnSelect += (o) =>
+            {
+                if (InternalChange || o == null || (int)o == PRESET_CUSTOM) return;
+                ApplyPreset((GraphicsPresets.Preset)(int)o);
+            };
+            // added after the nav buttons so its drop-down draws over them
+            DynamicOverlay.Add(PresetCombo);
+        }
+
+        /// <summary>Write every value of a preset, then save and apply them like hand-made changes.</summary>
+        private void ApplyPreset(GraphicsPresets.Preset preset)
+        {
+            var s = GlobalSettings.Default;
+            GraphicsPresets.Write(s, preset);
+            if (!FSOEnvironment.MSAASupport) s.MSAALevel = 0;
+            SaveAndApplyWorld();   // world config, AA chain, surroundings
+            ApplyFrameSettings();  // frame limit, dynamic resolution
         }
 
         // --- pages ----------------------------------------------------------------------------------
@@ -235,8 +282,8 @@ namespace FSO.Client.UI.Panels
             // Upscaler for render scale < 1: FSR 1 (spatial) vs Cosmic TAAU. TAAU needs TAA's
             // history/velocity, so its entry is only selectable while TAA is on.
             UpscalerCombo = ComboRow("Upscaler",
-                "How the lower-resolution 3D image is scaled up to the window. Cosmic TAAU needs Cosmic TAA anti-aliasing.",
-                new[] { "FSR 1", "Sharp Bilinear", "Cosmic TAAU" }, new[] { 0, 2, 1 },
+                $"How the lower-resolution 3D image is scaled up to the window. {TemporalUpscalerName} needs {TemporalAAName} anti-aliasing.",
+                new[] { "FSR 1", "Sharp Bilinear", TemporalUpscalerName }, new[] { 0, 2, 1 },
                 v =>
                 {
                     // TAAU is unselectable while TAA is off; coerce if it slips through (e.g. keys)
@@ -264,11 +311,15 @@ namespace FSO.Client.UI.Panels
             // Unified AA selector; MSAA tiers capped to the GPU max. Value = index into AAModes.
             var aaNames = new List<string>();
             var aaValues = new List<int>();
+            bool vista = Vista;
             for (int i = 0; i < AAModes.Length; i++)
+            {
+                if (vista && AAModes[i].taa == 2) continue; // no Lite tier under Vista
                 if (AAModes[i].msaa == 0 || (FSOEnvironment.MSAASupport && AAModes[i].msaa <= FSOEnvironment.MaxMSAA))
-                { aaNames.Add(AAModes[i].label); aaValues.Add(i); }
+                { aaNames.Add(AAModes[i].taa == 1 ? TemporalAAName : AAModes[i].label); aaValues.Add(i); }
+            }
             AACombo = ComboRow("Method",
-                "Smooths jagged edges. FXAA and SMAA are cheap; Cosmic TAA is temporal and also enables Cosmic TAAU upscaling; MSAA smooths geometry edges only.",
+                $"Smooths jagged edges. FXAA and SMAA are cheap; {TemporalAAName} is temporal and also enables {TemporalUpscalerName} upscaling; MSAA smooths geometry edges only.",
                 aaNames.ToArray(), aaValues.ToArray(), OnAAMode);
             // The engine zeroes 3D MSAA while SSAO is on (World.ChangeAAMode: a multisampled G-buffer
             // resolve averages depth/normals at exactly the silhouettes AO needs clean) — say so, or MSAA
@@ -550,6 +601,9 @@ namespace FSO.Client.UI.Panels
                     if (py >= row.Y - 2 && py < row.Y + ROW_H - 2) { help = row.Help; break; }
                 }
             }
+            else if (mouse.X >= NAV_X && mouse.X < NAV_X + NAV_W && mouse.Y >= PRESET_Y && mouse.Y < NAV_Y - 8)
+                help = "Sets the options on every page at once. Changing any of them afterwards shows Custom. "
+                     + "Vertical sync, interface scale and the graphics mode are left as they are.";
             if (HelpLabel.Caption != help) HelpLabel.Caption = help;
         }
 
@@ -703,7 +757,7 @@ namespace FSO.Client.UI.Panels
             var s = GlobalSettings.Default;
             if (s.TAA)
                 for (int i = 0; i < AAModes.Length; i++)
-                    if (AAModes[i].taa == (s.TAALite ? 2 : 1)) return i;
+                    if (AAModes[i].taa == ((s.TAALite && !Vista) ? 2 : 1)) return i;
             int postAA = NormalizedPostAA(s.PostAA);
             for (int i = 0; i < AAModes.Length; i++)
                 if (AAModes[i].msaa == s.MSAALevel && AAModes[i].postAA == postAA && AAModes[i].taa == 0) return i;
@@ -749,6 +803,10 @@ namespace FSO.Client.UI.Panels
             FSOEnvironment.TexCompress = (s.TexCompression & 1) > 0;
             CompressionCheck.Selected = FSOEnvironment.TexCompress;
 
+            // preset: derived from the values, never stored
+            var match = GraphicsPresets.Match(s);
+            Select(PresetCombo, match.HasValue ? (int)match.Value : PRESET_CUSTOM);
+
             // performance
             Select(VSyncCombo, s.VSync ? 1 : 0);
             Select(FrameLimitCombo, s.FrameRateLimit);
@@ -778,7 +836,7 @@ namespace FSO.Client.UI.Panels
             {
                 new UIComboboxItem { Name = "FSR 1", Value = 0 },
                 new UIComboboxItem { Name = "Sharp Bilinear", Value = 2 },
-                new UIComboboxItem { Name = "Cosmic TAAU", Value = 1, Disabled = !s.TAA },
+                new UIComboboxItem { Name = TemporalUpscalerName, Value = 1, Disabled = !s.TAA },
             };
             // TAAU displays as FSR 1 while TAA is off (the render path falls back to EASU in that state too)
             Select(UpscalerCombo, (s.Upscaler == 1 && !s.TAA) ? 0 : s.Upscaler);
