@@ -168,11 +168,7 @@ namespace FSO.LotView.Effects
         WallDraw,
         WallLMap,
         LMapDraw,
-        DrawWithVelocity, //writes color to MRT0 + screen-space velocity to MRT1 (motion blur / TAA)
-        WallDrawWithVelocity, //walls with velocity output for motion blur / TAA
         DrawInstanced, //GPU-instanced variant of Draw - per-instance World read from stream-1 vertex data
-        DrawInstancedWithVelocity, //GPU-instanced variant of DrawWithVelocity
-        DisabledDrawWithVelocity, //DisabledDraw for use while the velocity targets are bound
         // Velocity + normal only, for the single-sampled prepass (see PPXDepthEngine.BeginPrepass)
         Prepass,
         PrepassInstanced,

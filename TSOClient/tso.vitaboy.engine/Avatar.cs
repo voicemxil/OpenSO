@@ -324,7 +324,7 @@ namespace FSO.Vitaboy
 
         // Previous-frame bones for the velocity-aware Vitaboy technique. First frame mirrors current so
         // velocity = 0 (no motion). Snapshotted at the end of DrawGeometry below — but ONLY by draws
-        // that actually run a DrawWithVelocity* technique (see the snapshot site for the fizzle bug this
+        // that actually run a Prepass* technique (see the snapshot site for the fizzle bug this
         // gate fixes).
         protected Matrix[] PreviousSkelBones;
         private int _PrevBonesTick = int.MinValue; // staleness stamp for the velocity-toggle guard below

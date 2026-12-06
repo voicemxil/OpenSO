@@ -20,9 +20,6 @@ struct VSOut {
     float4 currClip : TEXCOORD1;
     float4 prevClip : TEXCOORD2;
 };
-// Three outputs to match the three targets bound during the velocity pass. Alpha 0 on the normal
-// marks "no geometry", so AO skips billboards.
-struct PSOut { float4 color : COLOR0; float4 velocity : COLOR1; float4 normal : COLOR2; };
 
 VSOut BillboardVS(VSIn input)
 {
@@ -42,32 +39,6 @@ float2 ComputeVelocity(float4 curr, float4 prev)
     float2 c = curr.xy / cw - JitterNDC;
     float2 p = prev.xy / pw;
     return clamp((c - p) * float2(0.5, -0.5), -0.5, 0.5); // wide clamp — a tight one saturates real motion (see Vitaboy.fx)
-}
-
-PSOut BillboardPS(VSOut input)
-{
-    PSOut o;
-    float4 c = tex2D(BillboardSampler, input.texCoord);
-    // Transparent texels must not stamp velocity/depth over the scene behind (same rule as Vitaboy).
-    if (c.a < 0.01) discard;
-    o.color = c;
-    o.velocity = float4(ComputeVelocity(input.currClip, input.prevClip), saturate(input.currClip.w / 800.0), 1.0);
-    o.normal = float4(0, 0, 0, 0);
-    return o;
-}
-
-technique DrawBillboard
-{
-    pass MainPass
-    {
-#if SM4
-        VertexShader = compile vs_4_0 BillboardVS();
-        PixelShader  = compile ps_4_0 BillboardPS();
-#else
-        VertexShader = compile vs_3_0 BillboardVS();
-        PixelShader  = compile ps_3_0 BillboardPS();
-#endif
-    }
 }
 
 // Prepass: velocity (COLOR0) and normal (COLOR1) only; the colour pass draws the stock billboard.

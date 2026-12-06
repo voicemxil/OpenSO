@@ -17,7 +17,6 @@ namespace FSO.LotView.Effects
         private EffectParameter pViewProjection;
         private EffectParameter pPreviousViewProjection;
         private EffectParameter pJitterNDC;
-        private EffectParameter pPreviousWorld;
 
         private EffectParameter pScreenSize;
         private EffectParameter pLightGreen;
@@ -118,13 +117,6 @@ namespace FSO.LotView.Effects
         public float MipBias
         {
             set { pMipBias?.SetValue(value); }
-        }
-        public Matrix PreviousWorld
-        {
-            set
-            {
-                pPreviousWorld?.SetValue(value);
-            }
         }
 
         public Vector2 ScreenSize
@@ -476,7 +468,6 @@ namespace FSO.LotView.Effects
             pViewProjection = Parameters["ViewProjection"];
             pPreviousViewProjection = Parameters["PreviousViewProjection"];
             pJitterNDC = Parameters["JitterNDC"];
-            pPreviousWorld = Parameters["PreviousWorld"];
 
             pScreenSize = Parameters["ScreenSize"];
             pLightGreen = Parameters["LightGreen"];
@@ -547,8 +538,6 @@ namespace FSO.LotView.Effects
         DrawBlades,
         DrawLMap,
         DrawMask,
-        DrawBaseWithVelocity,
-        DrawBladesWithVelocity,
         PrepassBase // velocity + normal only, for the single-sampled prepass
     }
 }

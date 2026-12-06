@@ -203,7 +203,7 @@ namespace FSO.LotView.Components
             return vec;
         }
 
-        // Previous-frame world for body-translation motion-vector output (Vitaboy DrawWithVelocity).
+        // Previous-frame world for body-translation motion-vector output (Vitaboy Prepass techniques).
         private Matrix _PreviousWorld;
         private bool _PrevWorldValid;
 
