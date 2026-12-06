@@ -8,7 +8,8 @@ namespace FSO.LotView.Utils
 {
     /// <summary>
     /// Ambient occlusion: a pixel-shader port of Intel's XeGTAO (XeGTAO.fx). Runs at PPXDepthEngine.AOFunc,
-    /// before bloom. Passes: depth MIP prefilter (levels 1-4 into small targets, then everything copied into one
+    /// the first stage of the post chain (before the temporal resolve and upscaler). Passes: depth MIP prefilter
+    /// (levels 1-4 into small targets, then everything copied into one
     /// atlas), the horizon search, one or two edge-aware denoise passes, and the composite.
     /// </summary>
     public static class AOPass
@@ -115,8 +116,10 @@ namespace FSO.LotView.Utils
             var mul = new Vector2(ViewRatio(1f, 0f).X - add.X, ViewRatio(0f, 1f).Y - add.Y);
             var pixelSize = new Vector2(1f / w, 1f / h);
 
-            // With a temporal resolve after this pass, vary the noise every frame and let it integrate (the
-            // reference's setup). Without one, varying noise would shimmer: keep it fixed and denoise twice.
+            // AO is the first stage of the post chain (PPXDepthEngine.DrawBackbuffer), so a temporal resolve after it
+            // integrates both the noise and the prepass's camera jitter. With one, vary the noise every frame (the
+            // reference's setup: noise index % 64, one "sharp" denoise). Without one, keep the noise fixed and denoise
+            // twice ("medium"), or it would shimmer.
             bool temporal = PPXDepthEngine.TAAFunc != null;
             int noiseIndex = temporal ? (_Frame++ % 64) : 0;
             int denoisePasses = temporal ? 1 : 2;

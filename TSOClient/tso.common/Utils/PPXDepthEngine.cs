@@ -72,6 +72,8 @@ namespace FSO.Common.Utils
         public static bool AOPreciseDepth;
         public const int AO_DEPTH_MIPS = 5;
         private static RenderTarget2D AOTarget, AOTarget2, AODepthAtlas;
+        // render-res output of the AO composite: AO is the first stage of the chain, ahead of the temporal resolve
+        private static RenderTarget2D AOOutput;
         private static RenderTarget2D[] AODepthMip; // levels 1..4 at [0..3]
         public static RenderTarget2D GetAOTarget() => AOTarget;
         public static RenderTarget2D GetAOTarget2() => AOTarget2;
@@ -239,7 +241,9 @@ namespace FSO.Common.Utils
                 rw = System.Math.Min(rw, Backbuffer.Width);
                 rh = System.Math.Min(rh, Backbuffer.Height);
             }
-            if (AOTarget != null && AOTarget.Width == rw && AOTarget.Height == rh && AODepthAtlas != null) return; //already correct size
+            int ow = Backbuffer?.Width ?? rw, oh = Backbuffer?.Height ?? rh;
+            if (AOTarget != null && AOTarget.Width == rw && AOTarget.Height == rh && AODepthAtlas != null
+                && AOOutput != null && AOOutput.Width == ow && AOOutput.Height == oh) return; //already correct size
             DisposeAOTargets();
             // Every bind of these is fully rewritten by full-screen Opaque passes and none is read on a later
             // frame, so all of them can discard (the atlas is bound once per frame and drawn region by region).
@@ -248,6 +252,7 @@ namespace FSO.Common.Utils
             int bw = (rw + 15) & ~15, bh = (rh + 15) & ~15;
             AODepthBase = new Point(bw, bh);
             AODepthAtlas = new RenderTarget2D(GD, bw + bw / 2, bh, false, SurfaceFormat.Single, DepthFormat.None, 0, RenderTargetUsage.DiscardContents);
+            AOOutput = new RenderTarget2D(GD, ow, oh, false, SurfaceFormat.Color, DepthFormat.None, 0, RenderTargetUsage.DiscardContents);
             AODepthMip = new RenderTarget2D[AO_DEPTH_MIPS - 1];
             for (int i = 1; i < AO_DEPTH_MIPS; i++)
                 AODepthMip[i - 1] = new RenderTarget2D(GD, bw >> i, bh >> i, false, SurfaceFormat.Single, DepthFormat.None, 0, RenderTargetUsage.DiscardContents);
@@ -258,6 +263,7 @@ namespace FSO.Common.Utils
             AOTarget?.Dispose(); AOTarget = null;
             AOTarget2?.Dispose(); AOTarget2 = null;
             AODepthAtlas?.Dispose(); AODepthAtlas = null;
+            AOOutput?.Dispose(); AOOutput = null;
             if (AODepthMip != null) { foreach (var m in AODepthMip) m?.Dispose(); AODepthMip = null; }
         }
 
@@ -702,13 +708,15 @@ namespace FSO.Common.Utils
             bool anyPost = nonNative || doMotionBlur || doPost || doTAA
                 || (AOFunc != null && postOk) || (BloomFunc != null && postOk) || (SharpenFunc != null && postOk);
             if (anyPost) EnsureResolveTargets();
-            bool doAO = AOFunc != null && AOTarget != null && AOTarget2 != null && AODepthAtlas != null && VelocityTarget != null && postOk;
+            bool doAO = AOFunc != null && AOTarget != null && AOTarget2 != null && AODepthAtlas != null && AOOutput != null && VelocityTarget != null && postOk;
             bool doBloom = BloomFunc != null && ResolveTarget != null && ResolveTarget2 != null && postOk;
             bool doSharpen = SharpenFunc != null && ResolveTarget != null && ResolveTarget2 != null && postOk;
 
             if (nonNative || doMotionBlur || doPost || doTAA || doAO || doBloom || doSharpen)
             {
-                // resolve chain: scale-resolve -> TAA -> motion blur -> post-AA -> AO -> bloom -> sharpen.
+                // resolve chain: AO -> scale-resolve -> TAA -> motion blur -> post-AA -> bloom -> sharpen.
+                // AO goes first, on the render-res scene, so the temporal resolve integrates its per-frame noise
+                // and the camera jitter of the prepass it reads (after the resolve it would flicker with both).
                 // Temporal resolve BEFORE motion blur in every mode (TAAU already was, by occupying the
                 // nonNative slot): history must accumulate unblurred color — blurred frames extend trails
                 // through the accumulation and corrupt history rejection. Blur applies per-frame after.
@@ -724,6 +732,16 @@ namespace FSO.Common.Utils
                 // it would leave `remaining` above zero and the last real stage would miss the screen
                 int remaining = (nonNative ? 1 : 0) + (doMotionBlur ? 1 : 0) + (doPost ? 1 : 0) + ((doTAA && !taau) ? 1 : 0) + (doAO ? 1 : 0) + (doBloom ? 1 : 0) + (doSharpen ? 1 : 0);
                 int pong = 0;
+
+                if (doAO)
+                {
+                    remaining--;
+                    var dst = (remaining == 0) ? null : AOOutput;
+                    GD.SetRenderTarget(dst);
+                    AOFunc(GD, src);
+                    src = dst;
+                    GfxStats.Mark("ao");
+                }
 
                 // when upscaling, spatial AA runs first at render-res (EASU/TAAU want anti-aliased input)
                 bool postFirst = doPost && SSAA < 0.999f && RenderPostTarget != null;
@@ -818,15 +836,6 @@ namespace FSO.Common.Utils
                     PostProcessFunc(GD, src);
                     src = dst;
                     GfxStats.Mark("postaa");
-                }
-                if (doAO)
-                {
-                    remaining--;
-                    var dst = (remaining == 0) ? null : ((pong++ % 2 == 0) ? ResolveTarget : ResolveTarget2);
-                    GD.SetRenderTarget(dst);
-                    AOFunc(GD, src);
-                    src = dst;
-                    GfxStats.Mark("ao");
                 }
                 if (doBloom)
                 {
