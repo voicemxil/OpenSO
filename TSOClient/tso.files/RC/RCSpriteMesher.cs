@@ -84,17 +84,63 @@ namespace FSO.Files.RC
             return LevelSteps[Math.Min(level, LevelSteps.Length - 1)] * PixelSize;
         }
 
+        /// <summary>Solid objects: tolerance of each coarser level, in sprite pixels times the level's step.</summary>
+        public static float SolidTolerancePx = 0.75f;
+
         public static RCLevelMesh[] Build(in RCSpriteInput input, List<Vector3> boundPts, int levels)
         {
             var result = new RCLevelMesh[levels];
+            bool foliage = input.Config.Flags.HasFlag(DGRPRCFlags.IncreaseDensity);
+            List<Vector3> verts = null;
+            List<int> indices = null;
             for (int l = 0; l < levels; l++)
             {
-                result[l] = BuildLevel(input, LevelSteps[l], (l == 0) ? boundPts : null, l);
+                if (foliage || l == 0)
+                {
+                    BuildPositions(input, LevelSteps[l], (l == 0) ? boundPts : null, out verts, out indices);
+                }
+                else
+                {
+                    // Solid objects: coarser levels only ever remove detail from level 0. A coarse grid
+                    // would cover window openings, frames and other hollow parts with surfaces textured
+                    // by whatever is behind them; decimation keeps their edges (mesh borders) in place.
+                    Decimate(input, LevelSteps[l], ref verts, ref indices);
+                }
+                result[l] = Finish(input, verts, indices);
             }
             return result;
         }
 
-        private static RCLevelMesh BuildLevel(in RCSpriteInput input, int step, List<Vector3> boundPts, int level)
+        private static void Decimate(in RCSpriteInput input, int step, ref List<Vector3> verts, ref List<int> indices)
+        {
+            if (!input.Config.Simplify || indices.Count < 6) return;
+            var pxLen = (Vector3.Transform(new Vector3(1, 0, 0), input.SprMat) - Vector3.Transform(Vector3.Zero, input.SprMat)).Length();
+            var vertices = new MSVertex[verts.Count];
+            for (int i = 0; i < verts.Count; i++) vertices[i] = new MSVertex() { p = verts[i] };
+            var triangles = new MSTriangle[indices.Count / 3];
+            for (int t = 0; t < triangles.Length; t++)
+                triangles[t] = new MSTriangle() { v = new MSTriangleIndices(indices[t * 3], indices[t * 3 + 1], indices[t * 3 + 2]) };
+
+            var simple = new Simplify(triangles, vertices);
+            simple.BorderWeight = BorderWeight * 2;
+            var tol = SolidTolerancePx * step * pxLen;
+            simple.simplify_mesh(0, agressiveness: 3.5, iterations: 150, maxError: tol * tol * 6);
+
+            // not worth a switch: keep the finer geometry
+            if (simple.triangles.Length * 4 > triangles.Length * 3) return;
+
+            verts = new List<Vector3>(simple.vertices.Length);
+            foreach (var v in simple.vertices) verts.Add(v.p);
+            indices = new List<int>(simple.triangles.Length * 3);
+            foreach (var t in simple.triangles)
+            {
+                indices.Add(t.v.i0);
+                indices.Add(t.v.i1);
+                indices.Add(t.v.i2);
+            }
+        }
+
+        private static void BuildPositions(in RCSpriteInput input, int step, List<Vector3> boundPts, out List<Vector3> outVerts, out List<int> outIndices)
         {
             var config = input.Config;
             var w = input.Width;
@@ -144,8 +190,8 @@ namespace FSO.Files.RC
                 }
             }
 
-            List<Vector3> outVerts = verts;
-            List<int> outIndices = indices;
+            outVerts = verts;
+            outIndices = indices;
 
             if (config.Simplify)
             {
@@ -182,6 +228,18 @@ namespace FSO.Files.RC
                     outIndices.Add(t.v.i2);
                 }
             }
+
+        }
+
+        /// <summary>Texture coordinates (projected back into the sprite), normals and adjustments.</summary>
+        private static RCLevelMesh Finish(in RCSpriteInput input, List<Vector3> outVerts, List<int> outIndicesIn)
+        {
+            var config = input.Config;
+            var w = input.Width;
+            var h = input.Height;
+            var inv = Matrix.Invert(input.SprMat);
+            var pos = input.Pos;
+            var outIndices = new List<int>(outIndicesIn);
 
             // texture coordinates: project back into the sprite
             var result = new List<DGRP3DVert>(outVerts.Count);
