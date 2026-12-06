@@ -50,48 +50,10 @@ jobs:
       - name: Run manifest-generator tests
         run: python3 .github/scripts/test_gen_manifest.py
 
-  # Compile the effect shaders fresh from source on Windows (the only OS where MonoGame's effect compiler
-  # works — it needs Wine on linux/osx). Produces both Content/DX (Windows client) and Content/OGL (DesktopGL
-  # clients); the per-platform build-client jobs download the matching set so no client ships a stale .xnb.
+  # Compile the effect shaders fresh from source (compiled .xnb aren't committed). Uploads shaders-dx and
+  # shaders-ogl artifacts; the client jobs download what they ship. See compile-shaders.yml.
   compile-shaders:
-    runs-on: windows-latest
-    steps:
-      - uses: actions/checkout@v5
-      - uses: actions/setup-dotnet@v5
-        with:
-          dotnet-version: "10.0.x"
-      # Shader compilation is deterministic in its inputs (the .fx sources, the compile script, and the
-      # pinned mgcb tool version), so cache the compiled .xnb output keyed on exactly those. Most pushes
-      # don't touch shaders — on a hit we skip the whole mgcb compile (the slowest part of this job).
-      # NOTE: exact-key only, no restore-keys — a stale partial hit would defeat the "skip compile" check.
-      - name: Cache compiled shaders
-        id: shader-cache
-        uses: actions/cache@v4
-        with:
-          path: |
-            TSOClient/tso.content/Content/DX/Effects
-            TSOClient/tso.content/Content/OGL/Effects
-          key: shaders-${{ hashFiles('TSOClient/tso.content/ContentSrc/Effects/**', '.github/scripts/compile-shaders.sh', 'TSOClient/tso.content/.config/dotnet-tools.json') }}
-      # The compile script's `dotnet tool restore` pulls the mgcb tool from NuGet — cache the package
-      # store so that download is skipped too. Only needed when the shader cache misses.
-      - name: Cache NuGet packages (mgcb tool)
-        if: steps.shader-cache.outputs.cache-hit != 'true'
-        uses: actions/cache@v4
-        with:
-          path: ~/.nuget/packages
-          key: ${{ runner.os }}-nuget-tools-${{ hashFiles('**/dotnet-tools.json') }}
-      - name: Compile desktop shaders (DX + OGL)
-        if: steps.shader-cache.outputs.cache-hit != 'true'
-        shell: bash
-        run: bash .github/scripts/compile-shaders.sh
-      - uses: actions/upload-artifact@v4
-        with:
-          name: shaders-dx
-          path: TSOClient/tso.content/Content/DX/Effects/
-      - uses: actions/upload-artifact@v4
-        with:
-          name: shaders-ogl
-          path: TSOClient/tso.content/Content/OGL/Effects/
+    uses: ./.github/workflows/compile-shaders.yml
 
   # Client: Windows = FSO.IDE (its output contains the full OpenSO.exe client); the other platforms =
   # FSO.Unix. macOS builds BOTH its RIDs in one job below (build-client-macos) — macOS runners have
@@ -120,13 +82,19 @@ jobs:
           key: ${{ runner.os }}-nuget-${{ hashFiles('**/*.csproj') }}
           restore-keys: |
             ${{ runner.os }}-nuget-
-      # Overlay the freshly-compiled shaders (from the compile-shaders job) over the committed .xnb so the
-      # published client carries shaders built from current source. DX for the Windows client, OGL otherwise.
-      - name: Use freshly-compiled shaders
+      # Compiled shaders come only from the compile-shaders job (nothing is committed). Every client gets
+      # the OGL set; the Windows client also gets DX — it ships both MonoGame backends and can run either.
+      - name: Use compiled shaders (OGL)
         uses: actions/download-artifact@v4
         with:
-          name: shaders-${{ matrix.rid == 'win-x64' && 'dx' || 'ogl' }}
-          path: TSOClient/tso.content/Content/${{ matrix.rid == 'win-x64' && 'DX' || 'OGL' }}/Effects
+          name: shaders-ogl
+          path: TSOClient/tso.content/Content/OGL/Effects
+      - name: Use compiled shaders (DX)
+        if: matrix.rid == 'win-x64'
+        uses: actions/download-artifact@v4
+        with:
+          name: shaders-dx
+          path: TSOClient/tso.content/Content/DX/Effects
       # PublishReadyToRun=false: FSO.IDE opts into ReadyToRun in its csproj, which roughly triples the
       # Windows publish time for an AOT-precompile that only speeds up end-user startup. Per-push CI just
       # verifies the build compiles, so skip it here. release.yml keeps R2R on — shipped builds want it.
@@ -170,7 +138,7 @@ jobs:
           key: ${{ runner.os }}-nuget-${{ hashFiles('**/*.csproj') }}
           restore-keys: |
             ${{ runner.os }}-nuget-
-      - name: Use freshly-compiled shaders
+      - name: Use compiled shaders (OGL)
         uses: actions/download-artifact@v4
         with:
           name: shaders-ogl

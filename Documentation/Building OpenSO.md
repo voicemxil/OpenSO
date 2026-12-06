@@ -50,11 +50,62 @@ Building in Debug does make it a lot easier to make changes and debug when anyth
 
 ## Content Build
 
-The repository ships prebuilt MonoGame content (shaders, fonts) for DX and OGL, but if you change a shader
-or font you'll need to rebuild it. CI does this with `dotnet tool restore` (pulls the pinned `mgcb` tool)
-followed by `dotnet mgcb` against the content project — see `.github/scripts/compile-shaders.sh` for the
-exact commands, which you can run locally the same way (this step must run on Windows; MonoGame's effect
-compiler shells out to Wine on Linux/macOS, which isn't available on CI runners).
+Fonts and textures ship prebuilt in `TSOClient/tso.content/Content`, but the **effect shaders are not
+committed**: `Content/DX/Effects` and `Content/OGL/Effects` are gitignored and built from
+`TSOClient/tso.content/ContentSrc/Effects/*.fx` by one script, used by CI and local builds alike:
+
+```bash
+bash .github/scripts/compile-shaders.sh
+```
+
+It runs `dotnet tool restore` (the pinned `dotnet-mgcb` from `TSOClient/tso.content/.config/dotnet-tools.json`)
+and builds every desktop effect. On Windows (Git Bash) it builds both sets: `DX` for the DirectX client and
+`OGL` for DesktopGL. Pass `dx` or `ogl` to build just one. Rerun it after editing a `.fx`. The client projects
+check for this: `FSO.Unix` (needs `OGL`) and `FSO.Windows` (needs `DX` and `OGL`) fail the build when a set is
+missing, and warn when a `.fx` is newer than its `.xnb`. `-p:SkipShaderCheck=true` turns the check off.
+
+Committed shader binaries used to go stale whenever their source changed and nobody rebuilt them. That shipped
+real bugs, like a Vitaboy shader missing a technique the C# code indexed. Building them from source on every
+path removes that whole class of bug.
+
+### Compiling shaders on macOS / Linux
+
+MonoGame's effect compiler calls Microsoft's HLSL compiler, which only runs on Windows, so on macOS and Linux it
+runs under [Wine](https://www.winehq.org/). This follows MonoGame's
+[Wine setup guide](https://docs.monogame.net/articles/getting_started/tools/wine_setup.html). One-time setup on
+macOS (Apple Silicon needs [Rosetta](https://support.apple.com/en-us/102527), because the Wine build is x86_64):
+
+1. Install 7-Zip (`brew install p7zip`), then download Wine Stable from
+   [Gcenx/macOS_Wine_builds](https://github.com/Gcenx/macOS_Wine_builds/releases) (`wine-stable-*-macos-x64.tar.xz`).
+   The Homebrew `wine-stable` cask is disabled because it fails Gatekeeper. Unpack it into `~/Applications`
+   (no sudo needed) and clear the quarantine flag:
+
+   ```bash
+   tar -xJf wine-stable-11.0_1-macos-x64.tar.xz && mv "Wine Stable.app" ~/Applications/ && xattr -dr com.apple.quarantine ~/Applications/"Wine Stable.app"
+   ```
+
+2. Run MonoGame's prefix setup script, [`net9_mgfxc_wine_setup.sh`](https://monogame.net/downloads/net9_mgfxc_wine_setup.sh),
+   with Wine on the `PATH`. It creates `~/.winemonogame` and downloads the Windows .NET SDK, `d3dcompiler_47.dll`
+   and MonoGame's `fxccs` helper into it (about 335 MB). Delete `~/.winemonogame` to undo it. It also appends
+   `MGFXC_WINE_PATH` and a `PATH` entry to `~/.profile` and `~/.zprofile`. You can drop those lines:
+   `compile-shaders.sh` finds `~/Applications/Wine Stable.app` (or `/Applications`) and `~/.winemonogame` on its own.
+
+   ```bash
+   PATH="$HOME/Applications/Wine Stable.app/Contents/Resources/wine/bin:$PATH" bash net9_mgfxc_wine_setup.sh
+   ```
+
+After that, `bash .github/scripts/compile-shaders.sh` builds the `OGL` set (the one the Mac and Linux clients
+load). A full cold build takes about 3–4 minutes on an M-series Mac. Later runs only recompile the effects whose
+`.fx` changed. Known limits:
+
+- **DX only builds on Windows.** For the DirectX target, mgcb post-processes the bytecode with a native
+  `d3dcompiler_47` call outside Wine, which can't load on macOS or Linux. CI builds DX for the Windows client.
+- **Paths with spaces.** mgcb hands source paths to Wine unquoted, so the script builds in a space-free mirror
+  under `$TMPDIR` and copies the `.xnb` back.
+- **Mac output matches CI with one exception.** Apart from host-specific details (CRLF vs LF in the generated GLSL
+  and zero padding), a Mac `OGL` build matches CI's Windows build for every effect except `LightMap2D`. The Wine
+  prefix gets an older `d3dcompiler_47` (10.0.15063, taken from a Firefox installer), which schedules the
+  float `%` code differently. The instructions are the same, but their order differs. Shipped builds always use CI's shaders.
 
 You can find the content projects for each target in `TSOClient/tso.content/ContentSrc/`:
 
@@ -66,6 +117,9 @@ You can find the content projects for each target in `TSOClient/tso.content/Cont
 
 OpenSO builds on GitHub Actions:
 
+- `.github/workflows/compile-shaders.yml` — reusable job (Windows) that compiles the DX and OGL shader sets
+  and uploads them as the `shaders-dx` / `shaders-ogl` artifacts. Every workflow below that builds a client
+  calls it first.
 - `.github/workflows/dotnet.yml` — per-push CI. Compiles shaders, then publishes the client (`FSO.IDE` for
   Windows, `FSO.Unix` for linux/osx-x64/osx-arm64) and the server (`FSO.Server.Core`, linux-x64/win-x64) as
   build artifacts. Doesn't cut a release.
