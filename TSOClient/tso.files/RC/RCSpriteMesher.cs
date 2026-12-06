@@ -378,6 +378,8 @@ namespace FSO.Files.RC
                 result.Add(new DGRP3DVert(p, Vector3.Zero, new Vector2(u, (iv.Y - pos.Y) / h)));
             }
             DGRP3DVert.GenerateNormals(!input.Flip, result, outIndices);
+            if (DepthNormals && !config.Flags.HasFlag(DGRPRCFlags.IncreaseDensity))
+                SmoothNormals(input, result, outIndices);
 
             if (config.Flags.HasFlag(DGRPRCFlags.BackfaceAdjust) && input.IsBack)
             {
@@ -390,6 +392,158 @@ namespace FSO.Files.RC
             }
 
             return new RCLevelMesh() { Verts = result, Indices = outIndices };
+        }
+
+        /// <summary>Solid objects: normals from the sprite's depth rather than from the decimated triangles.</summary>
+        public static bool DepthNormals = true;
+        /// <summary>Radius (sprite pixels) of the plane fitted to the depth around a sample.</summary>
+        public static int NormalRadius = 3;
+        /// <summary>Depth steps from the sample within which a neighbour counts as the same surface.</summary>
+        public static float NormalEdgeSteps = 6;
+        /// <summary>Corners of one vertex whose normals differ by more than this (degrees) stay apart: a hard edge.</summary>
+        public static float CreaseAngle = 40;
+        /// <summary>A depth normal further than this (degrees) from its triangle's own is not trusted.</summary>
+        public static float NormalTrustAngle = 60;
+
+        /// <summary>
+        /// Lighting and ambient occlusion read the vertex normals. Averaged from the decimated triangles,
+        /// they are faceted on curved surfaces and blurred across hard edges (every vertex is shared).
+        ///
+        /// Instead each triangle corner takes the normal of a plane fitted to the sprite's depth just
+        /// inside that triangle, from pixels on the same surface (no closer than a depth edge). Corners
+        /// meeting at a vertex share one averaged normal when they agree within the crease angle; past it
+        /// the vertex is split, so box edges stay crisp while curves shade smoothly. Where the depth says
+        /// little (an edge-on or added side face) the triangle's own normal is kept.
+        /// </summary>
+        private static void SmoothNormals(in RCSpriteInput input, List<DGRP3DVert> verts, List<int> indices)
+        {
+            int w = input.Width, h = input.Height;
+            if (indices.Count < 3 || w == 0 || h == 0) return;
+            var sprMat = input.SprMat;
+            var pos = input.Pos;
+            var tl = Vector3.Transform(new Vector3(pos, 0), sprMat);
+            var tr = Vector3.Transform(new Vector3(pos + new Vector2(w, 0), 0), sprMat);
+            var bl = Vector3.Transform(new Vector3(pos + new Vector2(0, h), 0), sprMat);
+            var tlFront = Vector3.Transform(new Vector3(pos, 110.851251f), sprMat);
+            var xInc = (tr - tl) / w;
+            var yInc = (bl - tl) / h;
+            if (input.Flip) xInc *= -1;
+            var dDir = -((tlFront - tl) / input.DepthFactor) / 255f; // position change per depth step
+
+            var depthB = input.Depth;
+            var depthF = input.DepthF;
+            float D(int i) => depthF != null ? depthF[i] : depthB[i];
+            var cache = new Vector3?[w * h];
+            var done = new bool[w * h];
+            int r = NormalRadius;
+            float inv2s = 1f / (2 * MathF.Max(0.5f, r * 0.6f) * MathF.Max(0.5f, r * 0.6f));
+
+            Vector3? PixelNormal(int px, int py)
+            {
+                int c = py * w + px;
+                if (done[c]) return cache[c];
+                done[c] = true;
+                if (depthB[c] == 255) return null;
+                float dc = D(c);
+                double sw = 0, sx = 0, sy = 0, sd = 0, sxx = 0, syy = 0, sxy = 0, sxd = 0, syd = 0;
+                for (int y = Math.Max(0, py - r); y <= Math.Min(h - 1, py + r); y++)
+                {
+                    for (int x = Math.Max(0, px - r); x <= Math.Min(w - 1, px + r); x++)
+                    {
+                        int i = y * w + x;
+                        if (depthB[i] == 255) continue;
+                        float d = D(i);
+                        if (MathF.Abs(d - dc) > NormalEdgeSteps * (1 + MathF.Max(MathF.Abs(x - px), MathF.Abs(y - py)) * 0.5f)) continue;
+                        float fx = x - px, fy = y - py;
+                        double wt = Math.Exp(-(fx * fx + fy * fy) * inv2s);
+                        sw += wt; sx += wt * fx; sy += wt * fy; sd += wt * d;
+                        sxx += wt * fx * fx; syy += wt * fy * fy; sxy += wt * fx * fy;
+                        sxd += wt * fx * d; syd += wt * fy * d;
+                    }
+                }
+                if (sw <= 0) return null;
+                // weighted least squares plane d = a + gx x + gy y (centred sums)
+                double cxx = sxx - sx * sx / sw, cyy = syy - sy * sy / sw, cxy = sxy - sx * sy / sw;
+                double cxd = sxd - sx * sd / sw, cyd = syd - sy * sd / sw;
+                double det = cxx * cyy - cxy * cxy;
+                if (det < 1e-3 * sw * sw) return null; // a line of pixels: no plane
+                float gx = (float)((cxd * cyy - cyd * cxy) / det);
+                float gy = (float)((cyd * cxx - cxd * cxy) / det);
+                var n = Vector3.Cross(xInc + dDir * gx, yInc + dDir * gy);
+                if (n.LengthSquared() < 1e-20f) return null;
+                cache[c] = Vector3.Normalize(n);
+                return cache[c];
+            }
+
+            bool invert = !input.Flip;
+            float trust = MathF.Cos(NormalTrustAngle * MathF.PI / 180);
+            int triCount = indices.Count / 3;
+            var cn = new Vector3[indices.Count];
+            var cw = new float[indices.Count];
+            for (int t = 0; t < triCount; t++)
+            {
+                int i0 = indices[t * 3], i1 = indices[t * 3 + 1], i2 = indices[t * 3 + 2];
+                var p0 = verts[i0].Position; var p1 = verts[i1].Position; var p2 = verts[i2].Position;
+                var v1 = p1 - p0; var v2 = p2 - p1;
+                var g = invert ? Vector3.Cross(v2, v1) : Vector3.Cross(v1, v2);
+                float area = g.Length();
+                if (area < 1e-12f) { for (int k = 0; k < 3; k++) { cn[t * 3 + k] = Vector3.Zero; cw[t * 3 + k] = 0; } continue; }
+                g /= area;
+                var uvC = (verts[i0].TextureCoordinate + verts[i1].TextureCoordinate + verts[i2].TextureCoordinate) / 3;
+                for (int k = 0; k < 3; k++)
+                {
+                    var uv = verts[indices[t * 3 + k]].TextureCoordinate;
+                    var s = uv + (uvC - uv) * 0.3f;
+                    int px = Math.Clamp((int)MathF.Floor(s.X * w), 0, w - 1), py = Math.Clamp((int)MathF.Floor(s.Y * h), 0, h - 1);
+                    var dn = PixelNormal(px, py);
+                    var n = g;
+                    if (dn is Vector3 d)
+                    {
+                        if (Vector3.Dot(d, g) < 0) d = -d;
+                        if (Vector3.Dot(d, g) >= trust) n = d;
+                    }
+                    cn[t * 3 + k] = n;
+                    cw[t * 3 + k] = area;
+                }
+            }
+
+            // group the corners of each vertex by crease angle; extra groups become new vertices
+            float crease = MathF.Cos(CreaseAngle * MathF.PI / 180);
+            var corners = new List<int>[verts.Count];
+            for (int c = 0; c < indices.Count; c++) (corners[indices[c]] ??= new List<int>(6)).Add(c);
+            var groups = new List<(Vector3 sum, List<int> cs)>();
+            for (int v = 0; v < corners.Length; v++)
+            {
+                var list = corners[v];
+                if (list == null) continue;
+                groups.Clear();
+                foreach (var c in list)
+                {
+                    if (cw[c] == 0) continue;
+                    int best = -1; float bestDot = crease;
+                    for (int gi = 0; gi < groups.Count; gi++)
+                    {
+                        float dot = Vector3.Dot(Vector3.Normalize(groups[gi].sum), cn[c]);
+                        if (dot >= bestDot) { bestDot = dot; best = gi; }
+                    }
+                    if (best < 0) groups.Add((cn[c] * cw[c], new List<int> { c }));
+                    else { var gr = groups[best]; gr.cs.Add(c); groups[best] = (gr.sum + cn[c] * cw[c], gr.cs); }
+                }
+                for (int gi = 0; gi < groups.Count; gi++)
+                {
+                    var n = Vector3.Normalize(groups[gi].sum);
+                    int target = v;
+                    if (gi > 0)
+                    {
+                        target = verts.Count;
+                        verts.Add(verts[v]);
+                    }
+                    var vert = verts[target];
+                    vert.Normal = n;
+                    verts[target] = vert;
+                    foreach (var c in groups[gi].cs) indices[c] = target;
+                }
+            }
         }
 
         /// <summary>

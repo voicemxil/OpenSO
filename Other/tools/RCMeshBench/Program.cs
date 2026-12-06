@@ -59,6 +59,11 @@ if (Environment.GetEnvironmentVariable("RC_EXTRUDE") is string exS) RCSpriteMesh
 if (Environment.GetEnvironmentVariable("RC_UPSTREAM") == "1") { RCSpriteMesher.SolidGrazingDot = 0; RCSpriteMesher.StippleJump = 0; }
 if (Environment.GetEnvironmentVariable("RC_GRAZE") is string gzS) RCSpriteMesher.SolidGrazingDot = float.Parse(gzS);
 if (Environment.GetEnvironmentVariable("RC_BORDER") is string bwS) RCSpriteMesher.BorderWeight = float.Parse(bwS);
+if (Environment.GetEnvironmentVariable("RC_SIGD") is string sdS) RCDepthRefine.SigmaDepth = float.Parse(sdS);
+if (Environment.GetEnvironmentVariable("RC_SIGC") is string scS) RCDepthRefine.SigmaColour = float.Parse(scS);
+if (Environment.GetEnvironmentVariable("RC_NONORM") == "1") RCSpriteMesher.DepthNormals = false;
+if (Environment.GetEnvironmentVariable("RC_CREASE") is string crS) RCSpriteMesher.CreaseAngle = float.Parse(crS);
+if (Environment.GetEnvironmentVariable("RC_NRADIUS") is string nrS) RCSpriteMesher.NormalRadius = int.Parse(nrS);
 
 byte[] FindInFars(string pattern, string file)
 {
@@ -253,6 +258,7 @@ static byte[] Render(List<(DGRP3DVert[] v, int[] i, SPR2Frame frame)> parts, Mat
     Array.Fill(depth, float.MinValue);
     for (int i = 0; i < color.Length; i++) color[i] = 90;
     var light = Vector3.Normalize(new Vector3(-0.4f, 0.8f, 0.45f));
+    var shadeMode = Environment.GetEnvironmentVariable("RC_SHADE"); // clay | lit | normal
 
     foreach (var (verts, inds, frame) in parts)
     {
@@ -292,6 +298,28 @@ static byte[] Render(List<(DGRP3DVert[] v, int[] i, SPR2Frame frame)> parts, Mat
                     var texel = frame.PixelData[ty * frame.Width + tx];
                     if (texel.A < 3) continue;
                     depth[idx] = z;
+                    if (shadeMode != null)
+                    {
+                        // per pixel, from the interpolated vertex normals (as the game's shader does)
+                        var pn = verts[a].Normal * w0 + verts[b].Normal * w1 + verts[c].Normal * w2;
+                        pn = pn.LengthSquared() > 1e-12f ? Vector3.Normalize(pn) : Vector3.Up;
+                        if (shadeMode == "normal")
+                        {
+                            var vn = Vector3.TransformNormal(pn, view);
+                            color[idx * 3] = (byte)(127.5f + 127 * vn.X);
+                            color[idx * 3 + 1] = (byte)(127.5f + 127 * vn.Y);
+                            color[idx * 3 + 2] = (byte)(127.5f + 127 * vn.Z);
+                        }
+                        else
+                        {
+                            float lit = 0.25f + 0.75f * Math.Max(0, Vector3.Dot(pn, light));
+                            bool clay = shadeMode == "clay";
+                            color[idx * 3] = (byte)Math.Min(255, (clay ? 210 : texel.R) * lit);
+                            color[idx * 3 + 1] = (byte)Math.Min(255, (clay ? 205 : texel.G) * lit);
+                            color[idx * 3 + 2] = (byte)Math.Min(255, (clay ? 195 : texel.B) * lit);
+                        }
+                        continue;
+                    }
                     color[idx * 3] = (byte)(texel.R * shade);
                     color[idx * 3 + 1] = (byte)(texel.G * shade);
                     color[idx * 3 + 2] = (byte)(texel.B * shade);
