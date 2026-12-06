@@ -199,16 +199,9 @@ float2 iterhash22(float2 uv) {
 	return tex2D(TerrainNoiseSampler, uv / 512.0).xy;
 }
 
-// OpenSO: the blade hash ignores the TAA jitter. Blade cells shrink below a pixel at mid distance, and a
-// jittered lookup landed on a different random cell every frame, which the temporal resolve correctly
-// averaged into flat green. Looking the hash up at the pixel's UNJITTERED centre samples it exactly as
-// upstream does without TAA (the grain SMAA shows), while coverage and shading keep their jitter so blade
-// edges stay anti-aliased. HashJitterPx = the frame's jitter in render pixels (0 when TAA is off).
-float2 HashJitterPx;
-float2 GrassBladeHash(float2 uv)
-{
-    return iterhash22(uv + ddx(uv) * HashJitterPx.x + ddy(uv) * HashJitterPx.y);
-}
+// OpenSO: blade-mipmap noise settings (set from TerrainComponent)
+float GrassNoiseBias = 0.0; // mip bias of the blade-mipmap noise: the TAA texture bias, like other textures
+float GrassNoiseFade = 1.0; // < 1 brings the noise in before the blades thin out at their fade distance
 
 float4 packDepth(float d) {
     float4 enc = float4(1.0, 255.0, 65025.0, 0.0) * d;
@@ -406,9 +399,9 @@ void BladesPSSimple(GrassPSVTX input, out float4 color:COLOR0, out float4 depthB
 
 void BladesPS3D(GrassPSVTX input, out float4 color:COLOR0)
 {
-    float2 rand = GrassBladeHash(input.GrassInfo.yz * 100); //nearest neighbour effect (before any discard: gradients)
 	float a = 2 - sqrt(input.ScreenPos.z / (25 * GrassFadeMul));
 	if (a <= 0) discard;
+    float2 rand = iterhash22(input.GrassInfo.yz * 100); //nearest neighbour effect
     GrassDiscard(input.GrassInfo.x, rand);
 	//grass blade here
 
@@ -799,16 +792,11 @@ void BasePS3D(GrassPSVTX input, out float4 color:COLOR0)
 	}
 	else {
 		color = gammaMad(color, lightProcessRoof(input.ModelPos) * LightDot(input.Normal), LightSpecular(color, input.Normal, input.ModelPos));
-		float a = 1 - (2 - sqrt(input.ScreenPos.z / (25 * GrassFadeMul)));
+		float a = 1 - (2 - sqrt(input.ScreenPos.z / (25 * GrassFadeMul * GrassNoiseFade)));
 		if (a > 0) {
 			a = min(1, a);
 			//blade mipmaps
-			// STOCHASTIC-CONTENT bias at HALF strength (MipBias * 0.5): the full TAA render-scale
-			// bias is right for structured textures (jitter accumulation reconstructs real detail),
-			// but grain noise sampled sharper than the render grid decorrelates per jitter phase —
-			// the resolve can neither lock nor converge it, reading as flicker that averages into
-			// mush. Half bias keeps grain near the stable footprint the non-temporal AA modes use.
-			float2 rand = tex2Dbias(TerrainNoiseMipSampler, float4(input.GrassInfo.yz * 100 / 1024.0, 0, MipBias * 0.5)).xy;
+			float2 rand = tex2Dbias(TerrainNoiseMipSampler, float4(input.GrassInfo.yz * 100 / 1024.0, 0, GrassNoiseBias)).xy;
 			float multex = rand.x;
             float2 lengthDensity = GetLengthDensity(input.GrassInfo.x);
             multex *= (0.5 + lengthDensity.y * 0.5) * (0.75 + lengthDensity.x * 0.25); // Base intensity (0-1): density (0.5-1.0) * length (0.75-1.0)

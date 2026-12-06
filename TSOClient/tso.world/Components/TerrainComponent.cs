@@ -469,20 +469,17 @@ namespace FSO.LotView.Components
             Effect.ScreenSize = new Vector2(device.Viewport.Width, device.Viewport.Height) / world.PreciseZoom;
             Effect.TerrainNoise = TextureGenerator.GetTerrainNoise(device);
             Effect.TerrainNoiseMip = TextureGenerator.GetTerrainNoise(device);
-            // 2.5x blade LOD fade distance, so blades stay in the velocity/depth buffers (AO+TAA) at mid distance.
-            // OpenSO: keyed to the OUTPUT width. Under temporal upscaling the viewport is the low-res render
-            // target, which pulled the blade fade in (to ~58% of the distance at 0.33x): at some zooms the
-            // whole lawn sat in the fade band and its blades thinned into the flat noise base.
-            var pp = FSO.Common.Utils.PPXDepthEngine.SSAA;
-            float grassUps = (pp > 0f && pp < FSO.Common.Utils.PPXDepthEngine.OutputScale) ? FSO.Common.Utils.PPXDepthEngine.OutputScale / pp : 1f;
-            Effect.GrassFadeMul = (float)Math.Sqrt(device.Viewport.Width * grassUps / 1920f) * 2.5f;
+            // Blade LOD fade distance, as upstream: keyed to the RENDER viewport, since blades are pixel-scale
+            // features that stop resolving once they fall below a rendered pixel; the blade-mipmap noise (a filtered
+            // texture the temporal resolve does reconstruct) takes over there. OpenSO had 2.5x here, which kept
+            // blades out where they only averaged into flat green.
+            Effect.GrassFadeMul = (float)Math.Sqrt(device.Viewport.Width / 1920f);
 
             // negative LOD bias under TAA upscale so the resolve recovers full texture frequency
             // (value computed in World.ChangeAAMode/ConfigureCityAA; RCObject consumes it too)
             Effect.MipBias = FSO.Common.Utils.PPXDepthEngine.TAAMipBias;
-            // blade hash un-jitter (GrassShader GrassBladeHash): NDC jitter -> render pixels, screen y down
-            var hj = world.TAAJitter * new Vector2(device.Viewport.Width * 0.5f, -device.Viewport.Height * 0.5f);
-            Effect.Parameters["HashJitterPx"]?.SetValue(hj);
+            Effect.Parameters["GrassNoiseBias"]?.SetValue(FSO.Common.Utils.PPXDepthEngine.TAAMipBias);
+            Effect.Parameters["GrassNoiseFade"]?.SetValue(0.6f); // noise comes in before the blades thin out (tuned on Mac)
 
             Effect.FadeRectangle = new Vector4(FadeDistance / 2f + SubworldOff.X, FadeDistance / 2f + SubworldOff.Y, FadeDistance, FadeDistance);
             Effect.FadeWidth = 35f*3;
@@ -849,7 +846,7 @@ namespace FSO.LotView.Components
             Effect.ScreenSize = new Vector2(device.Viewport.Width, device.Viewport.Height) / world.PreciseZoom;
             Effect.TerrainNoise = TextureGenerator.GetTerrainNoise(device);
             Effect.TerrainNoiseMip = TextureGenerator.GetTerrainNoise(device);
-            Effect.GrassFadeMul = (float)Math.Sqrt(device.Viewport.Width / 1920f) * 2.5f; // 2.5x blade LOD distance (see other GrassFadeMul site)
+            Effect.GrassFadeMul = (float)Math.Sqrt(device.Viewport.Width / 1920f); // as upstream (see the other GrassFadeMul site)
             Effect.MipBias = 0f; // facade gen: no TAA resolve, keep neutral
 
             Effect.FadeRectangle = new Vector4(FadeDistance / 2f + SubworldOff.X, FadeDistance / 2f + SubworldOff.Y, FadeDistance, FadeDistance);
