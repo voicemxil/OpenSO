@@ -65,7 +65,6 @@ namespace FSO.LotView.Components
         // previous-frame World3D, for motion vectors (TAA/motion blur); mirrors current on first draw
         private Matrix _PreviousWorld3D;
         private bool _PrevWorld3DValid;
-        public Matrix PreviousWorld3D => _PrevWorld3DValid ? _PreviousWorld3D : World3D;
 
         // level of detail (see MeshLod): chosen once per frame, shared by the prepass and colour pass
         private int _LodLevel;
