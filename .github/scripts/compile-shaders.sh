@@ -23,10 +23,6 @@
 #                   incremental build only recompiles changed effects) and the .xnb are copied back.
 #
 # Excludes:
-#   *iOS*.fx        — iOS-only variants (GLVer==2 path, iOS/Android only; desktop's WorldContent.EffectSuffix
-#                     is "" so it always loads the non-iOS effects — confirmed, they're never loaded on
-#                     desktop). Their .fx SOURCE stays for the iOS target (TSOClientContentiOS.mgcb) but they
-#                     don't compile for the desktop profile (X5426), so this glob-based build must skip them.
 #   LightingCommon.fx — an #include, not a standalone effect (no technique); never in the .mgcb build lists.
 set -euo pipefail
 
@@ -106,7 +102,7 @@ build() {  # <outdir> <platform>
     echo "/compress:False"
     for fx in ContentSrc/Effects/*.fx; do
       b="$(basename "$fx")"
-      case "$b" in *iOS*.fx | LightingCommon.fx) continue ;; esac
+      case "$b" in LightingCommon.fx) continue ;; esac
       name="Effects/$b"
       printf '#begin %s\n/importer:EffectImporter\n/processor:EffectProcessor\n/processorParam:DebugMode=Auto\n/build:%s\n' "$name" "$name"
     done
