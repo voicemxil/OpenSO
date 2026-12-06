@@ -16,6 +16,11 @@ namespace FSO.Files.RC
         public int Width, Height;
         /// <summary>Depth per pixel, 0 = near, 255 = empty.</summary>
         public byte[] Depth;
+        /// <summary>
+        /// Optional fractional depth (same scale, 255 = empty), from <see cref="RCDepthRefine"/>. Used for
+        /// vertex depth at full detail in place of the 8-bit steps.
+        /// </summary>
+        public float[] DepthF;
         /// <summary>Sprite pixel space (x right, y down, z = depth units) to mesh space.</summary>
         public Matrix SprMat;
         /// <summary>Top left of the sprite in the sprite pixel space of SprMat.</summary>
@@ -462,7 +467,8 @@ namespace FSO.Files.RC
                     float sx = x0 + (Math.Min(w, x0 + step) - x0 - 1) * 0.5f;
                     float sy = y0 + (Math.Min(h, y0 + step) - y0 - 1) * 0.5f;
                     dict.Add(gy * gw + gx, verts.Count);
-                    verts.Add(tl + xInc * sx + yInc * sy + (1f - db / 255f) * dFactor);
+                    float dv = (step == 1 && input.DepthF != null) ? input.DepthF[y0 * w + x0] : db;
+                    verts.Add(tl + xInc * sx + yInc * sy + (1f - dv / 255f) * dFactor);
                 }
             }
 
