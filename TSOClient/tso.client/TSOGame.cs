@@ -344,38 +344,7 @@ namespace FSO.Client
                 settings.MSAALevel = FSOEnvironment.MaxMSAA;
             }
 
-            LotView.WorldConfig.Current = new LotView.WorldConfig()
-            {
-                LightingMode = settings.LightingMode,
-                SmoothZoom = settings.SmoothZoom,
-                SurroundingLots = settings.SurroundingLotMode,
-                AA = settings.AntiAlias,
-                MSAA = settings.MSAALevel,
-                SuperSampling = settings.SuperSampling,
-                RenderScale = settings.GetInputScale(),
-                OutputScale = settings.GetTemporalOutputScale(),
-                PostAA = settings.PostAA,
-                TAA = settings.TAA,
-                TAALite = settings.TAALite,
-                MotionBlur = settings.MotionBlur,
-                MotionBlurAmount = settings.MotionBlurAmount,
-                Bloom = settings.Bloom,
-                BloomThreshold = settings.BloomThreshold,
-                BloomIntensity = settings.BloomIntensity,
-                AO = settings.AO,
-                AORadius = settings.AORadius,
-                AOIntensity = settings.AOIntensity,
-                VelocityDebug = settings.VelocityDebug,
-                VelocityDebugDepth = settings.VelocityDebugDepth,
-                TAADebug = settings.TAADebug,
-                Upscaler = settings.Upscaler,
-                Sharpen = settings.Sharpen,
-                SharpenAmount = settings.SharpenAmount,
-                Weather = settings.Weather,
-                Directional = settings.DirectionalLight3D,
-                Complex = settings.ComplexShaders,
-                EnableTransitions = settings.EnableTransitions
-            };
+            LotView.WorldConfig.Current = settings.ToWorldConfig();
 
             if (!FSOEnvironment.TexCompressSupport) settings.TexCompression = 0;
             else if ((settings.TexCompression & 2) == 0)

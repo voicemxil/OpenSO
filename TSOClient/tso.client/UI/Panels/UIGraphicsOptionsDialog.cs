@@ -56,30 +56,28 @@ namespace FSO.Client.UI.Panels
         // never enabled together. The dropdown value is the index into this table. MSAA tiers above the GPU's
         // FSOEnvironment.MaxMSAA are filtered out when the dropdown is built (so 8× is hidden on Apple Silicon).
         // PostAA: 0=none, 1=FXAA, 3=SMAA (high). (PostAA 2 "SMAA Low" was dropped — it hit the same shader.)
-        // taa: 0=off, 1=Cosmic TAA (our temporal AA; also the temporal upscaler, see Quality), 2=Cosmic TAA
-        // Lite (same pipeline — jitter/velocity/history/TAAU all identical — but the lighter TAALite resolve
-        // technique: fewer fetches, no lock/evidence machinery; for weaker GPUs).
+        // taa: the temporal AA row (Vista V3; also the temporal upscaler, see Quality). Only listed where
+        // Vista can run (see Vista below).
         // Mutually exclusive with the other modes here (the engine composes spatial+temporal internally, but
         // the menu presents one AA choice; TAA forces MSAA off anyway — multisampled velocity corrupts it).
-        // NOTE (user decision 2026-07-05): the Cosmic TAA rows deliberately keep PostAA=0 — no FXAA
+        // NOTE (user decision 2026-07-05): the temporal row deliberately keeps PostAA=0 — no FXAA
         // pre-pass before the temporal resolve, even though the chain would compose them.
-        private static readonly (string label, int msaa, int postAA, int taa)[] AAModes =
+        private static readonly (string label, int msaa, int postAA, bool taa)[] AAModes =
         {
-            ("Off",                 0, 0, 0),
-            ("FXAA",                0, 1, 0),
-            ("SMAA",                0, 3, 0),
-            ("Cosmic TAA",          0, 0, 1),
-            ("Cosmic TAA Lite",     0, 0, 2),
-            ("MSAA 2×",             2, 0, 0),
-            ("MSAA 4×",             4, 0, 0),
-            ("MSAA 8×",             8, 0, 0),
+            ("Off",                 0, 0, false),
+            ("FXAA",                0, 1, false),
+            ("SMAA",                0, 3, false),
+            ("Vista V3",            0, 0, true),
+            ("MSAA 2×",             2, 0, false),
+            ("MSAA 4×",             4, 0, false),
+            ("MSAA 8×",             8, 0, false),
         };
 
-        // Vista V3 replaces both Cosmic resolves wherever it runs (D3D11 compute on DirectX, GL fragment shaders elsewhere): the
-        // temporal AA entry is labelled Vista V3 there, and Cosmic TAA Lite is
-        // hidden (Vista ignores TAALite). Elsewhere the Cosmic entries stay as they are.
+        // Vista V3 is the only temporal AA (D3D11 compute on DirectX, GL fragment shaders elsewhere). Where it
+        // can't run (no backend for the platform, a runtime failure, OPENSO_VISTA=off) its row and the
+        // temporal Quality row are hidden, and a stored TAA setting shows as FXAA, which the engine runs in
+        // its place (World.ChangeAAMode).
         private static bool Vista => FSO.Common.Rendering.VistaUpscaler.Supported(GameFacade.GraphicsDevice);
-        private static string TemporalAAName => Vista ? "Vista V3" : "Cosmic TAA";
 
         // --- pages and rows -------------------------------------------------------------------------
         private class Row
@@ -115,7 +113,7 @@ namespace FSO.Client.UI.Panels
         private UIButton TransitionsCheck, WeatherCheck, CityShadowsCheck, EdgeScrollCheck, CompressionCheck,
             SkyboxCheck, DirectionalCheck, ComplexShadersCheck;
         private UICombobox VSyncCombo, FrameLimitCombo, DynResCombo, UpscalerCombo, AACombo, ShadowCombo,
-            LightingCombo, BloomCombo, MotionBlurCombo, AOCombo, SurroundingCombo, TAADebugCombo, BufferViewCombo, PerfOverlayCombo;
+            LightingCombo, BloomCombo, MotionBlurCombo, AOCombo, SurroundingCombo, BufferViewCombo, PerfOverlayCombo;
         private UICombobox TemporalQualityCombo, PresetCombo;
         private UISlider OutputSlider, SharpenSlider, MotionBlurSlider, BloomThresholdSlider,
             BloomIntensitySlider, AORadiusSlider, AOIntensitySlider;
@@ -134,7 +132,7 @@ namespace FSO.Client.UI.Panels
                 GlobalSettings.Default.Save();
             }
 
-            // debug views (TAA accumulation, velocity/depth buffers) are for development: open the dialog
+            // debug views (velocity/depth buffers, performance overlay) are for development: open the dialog
             // with Shift held to show their page
             var keys = Keyboard.GetState();
             ShowDebug = keys.IsKeyDown(Keys.LeftShift) || keys.IsKeyDown(Keys.RightShift);
@@ -286,7 +284,7 @@ namespace FSO.Client.UI.Panels
                 visibleWhen: () =>
                 {
                     var g = GlobalSettings.Default;
-                    return g.OutputScale < 0.999f || (g.DynamicResolution && !g.TAA);
+                    return g.OutputScale < 0.999f || (g.DynamicResolution && !(g.TAA && Vista));
                 });
             SharpenSlider = SliderRow("Sharpening", "FSR RCAS sharpening, applied at any render scale.",
                 0f, 1f, out SharpenValue, v =>
@@ -309,17 +307,19 @@ namespace FSO.Client.UI.Panels
             bool vista = Vista;
             for (int i = 0; i < AAModes.Length; i++)
             {
-                if (vista && AAModes[i].taa == 2) continue; // no Lite tier under Vista
+                if (!vista && AAModes[i].taa) continue; // no temporal AA without Vista
                 if (AAModes[i].msaa == 0 || (FSOEnvironment.MSAASupport && AAModes[i].msaa <= FSOEnvironment.MaxMSAA))
-                { aaNames.Add(AAModes[i].taa == 1 ? TemporalAAName : AAModes[i].label); aaValues.Add(i); }
+                { aaNames.Add(AAModes[i].label); aaValues.Add(i); }
             }
             AACombo = ComboRow("Method",
-                $"Smooths jagged edges. FXAA and SMAA are cheap; {TemporalAAName} is temporal and can also render below the output resolution and reconstruct it (Quality); MSAA smooths geometry edges only.",
+                vista
+                    ? "Smooths jagged edges. FXAA and SMAA are cheap; Vista V3 is temporal and can also render below the output resolution and reconstruct it (Quality); MSAA smooths geometry edges only."
+                    : "Smooths jagged edges. FXAA and SMAA are cheap; MSAA smooths geometry edges only.",
                 aaNames.ToArray(), aaValues.ToArray(), OnAAMode);
             // temporal super resolution: the input / output ratio. Above 100% output it supersamples
             // instead, so the row hides there.
             TemporalQualityCombo = ComboRow("Quality",
-                $"{TemporalAAName} renders at this fraction of the output resolution and reconstructs the rest over several frames. Native AA renders at the output resolution.",
+                "Vista V3 renders at this fraction of the output resolution and reconstructs the rest over several frames. Native AA renders at the output resolution.",
                 TemporalModes.Select(t => t.name).ToArray(), TemporalModes.Select(t => t.key).ToArray(),
                 key =>
                 {
@@ -329,7 +329,7 @@ namespace FSO.Client.UI.Panels
                     Apply(light: true);
                 },
                 indented: true,
-                visibleWhen: () => GlobalSettings.Default.TAA && GlobalSettings.Default.OutputScale <= 1.001f);
+                visibleWhen: () => GlobalSettings.Default.TAA && Vista && GlobalSettings.Default.OutputScale <= 1.001f);
             TemporalQualityValue = new UILabel() { Caption = "" };
             Place(BuildingPage.Rows[BuildingPage.Rows.Count - 1], TemporalQualityValue, CONTROL_X + COMBO_W + 12, 2);
             // The engine zeroes 3D MSAA while SSAO is on (World.ChangeAAMode: a multisampled G-buffer
@@ -450,10 +450,6 @@ namespace FSO.Client.UI.Panels
                     s.VelocityDebugDepth = v == VIEW_DEPTH;
                     Apply(light: true);
                 });
-            TAADebugCombo = ComboRow("Cosmic TAA Debug", "Visualises Cosmic TAA's history accumulation.",
-                new[] { "Off", "On" }, new[] { 0, 1 },
-                v => { GlobalSettings.Default.TAADebug = v == 1; Apply(light: false); },
-                visibleWhen: () => GlobalSettings.Default.TAA);
 
             Header("Overlay");
             PerfOverlayCombo = ComboRow("Performance Overlay", "Frame rate, frame times, render resolution and dynamic resolution, in the top-left corner.",
@@ -668,42 +664,6 @@ namespace FSO.Client.UI.Panels
             RefreshSelections();
         }
 
-        private static LotView.WorldConfig BuildWorldConfig(GlobalSettings s)
-        {
-            return new LotView.WorldConfig()
-            {
-                LightingMode = s.LightingMode,
-                SmoothZoom = s.SmoothZoom,
-                SurroundingLots = s.SurroundingLotMode,
-                AA = s.AntiAlias,
-                MSAA = s.MSAALevel,
-                SuperSampling = s.SuperSampling,
-                RenderScale = s.GetInputScale(),
-                OutputScale = s.GetTemporalOutputScale(),
-                PostAA = s.PostAA,
-                TAA = s.TAA,
-                TAALite = s.TAALite,
-                MotionBlur = s.MotionBlur,
-                MotionBlurAmount = s.MotionBlurAmount,
-                Bloom = s.Bloom,
-                BloomThreshold = s.BloomThreshold,
-                BloomIntensity = s.BloomIntensity,
-                AO = s.AO,
-                AORadius = s.AORadius,
-                AOIntensity = s.AOIntensity,
-                VelocityDebug = s.VelocityDebug,
-                VelocityDebugDepth = s.VelocityDebugDepth,
-                TAADebug = s.TAADebug,
-                Upscaler = s.Upscaler,
-                Sharpen = s.Sharpen,
-                SharpenAmount = s.SharpenAmount,
-                Weather = s.Weather,
-                Directional = s.DirectionalLight3D,
-                Complex = s.ComplexShaders,
-                EnableTransitions = s.EnableTransitions
-            };
-        }
-
         /// <summary>
         /// Save and push the AA / render-scale / post settings. light = only the AA pipeline changed
         /// (World.ChangeAAMode); otherwise the whole world config is re-applied.
@@ -714,7 +674,7 @@ namespace FSO.Client.UI.Panels
             if (!FSOEnvironment.MSAASupport) s.MSAALevel = 0;
             s.AntiAlias = (s.RenderScale > 1f) ? 2 : ((s.MSAALevel > 0 || s.PostAA > 0) ? 1 : 0);
             s.Save();
-            LotView.WorldConfig.Current = BuildWorldConfig(s);
+            LotView.WorldConfig.Current = s.ToWorldConfig();
 
             var vm = (GameFacade.Screens.CurrentUIScreen as IGameScreen)?.vm;
             if (vm != null)
@@ -732,7 +692,7 @@ namespace FSO.Client.UI.Panels
             s.Save();
             FSOEnvironment.TexCompress = (s.TexCompression & 1) > 0;
             var oldSurrounding = LotView.WorldConfig.Current.SurroundingLots;
-            LotView.WorldConfig.Current = BuildWorldConfig(s);
+            LotView.WorldConfig.Current = s.ToWorldConfig();
 
             var vm = (GameFacade.Screens.CurrentUIScreen as IGameScreen)?.vm;
             if (vm != null)
@@ -750,9 +710,7 @@ namespace FSO.Client.UI.Panels
             var s = GlobalSettings.Default;
             s.MSAALevel = AAModes[index].msaa;
             s.PostAA = AAModes[index].postAA;
-            s.TAA = AAModes[index].taa >= 1;
-            s.TAALite = AAModes[index].taa == 2; // lighter resolve technique; false for all other AA modes
-            if (!s.TAA) s.TAADebug = false; // debug rides on TAA
+            s.TAA = AAModes[index].taa;
             // the render resolution depends on TAA (output x temporal ratio with it, output without)
             s.SyncRenderScale();
             Apply(light: false);
@@ -765,20 +723,22 @@ namespace FSO.Client.UI.Panels
         private static int NormalizedPostAA(int postAA) => (postAA >= 2) ? 3 : postAA;
 
         // Map the current (MSAALevel, PostAA, TAA) settings back to an AAModes index for the dropdown. TAA
-        // wins (it's mutually exclusive in the menu); then exact match; otherwise prefer the hardware MSAA
+        // wins where Vista runs (it's mutually exclusive in the menu); then exact match; otherwise prefer the hardware MSAA
         // tier if one is set, else the post-AA method, else Off.
         private int CurrentAAIndex()
         {
             var s = GlobalSettings.Default;
-            if (s.TAA)
-                for (int i = 0; i < AAModes.Length; i++)
-                    if (AAModes[i].taa == ((s.TAALite && !Vista) ? 2 : 1)) return i;
             int postAA = NormalizedPostAA(s.PostAA);
+            if (s.TAA && Vista)
+                for (int i = 0; i < AAModes.Length; i++)
+                    if (AAModes[i].taa) return i;
+            // without Vista a TAA setting with no other AA runs FXAA (World.ChangeAAMode): show that
+            if (s.TAA && s.MSAALevel == 0 && postAA == 0) postAA = 1;
             for (int i = 0; i < AAModes.Length; i++)
-                if (AAModes[i].msaa == s.MSAALevel && AAModes[i].postAA == postAA && AAModes[i].taa == 0) return i;
+                if (AAModes[i].msaa == s.MSAALevel && AAModes[i].postAA == postAA && !AAModes[i].taa) return i;
             if (s.MSAALevel > 0)
                 for (int i = 0; i < AAModes.Length; i++)
-                    if (AAModes[i].msaa == s.MSAALevel && AAModes[i].postAA == 0 && AAModes[i].taa == 0) return i;
+                    if (AAModes[i].msaa == s.MSAALevel && AAModes[i].postAA == 0 && !AAModes[i].taa) return i;
             if (postAA > 0)
                 for (int i = 0; i < AAModes.Length; i++)
                     if (AAModes[i].msaa == 0 && AAModes[i].postAA != 0) return i;
@@ -885,7 +845,6 @@ namespace FSO.Client.UI.Panels
             // debug
             Select(BufferViewCombo, s.VelocityDebug ? (s.VelocityDebugDepth ? VIEW_DEPTH : VIEW_VELOCITY) : 0);
             Select(PerfOverlayCombo, FSO.Client.UI.PerfOverlay.Enabled ? 1 : 0);
-            Select(TAADebugCombo, s.TAADebug ? 1 : 0);
 
             UpdateModeText(GraphicsModeControl.Mode);
             InternalChange = false;

@@ -145,7 +145,6 @@ namespace FSO.Client
             { "Sharpen", "0"},           //resolve sharpening: 0=Bilinear, 1=FSR (EASU+RCAS) (shader pass; built on Windows)
             { "SharpenAmount", "0.25"},  //RCAS sharpening strength, 0..1
             { "TAA", "false"},           //temporal AA (3D mode only; needs velocity buffer)
-            { "TAALite", "false"},       //with TAA on: use the lighter "Cosmic TAA Lite" resolve technique
             { "MotionBlur", "0"},        //0=Off, 1=Camera (2D zoom/pan), 2=PerPixel (3D, needs velocity)
             { "MotionBlurAmount", "0.15"},//motion blur strength 0..0.5 (shown as 0-10 in steps of 0.05; 0.15 = "3")
             { "Bloom", "false"},         //threshold bright-pass bloom (post-process)
@@ -156,7 +155,6 @@ namespace FSO.Client
             { "AOIntensity", "1.0"},     //AO composite strength (0..2)
             { "VelocityDebug", "false"}, //diagnostic: render the MRT1 velocity buffer to screen (3D only)
             { "VelocityDebugDepth", "false"}, //diagnostic: velocity debug shows packed DEPTH (v.b) instead of hue
-            { "TAADebug", "false"},      //diagnostic: TAA meta/trust debug view (TAA dropdown "On + Debug")
             { "Upscaler", "0"},          //spatial upscaler (output < window): 0 = FSR 1 (EASU), 2 = sharp bilinear
             { "EdgeScroll", "true"},
             { "Lighting", "true"},
@@ -247,7 +245,6 @@ namespace FSO.Client
         public int Sharpen { get; set; } //0=Bilinear, 1=FSR (EASU+RCAS)
         public float SharpenAmount { get; set; } //RCAS strength 0..1
         public bool TAA { get; set; } //temporal anti-aliasing (3D, needs velocity buffer)
-        public bool TAALite { get; set; } //with TAA on: lighter "Cosmic TAA Lite" resolve technique (fewer fetches)
         public int MotionBlur { get; set; } //0=Off, 1=Camera (2D), 2=PerPixel (3D)
         public float MotionBlurAmount { get; set; } //motion blur strength 0..1
         public bool Bloom { get; set; } //threshold bright-pass bloom
@@ -258,7 +255,6 @@ namespace FSO.Client
         public float AOIntensity { get; set; } //AO composite strength
         public bool VelocityDebug { get; set; } //diagnostic: visualize MRT1 velocity buffer to screen
         public bool VelocityDebugDepth { get; set; } //diagnostic: velocity debug shows packed DEPTH (v.b) instead of hue
-        public bool TAADebug { get; set; } //diagnostic: TAA meta/trust debug view (TAA dropdown "On + Debug")
         public int Upscaler { get; set; } //spatial upscaler: 0 = FSR 1 (EASU), 2 = sharp bilinear
         public float OutputScale { get; set; } //output resolution as a fraction of the window
         public float TemporalScale { get; set; } //temporal AA input/output ratio (TAA only)
@@ -292,6 +288,57 @@ namespace FSO.Client
         {
             RenderScale = GetInputScale();
             SuperSampling = RenderScale >= 2f ? 2 : 1;
+        }
+
+        /// <summary>
+        /// Anti-aliasing and resolution back to native with no AA: MSAA, supersampling, output and
+        /// temporal scale, post-AA and sharpening. TAA is left as it is. The caller saves.
+        /// </summary>
+        public void ResetAA()
+        {
+            AntiAlias = 0;
+            MSAALevel = 0;
+            SuperSampling = 1;
+            OutputScale = 1f;
+            TemporalScale = 1f;
+            SyncRenderScale();
+            PostAA = 0;
+            Sharpen = 0;
+        }
+
+        /// <summary>The world renderer's config for these settings (WorldConfig.Current is set from this).</summary>
+        public LotView.WorldConfig ToWorldConfig()
+        {
+            return new LotView.WorldConfig()
+            {
+                LightingMode = LightingMode,
+                SmoothZoom = SmoothZoom,
+                SurroundingLots = SurroundingLotMode,
+                AA = AntiAlias,
+                MSAA = MSAALevel,
+                SuperSampling = SuperSampling,
+                RenderScale = GetInputScale(),
+                OutputScale = GetTemporalOutputScale(),
+                PostAA = PostAA,
+                TAA = TAA,
+                MotionBlur = MotionBlur,
+                MotionBlurAmount = MotionBlurAmount,
+                Bloom = Bloom,
+                BloomThreshold = BloomThreshold,
+                BloomIntensity = BloomIntensity,
+                AO = AO,
+                AORadius = AORadius,
+                AOIntensity = AOIntensity,
+                VelocityDebug = VelocityDebug,
+                VelocityDebugDepth = VelocityDebugDepth,
+                Upscaler = Upscaler,
+                Sharpen = Sharpen,
+                SharpenAmount = SharpenAmount,
+                Weather = Weather,
+                Directional = DirectionalLight3D,
+                Complex = ComplexShaders,
+                EnableTransitions = EnableTransitions
+            };
         }
         public bool EdgeScroll { get; set; }
         public bool Lighting { get; set; }
