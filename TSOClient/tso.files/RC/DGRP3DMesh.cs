@@ -23,7 +23,8 @@ namespace FSO.Files.RC
         // 23: multi-resolution reconstruction with levels of detail, error bounded foliage simplification
         // 24: solid objects take their coarser levels from decimating level 0 (hollow parts stay open)
         // 25: solid objects drop the triangles each rotation sees edge-on (smeared curtains)
-        public static int CURRENT_RECONSTRUCT = 25; // above any prior fork value so stale caches regenerate
+        // 26: solid objects fill stippled translucency in depth before meshing
+        public static int CURRENT_RECONSTRUCT = 26; // above any prior fork value so stale caches regenerate
 
         /// <summary>
         /// Where reconstructions are cached. Version 4 files (with levels of detail) get their own folder:

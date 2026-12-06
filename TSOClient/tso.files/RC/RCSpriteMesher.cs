@@ -123,6 +123,50 @@ namespace FSO.Files.RC
         {
             var result = new RCLevelMesh[levels];
             bool foliage = input.Config.Flags.HasFlag(DGRPRCFlags.IncreaseDensity);
+            if (!foliage)
+            {
+                var copy = input;
+                copy.Depth = Destipple(input.Depth, input.Width, input.Height);
+                return BuildLevels(copy, boundPts, levels, result, foliage);
+            }
+            return BuildLevels(input, boundPts, levels, result, foliage);
+        }
+
+        /// <summary>Depth steps a pixel must be behind both neighbours to count as a stipple gap.</summary>
+        public static int StippleJump = 12;
+
+        /// <summary>
+        /// Some sprites draw translucent parts (shower doors, glass) as a stipple: every other pixel
+        /// column or row carries the depth of whatever is behind. Meshed as is, that is a comb of
+        /// edge-on triangles. A pixel well behind two opposite neighbours that agree with each other
+        /// takes their depth, horizontally then vertically. Pixels are only ever pulled forward, so a
+        /// thin part in front of the object (a nearer pixel) is left alone.
+        /// </summary>
+        public static byte[] Destipple(byte[] depth, int w, int h)
+        {
+            var result = (byte[])depth.Clone();
+            for (int pass = 0; pass < 2; pass++)
+            {
+                var src = (byte[])result.Clone();
+                int dx = pass == 0 ? 1 : 0, dy = pass == 0 ? 0 : 1;
+                for (int y = dy; y < h - dy; y++)
+                {
+                    for (int x = dx; x < w - dx; x++)
+                    {
+                        int i = y * w + x;
+                        int c = src[i];
+                        if (c == 255) continue;
+                        int a = src[i - dx - dy * w], b = src[i + dx + dy * w];
+                        if (a == 255 || b == 255 || Math.Abs(a - b) > StippleJump / 2) continue;
+                        if (c - Math.Max(a, b) > StippleJump) result[i] = (byte)((a + b) / 2);
+                    }
+                }
+            }
+            return result;
+        }
+
+        private static RCLevelMesh[] BuildLevels(in RCSpriteInput input, List<Vector3> boundPts, int levels, RCLevelMesh[] result, bool foliage)
+        {
             List<Vector3> verts = null;
             List<int> indices = null;
             for (int l = 0; l < levels; l++)

@@ -106,6 +106,16 @@ foreach (var obj in iff.List<OBJD>())
                 if (config.Flags.HasFlag(DGRPRCFlags.DisableFlip) && sprite.Flip) continue;
                 var frame = Frame(sprite);
                 if (frame == null || frame.ZBufferData == null) continue;
+                if (Environment.GetEnvironmentVariable("RC_DUMPDEPTH") is string dd)
+                {
+                    Directory.CreateDirectory(dd);
+                    using var f = File.Create(Path.Combine(dd, $"{name}_{id}_r{rotation}_s{sprite.SpriteID}.pgm"));
+                    f.Write(System.Text.Encoding.ASCII.GetBytes($"P5\n{frame.Width} {frame.Height}\n255\n"));
+                    f.Write(frame.ZBufferData);
+                    using var c = File.Create(Path.Combine(dd, $"{name}_{id}_r{rotation}_s{sprite.SpriteID}.ppm"));
+                    c.Write(System.Text.Encoding.ASCII.GetBytes($"P6\n{frame.Width} {frame.Height}\n255\n"));
+                    foreach (var px in frame.PixelData) { c.WriteByte(px.R); c.WriteByte(px.G); c.WriteByte(px.B); }
+                }
                 var input = DGRP3DMesh.MakeSpriteInput(config, dgrp, obj, rotation, sprite, frame.Width, frame.Height);
                 input.Depth = frame.ZBufferData;
                 var meshes = RCSpriteMesher.Build(input, new List<Vector3>(), levels);
