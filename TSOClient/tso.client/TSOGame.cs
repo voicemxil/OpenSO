@@ -449,7 +449,7 @@ namespace FSO.Client
 
             this.IsMouseVisible = true;
             // false + VSync lets Draw run at the display's true refresh rate; the sim stays at 30Hz
-            // because VM.GameTickRate tracks FSOEnvironment.RefreshRate (measured in Draw below).
+            // because the VM paces itself on a wall-clock stopwatch (see VM.Update).
             this.IsFixedTimeStep = false;
             ApplyFrameSettings();
 
@@ -621,8 +621,8 @@ namespace FSO.Client
             GameThread.UpdateExecuting = false;
         }
 
-        // Measure the achieved frame period and publish it as FSOEnvironment.RefreshRate; the VM reads
-        // it each tick (GameTickRate) to hold the sim at 30Hz regardless of render rate.
+        // Measure the achieved frame period and publish it as FSOEnvironment.RefreshRate; the VM paces
+        // the sim at 30Hz on a wall-clock stopwatch regardless of render rate.
         private System.Diagnostics.Stopwatch _frameTimer;
         private double _smoothedFrameMs = 1000.0 / 60.0;
 

@@ -24,7 +24,7 @@ services:
 
   openso-server:
     # Prebuilt image from CI. The box tracks `:release` — a stamped image cut ONLY when a release tag
-    # (semver `vX.Y.Z`, the current scheme, or a legacy dev-#/alpha-#/beta-# tag) is pushed (release.yml),
+    # (a plain semver `vX.Y.Z` tag) is pushed (release.yml),
     # so prod never runs unreviewed main code (those are `:edge`). The nightly
     # auto-update timer (openso-update.sh + docker/systemd/) pulls `:release` and restarts if it changed.
     # Pin a specific version instead (e.g. :v0.2.1) to freeze; local-source build: `docker build -f docker/Dockerfile ..`.

@@ -41,10 +41,6 @@ namespace FSO.Common.Utils.Interop
         public static d_sdl_getwindowdisplayindex GetWindowDisplayIndex = FuncLoader.LoadFunction<d_sdl_getwindowdisplayindex>(NativeLibrary, "SDL_GetWindowDisplayIndex");
 
         [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
-        public delegate int d_sdl_getdisplaydpi(int index, out float ddpi, out float hdpi, out float vdpi);
-        public static d_sdl_getdisplaydpi GetDisplayDpi = FuncLoader.LoadFunction<d_sdl_getdisplaydpi>(NativeLibrary, "SDL_GetDisplayDPI");
-
-        [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
         public delegate int d_sdl_getcurrentdisplaymode(int index, out SDL2DisplayMode mode);
         public static d_sdl_getcurrentdisplaymode GetCurrentDisplayMode = FuncLoader.LoadFunction<d_sdl_getcurrentdisplaymode>(NativeLibrary, "SDL_GetCurrentDisplayMode");
 

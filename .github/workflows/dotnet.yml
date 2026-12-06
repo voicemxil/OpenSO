@@ -3,7 +3,7 @@ name: Build OpenSO
 # Per-push CI: verify the client and server compile + publish on EVERY supported platform — the same
 # matrix the release pipeline (release.yml) ships — so cross-platform breakage is caught on every push,
 # not just at release time. Uploads the builds as artifacts for manual testing; does NOT cut a release
-# (that's release.yml, triggered by a dev-N tag).
+# (that's release.yml, triggered by a vX.Y.Z tag).
 
 # Branches build through their pull request, main builds on push. Building every branch push as well
 # ran the whole matrix twice for any branch with an open PR, doubling the demand for macOS runners,

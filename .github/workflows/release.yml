@@ -416,7 +416,7 @@ jobs:
 
   # ---- Generate the incremental (delta) patch vs the PREVIOUS release and attach it to this release.
   #      The server-side UpdateReconciler discovers these assets and publishes the fso_updates delta chain,
-  #      so an in-game client patches dev-(N-1) -> dev-N by downloading only the changed files (win-x64).
+  #      so an in-game client patches from the previous vX.Y.Z to this one by downloading only the changed files (win-x64).
   client-delta:
     needs: [ release ]
     runs-on: ubuntu-latest
