@@ -1465,8 +1465,7 @@ namespace FSO.Client.Rendering.City
 
             // TAA sub-pixel jitter (mirrors World.PreDraw): offset the projection by a fraction of a pixel
             // each frame (NDC translation via M31/M32). CityComputeVel un-jitters currClip and PrevBaseMatrix
-            // is un-jittered, so the velocity buffer is jitter-free - JitterDeltaUV must stay zero or
-            // TAAResolve would double-correct.
+            // is un-jittered, so the velocity buffer is jitter-free.
             bool cityTAA = usePPX && FSO.Common.Utils.PPXDepthEngine.TAAFunc != null
                            && FSO.Common.Utils.PPXDepthEngine.TemporalHistoryReady;
             Vector2 ndcJitter = Vector2.Zero;
@@ -1496,12 +1495,9 @@ namespace FSO.Client.Rendering.City
                 ProjectionMatrix.M32 -= ndcJitter.Y;
             }
             // Publish the city's jitter (zero when off) with the SAME M31/M32 convention as the lot
-            // (WorldState.Projection) - TAAResolve's SampleJitterUV and the sky dome consume it. Must be
-            // written even when zero, or the sky dome applies stale lot jitter and TAAU renders black.
+            // (WorldState.Projection) - VistaResolve and the sky dome consume it. Must be written even
+            // when zero, or the sky dome applies stale lot jitter.
             FSO.Common.Utils.PPXDepthEngine.TAAJitterNDC = ndcJitter;
-            FSO.LotView.Utils.TAAResolve.JitterDeltaUV = Vector2.Zero;
-            // No zoom-jacobian source on the city camera yet - zero it so a stale lot value can't leak in.
-            FSO.LotView.Utils.TAAResolve.ZoomJacobianUV = Vector2.Zero;
 
             Matrix ViewMatrix = Camera.View;
 

@@ -48,9 +48,6 @@ namespace FSO.LotView
             // Per-pixel motion blur (3D). Reads color + velocity buffer.
             try { MotionBlur = ContentManager.Load<Effect>("Effects/MotionBlur"); }
             catch { MotionBlur = null; }
-            // Temporal AA (3D). Needs velocity buffer + history ping-pong.
-            try { TAA = ContentManager.Load<Effect>("Effects/TAA"); }
-            catch { TAA = null; }
             // Velocity diagnostic visualizer (3D). Decodes MRT1 to screen color.
             try { VelocityViz = ContentManager.Load<Effect>("Effects/VelocityViz"); }
             catch { VelocityViz = null; }
@@ -112,7 +109,6 @@ namespace FSO.LotView
         public static Texture2D SMAASearchTex;
 
         public static Effect MotionBlur;
-        public static Effect TAA;
         public static Effect VelocityViz;
         public static Effect SkyVelocity;
         public static Effect BillboardVelocity;

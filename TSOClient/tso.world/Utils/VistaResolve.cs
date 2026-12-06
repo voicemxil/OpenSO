@@ -6,14 +6,14 @@ using Microsoft.Xna.Framework.Graphics;
 namespace FSO.LotView.Utils
 {
     /// <summary>
-    /// Vista V3 temporal resolve: runs as PPXDepthEngine.TAAFunc in place of TAAResolve when the
-    /// platform has a Vista backend (D3D11 compute on DirectX, VistaGL on OpenGL). Same slots and output plumbing
-    /// as TAAResolve: in the upscale slot (TAAUpscaleMode) it reconstructs native resolution from the
-    /// render-res frame; in the native slot it anti-aliases 1:1.
+    /// Vista V3 temporal resolve: runs as PPXDepthEngine.TAAFunc when the platform has a Vista backend
+    /// (D3D11 compute on DirectX, VistaGL on OpenGL); without one there is no temporal AA. In the upscale
+    /// slot (TAAUpscaleMode) it reconstructs native resolution from the render-res frame; in the native
+    /// slot it anti-aliases 1:1.
     ///
     /// History lives in the backend. TemporalHistoryState runs in External mode purely for its
-    /// bookkeeping, so the existing invalidation points (camera cuts, lot/city switches, render-scale
-    /// changes, frames presented without a resolve) reset Vista exactly as they reset Cosmic TAA.
+    /// bookkeeping, so the invalidation points (camera cuts, lot/city switches, frames presented
+    /// without a resolve) reset Vista.
     /// </summary>
     public static class VistaResolve
     {
@@ -50,19 +50,12 @@ namespace FSO.LotView.Utils
 
             var c = new TemporalFrameContract
             {
-                Color = src,
-                Velocity = velocity,
-                History = history,
                 Tier = TemporalHistoryState.ResolveTier.External,
                 Upscale = upscale,
-                OutputWidth = dw,
-                OutputHeight = dh,
                 FrameId = PPXDepthEngine.FrameId,
                 ResolveVersion = RESOLVE_VERSION,
-                RenderScale = ss,
-                JitterPhases = R2Jitter.HaltonCycle(ss),
             };
-            bool reset = history.BeginResolve(gd, in c);
+            bool reset = history.BeginResolve(in c);
 
             EnsureOutput(gd, dw, dh);
             var j = PPXDepthEngine.TAAJitterNDC;
