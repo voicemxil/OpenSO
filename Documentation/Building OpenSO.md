@@ -15,19 +15,13 @@ perfectly good editor for the solution, but it is no longer required.
 
 - [.NET 10 SDK](https://dotnet.microsoft.com/download) — the only SDK required for the client and server.
 - Git, cloned **with submodules** (`git clone --recurse-submodules`, or `git submodule update --init` after
-  a plain clone) — `Other/libs/FSOMonoGame`, `Other/libs/FSOMina.NET`, and `Other/libs/assimp-net` are
+  a plain clone) — `Other/libs/FSOMonoGame` and `Other/libs/assimp-net` are
   submodules that a handful of `Other/libs/*` projects in the solution reference directly.
 - Visual Studio 2022 (optional) or any editor/IDE that understands SDK-style `.csproj` files.
 
 MonoGame itself comes in via NuGet (`MonoGame.Framework.DesktopGL` / `MonoGame.Framework.WindowsDX`,
 referenced directly by the client projects) — no separate MonoGame install or Protobuild project
 generation step is needed.
-
-One exception: `FSO.TAALab`, a standalone TAA-tuning dev harness (not part of the shipped client or
-server), still targets `net9.0-windows` — it's an experimental tool, not a production
-project, so it doesn't need to factor into your SDK choice. See
-[`TSOClient/FSO.TAALab/README.md`](../TSOClient/FSO.TAALab/README.md) for what it does, what production
-TAA code it mirrors, and how to build/run it.
 
 ## Build Process
 

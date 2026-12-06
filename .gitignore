@@ -120,9 +120,6 @@ TSOClient/tso.content/Content/DX/Effects/
 TSOClient/tso.content/Content/OGL/Effects/
 # Leftovers of a compile-shaders.sh run that was interrupted
 TSOClient/tso.content/ContentSrc/_ci_*.mgcb
-
-# Python bytecode caches (generated, e.g. from docker/create-archive.py)
-__pycache__/
 docker/certs/
 
 TSOClient/FSO.Platformer
