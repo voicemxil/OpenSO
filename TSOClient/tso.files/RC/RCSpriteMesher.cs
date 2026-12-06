@@ -116,6 +116,12 @@ namespace FSO.Files.RC
             indices.RemoveRange(dst, indices.Count - dst);
         }
 
+        /// <summary>
+        /// Comparison switch (RCMeshBench): build solid objects' coarser levels on a coarse grid, as
+        /// foliage does, instead of decimating level 0.
+        /// </summary>
+        public static bool SolidLevelsFromGrid = false;
+
         /// <summary>Solid objects: tolerance of each coarser level, in sprite pixels times the level's step.</summary>
         public static float SolidTolerancePx = 0.75f;
 
@@ -123,13 +129,11 @@ namespace FSO.Files.RC
         {
             var result = new RCLevelMesh[levels];
             bool foliage = input.Config.Flags.HasFlag(DGRPRCFlags.IncreaseDensity);
-            if (!foliage)
-            {
-                var copy = input;
-                copy.Depth = Destipple(input.Depth, input.Width, input.Height);
-                return BuildLevels(copy, boundPts, levels, result, foliage);
-            }
-            return BuildLevels(input, boundPts, levels, result, foliage);
+            if (foliage) return BuildLevels(input, boundPts, levels, result, true);
+
+            var copy = input;
+            if (StippleJump > 0) copy.Depth = Destipple(input.Depth, input.Width, input.Height);
+            return BuildLevels(copy, boundPts, levels, result, false);
         }
 
         /// <summary>Depth steps a pixel must be behind both neighbours to count as a stipple gap.</summary>
@@ -171,7 +175,7 @@ namespace FSO.Files.RC
             List<int> indices = null;
             for (int l = 0; l < levels; l++)
             {
-                if (foliage || l == 0)
+                if (foliage || l == 0 || SolidLevelsFromGrid)
                 {
                     BuildPositions(input, LevelSteps[l], (l == 0) ? boundPts : null, out verts, out indices);
                 }

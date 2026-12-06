@@ -39,6 +39,13 @@ if (args[0] == "authored")
     return;
 }
 
+if (args[0] == "survey")
+{
+    // survey <objDir> <outCsv> <maxDgrpsPerFile> <oldCacheDir> names...
+    Survey(args[1], args[2], int.Parse(args[3]), args[4], args.Skip(5).ToArray());
+    return;
+}
+
 var objDir = args[0];
 var name = args[1].ToLowerInvariant();
 var outDir = args.Length > 2 && args[2] != "" ? args[2] : null;
@@ -49,6 +56,7 @@ if (outDir != null) Directory.CreateDirectory(outDir);
 // optional tuning overrides
 if (Environment.GetEnvironmentVariable("RC_TOL") is string tolS) RCSpriteMesher.FoliageTolerancePx = float.Parse(tolS);
 if (Environment.GetEnvironmentVariable("RC_EXTRUDE") is string exS) RCSpriteMesher.FoliageExtrudePx = float.Parse(exS);
+if (Environment.GetEnvironmentVariable("RC_UPSTREAM") == "1") { RCSpriteMesher.SolidGrazingDot = 0; RCSpriteMesher.StippleJump = 0; }
 if (Environment.GetEnvironmentVariable("RC_GRAZE") is string gzS) RCSpriteMesher.SolidGrazingDot = float.Parse(gzS);
 if (Environment.GetEnvironmentVariable("RC_BORDER") is string bwS) RCSpriteMesher.BorderWeight = float.Parse(bwS);
 
@@ -226,7 +234,7 @@ static BoundingBox Bounds(IEnumerable<Vector3> pts)
     return list.Count == 0 ? new BoundingBox() : BoundingBox.CreateFromPoints(list);
 }
 
-static void Render(List<(DGRP3DVert[] v, int[] i, SPR2Frame frame)> parts, Matrix view, BoundingBox fit, string path)
+static byte[] Render(List<(DGRP3DVert[] v, int[] i, SPR2Frame frame)> parts, Matrix view, BoundingBox fit, string path)
 {
     int size = int.Parse(Environment.GetEnvironmentVariable("RC_SIZE") ?? "360");
     var corners = fit.GetCorners().Select(c => Vector3.Transform(c, view)).ToArray();
@@ -287,6 +295,8 @@ static void Render(List<(DGRP3DVert[] v, int[] i, SPR2Frame frame)> parts, Matri
         }
     }
 
+    for (int i = 0; i < depth.Length; i++) if (depth[i] == float.MinValue) { color[i * 3] = 90; color[i * 3 + 1] = 90; color[i * 3 + 2] = 91; }
+    if (path == null) return color;
     var ppm = path + ".ppm";
     using (var f = File.Create(ppm))
     {
@@ -294,6 +304,27 @@ static void Render(List<(DGRP3DVert[] v, int[] i, SPR2Frame frame)> parts, Matri
         f.Write(header);
         f.Write(color);
     }
+    return color;
+}
+
+// Coverage mismatch (pixels covered in one image but not the other, over the union) and mean colour
+// difference where both are covered.
+static (double cov, double col) Diff(byte[] a, byte[] b)
+{
+    long union = 0, mismatch = 0, both = 0; double colSum = 0;
+    for (int i = 0; i < a.Length; i += 3)
+    {
+        bool ca = !(a[i] == 90 && a[i + 1] == 90 && a[i + 2] == 91);
+        bool cb = !(b[i] == 90 && b[i + 1] == 90 && b[i + 2] == 91);
+        if (ca || cb) union++;
+        if (ca != cb) mismatch++;
+        if (ca && cb)
+        {
+            both++;
+            colSum += (Math.Abs(a[i] - b[i]) + Math.Abs(a[i + 1] - b[i + 1]) + Math.Abs(a[i + 2] - b[i + 2])) / 3.0;
+        }
+    }
+    return (union == 0 ? 0 : (double)mismatch / union, both == 0 ? 0 : colSum / both);
 }
 
 static List<(DGRP3DVert[] v, int[] i)> ReadFsom(string path)
@@ -331,6 +362,202 @@ static List<(DGRP3DVert[] v, int[] i)> ReadFsom(string path)
                 for (int l = 0; l < lc; l++) { io.ReadBytes(io.ReadInt32() * 32); io.ReadBytes(io.ReadInt32() * 4); }
             }
             result.Add((verts, inds));
+        }
+    }
+    return result;
+}
+
+static void Survey(string objDir, string outCsv, int maxPer, string oldCache, string[] names)
+{
+    Environment.SetEnvironmentVariable("RC_SIZE", "200");
+    var views = new List<Matrix>();
+    foreach (var yaw in new[] { 0.4f, 1.9f, 3.5f, 5.0f })
+        views.Add(Matrix.CreateRotationY(MathF.PI / 4 + yaw) * Matrix.CreateRotationX(0.5236f));
+    views.Add(Matrix.CreateRotationY(0.9f) * Matrix.CreateRotationX(1.2f)); // from above
+
+    var csv = new System.Text.StringBuilder();
+    csv.AppendLine("object,label,foliage,tris_up,tris_new0,tris_dec1,tris_dec2,tris_grid1,tris_grid2,up_cov,up_col,dec1_cov,dec1_col,dec2_cov,dec2_col,grid1_cov,grid1_col,grid2_cov,grid2_col,old_cov,old_col,tris_old");
+    var farCache = new Dictionary<string, byte[]>();
+    foreach (var name in names)
+    {
+        IffFile iff, spf;
+        try
+        {
+            iff = LoadIffS(FindS(objDir, "objiff.far", name + ".iff"), name + ".iff");
+            spf = LoadIffS(FindS(objDir, "objspf*.far", name + ".spf"), name + ".spf");
+        }
+        catch { Console.WriteLine("skip " + name); continue; }
+        int count = 0;
+        var done = new HashSet<ushort>();
+        foreach (var obj in iff.List<OBJD>())
+        {
+            for (int g = 0; g < obj.NumGraphics && count < maxPer; g++)
+            {
+                var id = (ushort)(obj.BaseGraphicID + g);
+                if (!done.Add(id)) continue;
+                var dgrp = spf.Get<DGRP>(id);
+                if (dgrp == null) continue;
+                try
+                {
+                    var config = DGRP3DMesh.GetConfig(dgrp, obj);
+                    bool foliage = config.Flags.HasFlag(DGRPRCFlags.IncreaseDensity);
+                    // what upstream did: only tree files (by its Contains("tree")) were foliage; those
+                    // can only be compared through old caches
+                    bool upstreamFoliage = name.Contains("tree");
+                    var newConfig = config;
+
+                    List<(RCLevelMesh[] m, SPR2Frame f)> run(bool grid, bool upstream)
+                    {
+                        config = newConfig;
+                        if (upstream && !upstreamFoliage)
+                        {
+                            config = new DGRPRCParams(newConfig);
+                            config.Flags &= ~DGRPRCFlags.IncreaseDensity;
+                        }
+                        RCSpriteMesher.SolidLevelsFromGrid = grid;
+                        var graze = RCSpriteMesher.SolidGrazingDot; var stip = RCSpriteMesher.StippleJump;
+                        if (upstream) { RCSpriteMesher.SolidGrazingDot = 0; RCSpriteMesher.StippleJump = 0; }
+                        var parts = new List<(RCLevelMesh[], SPR2Frame)>();
+                        for (uint rotation = 0; rotation < 4; rotation++)
+                        {
+                            if (!DGRP3DMesh.UseRotation(config, obj, rotation)) continue;
+                            var img = dgrp.GetImage(1, 3, rotation);
+                            if (img == null) continue;
+                            foreach (var sprite in img.Sprites)
+                            {
+                                if (config.Flags.HasFlag(DGRPRCFlags.DisableFlip) && sprite.Flip) continue;
+                                var spr2 = spf.Get<SPR2>((ushort)sprite.SpriteID);
+                                if (spr2 == null || sprite.SpriteFrameIndex >= spr2.Frames.Length) continue;
+                                var frame = spr2.Frames[sprite.SpriteFrameIndex];
+                                frame.DecodeIfRequired(true); frame.DecodeIfRequired(false);
+                                if (frame.ZBufferData == null) continue;
+                                var input = DGRP3DMesh.MakeSpriteInput(config, dgrp, obj, rotation, sprite, frame.Width, frame.Height);
+                                input.Depth = frame.ZBufferData;
+                                parts.Add((RCSpriteMesher.Build(input, new List<Vector3>(), 3), frame));
+                            }
+                        }
+                        RCSpriteMesher.SolidLevelsFromGrid = false;
+                        RCSpriteMesher.SolidGrazingDot = graze; RCSpriteMesher.StippleJump = stip;
+                        return parts;
+                    }
+
+                    var dec = run(false, false);
+                    if (dec.Count == 0) continue;
+                    var grid = foliage ? dec : run(true, false);
+                    var up = upstreamFoliage ? null : run(false, true);
+                    long tris(List<(RCLevelMesh[] m, SPR2Frame f)> p, int l) => p.Sum(x => (long)x.m[l].TriangleCount);
+                    List<(DGRP3DVert[], int[], SPR2Frame)> lv(List<(RCLevelMesh[] m, SPR2Frame f)> p, int l) =>
+                        p.Select(x => (x.m[l].Verts.ToArray(), x.m[l].Indices.ToArray(), x.f)).ToList();
+
+                    var bounds = Bounds(dec.SelectMany(p => p.m[0].Verts).Select(v => v.Position));
+                    var refImgs = views.Select(v => Render(lv(dec, 0), v, bounds, null)).ToList();
+                    (double, double) score(List<(DGRP3DVert[], int[], SPR2Frame)> parts, List<byte[]> against)
+                    {
+                        double c = 0, k = 0;
+                        for (int v = 0; v < views.Count; v++) { var d = Diff(Render(parts, views[v], bounds, null), against[v]); c += d.cov; k += d.col; }
+                        return (c / views.Count, k / views.Count);
+                    }
+                    // the upstream mesh is the reference for the new level 0; new level 0 for the coarser levels
+                    var upImgs = up != null ? views.Select(v => Render(lv(up, 0), v, bounds, null)).ToList() : null;
+                    var upS = upImgs != null ? score(lv(dec, 0), upImgs) : (0, 0);
+                    var d1 = score(lv(dec, 1), refImgs); var d2 = score(lv(dec, 2), refImgs);
+                    var g1 = foliage ? d1 : score(lv(grid, 1), refImgs); var g2 = foliage ? d2 : score(lv(grid, 2), refImgs);
+
+                    (double, double) oldS = (-1, -1); long oldT = -1;
+                    var path = Path.Combine(oldCache, name + "_iff_" + id + ".fsom");
+                    if (File.Exists(path))
+                    {
+                        var old = ReadOldS(path, dgrp, spf);
+                        oldT = old.Sum(x => (long)x.Item2.Length / 3);
+                        oldS = score(old, refImgs);
+                    }
+
+                    csv.AppendLine(string.Join(",", $"{name}_{id}", "\"" + obj.ChunkLabel.Replace("\"", "") + "\"", foliage ? 1 : 0,
+                        up != null ? tris(up, 0) : -1, tris(dec, 0), tris(dec, 1), tris(dec, 2), tris(grid, 1), tris(grid, 2),
+                        upS.Item1.ToString("0.0000"), upS.Item2.ToString("0.00"), d1.Item1.ToString("0.0000"), d1.Item2.ToString("0.00"),
+                        d2.Item1.ToString("0.0000"), d2.Item2.ToString("0.00"), g1.Item1.ToString("0.0000"), g1.Item2.ToString("0.00"),
+                        g2.Item1.ToString("0.0000"), g2.Item2.ToString("0.00"), oldS.Item1.ToString("0.0000"), oldS.Item2.ToString("0.00"), oldT));
+                    count++;
+                }
+                catch (Exception e) { Console.WriteLine($"{name}_{id}: {e.GetType().Name} {e.Message}"); }
+            }
+        }
+        Console.WriteLine($"{name}: {count}");
+        File.WriteAllText(outCsv, csv.ToString());
+    }
+}
+
+static byte[] FindS(string objDir, string pattern, string file)
+{
+    foreach (var far in Directory.GetFiles(objDir, pattern))
+    {
+        var arc = new FAR1Archive(far, true);
+        foreach (var e in arc.GetAllFarEntries())
+            if (string.Equals(e.Filename, file, StringComparison.OrdinalIgnoreCase)) return arc.GetEntry(e);
+    }
+    throw new FileNotFoundException(file);
+}
+
+static IffFile LoadIffS(byte[] data, string filename)
+{
+    var iff = new IffFile();
+    iff.Read(new MemoryStream(data));
+    iff.Filename = filename;
+    return iff;
+}
+
+static List<(DGRP3DVert[], int[], SPR2Frame)> ReadOldS(string path, DGRP dgrp, IffFile spf)
+{
+    var result = new List<(DGRP3DVert[], int[], SPR2Frame)>();
+    var geoms = ReadFsomWithTex(path);
+    foreach (var (v, i, spr, dir) in geoms)
+    {
+        if (dir == 65535) continue;
+        var sprite = dgrp.GetImage(1, 3, dir)?.Sprites[spr];
+        if (sprite == null) continue;
+        var spr2 = spf.Get<SPR2>((ushort)sprite.SpriteID);
+        var frame = spr2.Frames[sprite.SpriteFrameIndex];
+        frame.DecodeIfRequired(false);
+        result.Add((v, i, frame));
+    }
+    return result;
+}
+
+static List<(DGRP3DVert[], int[], ushort, ushort)> ReadFsomWithTex(string path)
+{
+    var result = new List<(DGRP3DVert[], int[], ushort, ushort)>();
+    using var src = File.OpenRead(path);
+    using var gz = new GZipStream(src, CompressionMode.Decompress);
+    using var io = IoBuffer.FromStream(gz, ByteOrder.LITTLE_ENDIAN);
+    io.ReadCString(4);
+    var version = io.ReadInt32();
+    io.ReadInt32();
+    io.ReadPascalString();
+    var geomCount = io.ReadInt32();
+    for (int g = 0; g < geomCount; g++)
+    {
+        var sub = io.ReadInt32();
+        for (int s = 0; s < sub; s++)
+        {
+            var spr = io.ReadUInt16(); var dir = io.ReadUInt16();
+            var vc = io.ReadInt32();
+            var verts = new DGRP3DVert[vc];
+            for (int i = 0; i < vc; i++)
+            {
+                var p = new Vector3(io.ReadFloat(), io.ReadFloat(), io.ReadFloat());
+                var t = new Vector2(io.ReadFloat(), io.ReadFloat());
+                var n = version > 1 ? new Vector3(io.ReadFloat(), io.ReadFloat(), io.ReadFloat()) : Vector3.Up;
+                verts[i] = new DGRP3DVert(p, n, t);
+            }
+            var ic = io.ReadInt32();
+            var inds = new int[ic];
+            for (int i = 0; i < ic; i++) inds[i] = io.ReadInt32();
+            if (version > 3)
+            {
+                var lc = io.ReadInt32();
+                for (int l = 0; l < lc; l++) { io.ReadBytes(io.ReadInt32() * 32); io.ReadBytes(io.ReadInt32() * 4); }
+            }
+            result.Add((verts, inds, spr, dir));
         }
     }
     return result;

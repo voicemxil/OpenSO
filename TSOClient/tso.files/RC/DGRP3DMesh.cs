@@ -24,7 +24,8 @@ namespace FSO.Files.RC
         // 24: solid objects take their coarser levels from decimating level 0 (hollow parts stay open)
         // 25: solid objects drop the triangles each rotation sees edge-on (smeared curtains)
         // 26: solid objects fill stippled translucency in depth before meshing
-        public static int CURRENT_RECONSTRUCT = 26; // above any prior fork value so stale caches regenerate
+        // 27: foliage by name and label (shrubs, plants, flowers, lamps with trees), no tree exclusions
+        public static int CURRENT_RECONSTRUCT = 27; // above any prior fork value so stale caches regenerate
 
         /// <summary>
         /// Where reconstructions are cached. Version 4 files (with levels of detail) get their own folder:
@@ -104,21 +105,6 @@ namespace FSO.Files.RC
             {"timer.iff", new(DGRPRCFlags.DisableFlip) },
             {"fso_fireball.iff", new(DGRPRCFlags.IncreaseDensity) },
         };
-
-        /// <summary>
-        /// Disabling mesh simplification for these trees costs too much for the benefit.
-        /// </summary>
-        public static string[] TreeExclusions =
-        [
-            "Poplar",
-            "Cypress",
-            "Saguaro",
-            "AgaveBloom",
-            "PricklyPear",
-            "Banyan",
-            "Banyon",
-            "Barrel Palm"
-        ];
 
         public static Queue<Action> QueuedRC = new Queue<Action>();
         public static AutoResetEvent NewRecon = new AutoResetEvent(false);
@@ -523,10 +509,10 @@ namespace FSO.Files.RC
             }
             if (!config.InRange(dgrp.ChunkID)) config = DefaultParams;
 
-            // Foliage: the outline is extruded (no cracks between leaves at different depths) and the
-            // mesh simplified to an error bound that keeps leaf structure. The excluded trees are solid
-            // shapes that the regular simplification has always handled well.
-            if (IsTreeFile(lower) && !TreeExclusions.Any(x => obj.ChunkLabel.Contains(x)))
+            // Foliage gets the cell mesher (see RCSpriteMesher): every leaf pixel covered, no curtains
+            // between leaf layers, simplified to an error bound. Objects that rely on the tile edge fixes
+            // or door handling keep the regular mesher.
+            if (IsFoliage(lower, obj.ChunkLabel) && !config.DoorFix && (config.Flags & EdgeFixFlags) == 0)
             {
                 config = new DGRPRCParams(config);
                 config.Flags |= DGRPRCFlags.IncreaseDensity;
@@ -534,12 +520,43 @@ namespace FSO.Files.RC
             return config;
         }
 
-        /// <summary>
-        /// Tree object files (trees.iff, trees3.iff, christmastree.iff...). Not street lamps.
-        /// </summary>
-        public static bool IsTreeFile(string lowerFilename)
+        private const DGRPRCFlags EdgeFixFlags = DGRPRCFlags.CounterFix | DGRPRCFlags.CounterFixBasic | DGRPRCFlags.TileFix
+            | DGRPRCFlags.ObjectFenceFix | DGRPRCFlags.ObjectFence6Graphic;
+
+        // anywhere in the file name (christmastree.iff, shrubs4.iff, plantboxfence.iff...)
+        private static readonly string[] FoliageFileWords = { "tree", "shrub", "plant", "flower", "cactus" };
+        // at the start of a word of the object label
+        private static readonly string[] FoliageLabelWords =
         {
-            return lowerFilename.Replace("street", "").Contains("tree");
+            "tree", "shrub", "bush", "plant", "flower", "cactus", "palm", "grass", "fern", "ivy",
+            "topiary", "cattail", "cat tail", "weed", "leaves", "bonsai", "vine", "saguaro", "agave",
+            "prickly", "tumbleweed", "foliage"
+        };
+
+        private static readonly string[] NotFoliageLabelWords =
+            { "hedge", "door", "window", "table", "chair", "painting", "sofa", "counter", "fence", "wallpaper" };
+
+        /// <summary>
+        /// Foliage, by object file name or object label: trees (trees3.iff, christmastree.iff, the street
+        /// lamps with trees...), shrubs, plants, flowers. "street" doesn't count as a tree.
+        /// </summary>
+        public static bool IsFoliage(string lowerFilename, string label)
+        {
+            var l = " " + (label ?? "").ToLowerInvariant().Replace("street", "");
+            // shaped like furniture: box hedges, bamboo furniture, flower paintings, doors and windows
+            foreach (var w in NotFoliageLabelWords) if (HasWordStart(l, w)) return false;
+            var file = lowerFilename.Replace("street", "");
+            foreach (var w in FoliageFileWords) if (file.Contains(w)) return true;
+            foreach (var w in FoliageLabelWords) if (HasWordStart(l, w)) return true;
+            return false;
+        }
+
+        // l starts with a space
+        private static bool HasWordStart(string l, string w)
+        {
+            for (int i = l.IndexOf(w); i >= 0; i = l.IndexOf(w, i + 1))
+                if (!char.IsLetter(l[i - 1])) return true;
+            return false;
         }
 
         /// <summary>
