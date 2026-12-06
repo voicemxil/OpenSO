@@ -261,27 +261,6 @@ float4 Composite_PS(VSOut input) : COLOR0
     return float4(c * ao, 1.0);
 }
 
-// ============================================================================ Diagnostics
-float4 CompositeDebug_PS(VSOut input) : COLOR0    // blurred AO as grayscale
-{
-    float ao = tex2D(aoUpSampler, input.Coord).r;
-    return float4(ao, ao, ao, 1.0);
-}
-float4 NormalDebug_PS(VSOut input) : COLOR0       // view-space G-buffer normal
-{
-    float4 n = tex2D(normalSampler, input.Coord);
-    if (n.a < 0.5) return float4(0, 0, 0, 1);
-    float3 vn = normalize(mul(n.xyz, (float3x3)View));
-    return float4(vn * 0.5 + 0.5, 1.0);
-}
-float4 DepthDebug_PS(VSOut input) : COLOR0        // depth the AO reads, scaled for visibility
-{
-    float4 vel = tex2D(velocitySampler, input.Coord);
-    if (vel.a < 0.5) return float4(1, 0, 0, 1);
-    float d = saturate(vel.b * 3.0);   // viz scale only
-    return float4(d, d, d, 1.0);
-}
-
 #if SM4
 #define VSP vs_4_0
 #define PSP ps_4_0
@@ -294,6 +273,3 @@ technique SAO           { pass P { VertexShader = compile VSP VS(); PixelShader 
 technique Blur          { pass P { VertexShader = compile VSP VS(); PixelShader = compile PSP Blur_PS(); } }
 technique Temporal      { pass P { VertexShader = compile VSP VS(); PixelShader = compile PSP Temporal_PS(); } }
 technique Composite     { pass P { VertexShader = compile VSP VS(); PixelShader = compile PSP Composite_PS(); } }
-technique CompositeDebug{ pass P { VertexShader = compile VSP VS(); PixelShader = compile PSP CompositeDebug_PS(); } }
-technique NormalDebug   { pass P { VertexShader = compile VSP VS(); PixelShader = compile PSP NormalDebug_PS(); } }
-technique DepthDebug    { pass P { VertexShader = compile VSP VS(); PixelShader = compile PSP DepthDebug_PS(); } }

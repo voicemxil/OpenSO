@@ -26,9 +26,6 @@ namespace FSO.LotView.Utils
         // history weight in the temporal pass
         private const float TEMPORAL_BLEND = 0.9f;
 
-        // debug: 0 = normal, 1 = blurred AO grayscale, 2 = normals, 3 = depth
-        public static int DebugMode;
-
         // camera projection params, set by World.PreDraw each frame
         public static float NearPlane = 1.0f;
         public static float FarPlane = 800.0f;
@@ -97,19 +94,6 @@ namespace FSO.LotView.Utils
             effect.Parameters["normalTex"]?.SetValue(normalRT);
             effect.Parameters["noiseTex"]?.SetValue(_NoiseTex);
 
-            if (DebugMode == 2)
-            {
-                gd.SetRenderTargets(dst);
-                ApplyDraw(gd, effect, "NormalDebug", verts);
-                return;
-            }
-            if (DebugMode == 3)
-            {
-                gd.SetRenderTargets(dst);
-                ApplyDraw(gd, effect, "DepthDebug", verts);
-                return;
-            }
-
             // raw AO (+ packed depth key in .gb)
             gd.SetRenderTarget(ao);
             ApplyDraw(gd, effect, "SAO", verts);
@@ -124,14 +108,6 @@ namespace FSO.LotView.Utils
             effect.Parameters["aoTex"]?.SetValue(ao2);
             effect.Parameters["BlurAxis"]?.SetValue(new Vector2(0f, 1f));
             ApplyDraw(gd, effect, "Blur", verts);
-
-            if (DebugMode == 1)
-            {
-                gd.SetRenderTargets(dst);
-                effect.Parameters["aoTex"]?.SetValue(ao);
-                ApplyDraw(gd, effect, "CompositeDebug", verts);
-                return;
-            }
 
             var historyPrev = PPXDepthEngine.GetAOHistoryPrev();
             var historyCurr = PPXDepthEngine.GetAOHistoryCurr();
