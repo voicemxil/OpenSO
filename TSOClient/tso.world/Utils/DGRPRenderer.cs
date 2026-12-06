@@ -298,6 +298,18 @@ namespace FSO.LotView.Utils
         {
             if (DrawGroup == null) return;
             EnsureMesh3D();
+            if (FSO.Common.Utils.GfxStats.Enabled)
+            {
+                long before = world.Device.Metrics.PrimitiveCount;
+                Draw3DCore(world);
+                FSO.Common.Utils.GfxStats.MeshTris(Mesh?.Name ?? Source?.ChunkLabel, world.Device.Metrics.PrimitiveCount - before, 1);
+                return;
+            }
+            Draw3DCore(world);
+        }
+
+        private void Draw3DCore(WorldState world)
+        {
 
             //immedately draw the mesh.
             var device = world.Device;
@@ -420,6 +432,19 @@ namespace FSO.LotView.Utils
             ulong dynamicSpriteFlags2, sbyte level, Matrix[] worlds, Matrix[] prevWorlds, int count)
         {
             if (count == 0) return;
+            if (FSO.Common.Utils.GfxStats.Enabled)
+            {
+                long before = world.Device.Metrics.PrimitiveCount;
+                DrawInstancedCore(world, mesh, dynamicSpriteFlags, dynamicSpriteFlags2, level, worlds, prevWorlds, count);
+                FSO.Common.Utils.GfxStats.MeshTris(mesh?.Name, world.Device.Metrics.PrimitiveCount - before, count);
+                return;
+            }
+            DrawInstancedCore(world, mesh, dynamicSpriteFlags, dynamicSpriteFlags2, level, worlds, prevWorlds, count);
+        }
+
+        private static void DrawInstancedCore(WorldState world, DGRP3DMesh mesh, ulong dynamicSpriteFlags,
+            ulong dynamicSpriteFlags2, sbyte level, Matrix[] worlds, Matrix[] prevWorlds, int count)
+        {
             var device = world.Device;
             var effect = WorldContent.RCObject;
 

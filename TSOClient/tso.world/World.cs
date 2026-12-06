@@ -853,13 +853,20 @@ namespace FSO.LotView
             State._2D.ResetMatrices(device.Viewport.Width, device.Viewport.Height);
 
             device.DepthStencilState = DepthStencilState.Default;
+            var tp = prepass ? "pp-" : "";
+            GfxStats.TrisBegin(device);
             if (State.CameraMode == CameraRenderMode._3D) Static?.DrawBg(State.Device, State, SkyBounds, false);
+            GfxStats.Tris(device, tp + "bg");
             Architecture.Draw2D(device, State);
+            GfxStats.Tris(device, tp + "arch");
             if (!prepass) Static?.Draw(State);
+            GfxStats.Tris(device, tp + "static");
             State.PrepareCamera();
             Entities.DrawAvatars(device, State);
+            GfxStats.Tris(device, tp + "avatars");
             Entities.Draw(device, State);
             Entities.DrawAvatarTransparency(device, State);
+            GfxStats.Tris(device, tp + "objects");
 
             if (!prepass) Blueprint?.SM64?.Draw(device, State);
 

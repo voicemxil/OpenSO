@@ -71,9 +71,14 @@ namespace FSO.LotView
             {
                 sub.SubDraw(gd, state, (pxOffsetSub) =>
                 {
+                    var tp = FSO.Common.Utils.PPXDepthEngine.InPrepass ? "pp-" : "";
+                    FSO.Common.Utils.GfxStats.Tris(gd, tp + "arch-other");
                     sub.Architecture.StaticDraw(gd, state, pxOffsetSub);
+                    FSO.Common.Utils.GfxStats.Tris(gd, tp + "sub-terrain");
                     sub.Architecture.DrawDynamic(gd, state, true);
+                    FSO.Common.Utils.GfxStats.Tris(gd, tp + "sub-walls");
                     sub.Entities.StaticDraw(gd, state, pxOffsetSub);
+                    FSO.Common.Utils.GfxStats.Tris(gd, tp + "sub-objects");
                 });
             }
             state.PrepareCulling(pxOffset);
@@ -111,16 +116,20 @@ namespace FSO.LotView
             var pxOffset = -state.WorldSpace.GetScreenOffset();
             var changes = Blueprint.Changes;
             state.PrepareCulling(pxOffset);
+            var tp = FSO.Common.Utils.PPXDepthEngine.InPrepass ? "pp-" : "";
             if (changes.DrawImmediate)
             {
                 DrawSub(gd, state, pxOffset);
+                FSO.Common.Utils.GfxStats.Tris(gd, tp + "arch-sub");
                 DrawFloorBuf(gd, state);
+                FSO.Common.Utils.GfxStats.Tris(gd, tp + "arch-terrain");
                 DrawWallBuf(gd, state, pxOffset);
                 
                 //foreach (var sub in Blueprint.SubWorlds) sub.SubDraw(gd, state, (pxOffsetSub) => { sub.Architecture.StaticDraw(gd, state, pxOffsetSub); });
             }
 
             DrawDynamic(gd, state, state.DrawRoofs || state.ScrollAnchor?.MyPlatformer != null);
+            FSO.Common.Utils.GfxStats.Tris(gd, tp + "arch-walls");
         }
 
         private void DrawFloorBuf(GraphicsDevice gd, WorldState state)

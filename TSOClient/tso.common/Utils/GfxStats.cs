@@ -81,6 +81,42 @@ namespace FSO.Common.Utils
             _lastMark = now;
         }
 
+        private static readonly List<string> TriOrder = new List<string>();
+        private static readonly Dictionary<string, long> TriCount = new Dictionary<string, long>();
+        private static long _triMark;
+
+        /// <summary>
+        /// Start counting triangles for a new stage (level 1 and up). The next <see cref="Tris"/> call
+        /// charges everything drawn since this one.
+        /// </summary>
+        public static void TrisBegin(GraphicsDevice gd)
+        {
+            if (Level < 1) return;
+            _triMark = gd.Metrics.PrimitiveCount;
+        }
+
+        /// <summary>Charge the triangles drawn since the last mark to <paramref name="stage"/>.</summary>
+        public static void Tris(GraphicsDevice gd, string stage)
+        {
+            if (Level < 1) return;
+            long now = gd.Metrics.PrimitiveCount;
+            if (!TriCount.ContainsKey(stage)) { TriCount[stage] = 0; TriOrder.Add(stage); }
+            TriCount[stage] += now - _triMark;
+            _triMark = now;
+        }
+
+        private static readonly Dictionary<string, long> MeshTriCount = new Dictionary<string, long>();
+        private static readonly Dictionary<string, long> MeshDrawCount = new Dictionary<string, long>();
+
+        /// <summary>Charge a mesh draw's triangles (and instances) to <paramref name="name"/> (level 1 and up).</summary>
+        public static void MeshTris(string name, long tris, int instances)
+        {
+            if (Level < 1 || tris <= 0) return;
+            name = name ?? "?";
+            MeshTriCount.TryGetValue(name, out var t); MeshTriCount[name] = t + tris;
+            MeshDrawCount.TryGetValue(name, out var d); MeshDrawCount[name] = d + instances;
+        }
+
         /// <summary>Call once per frame after everything has been drawn.</summary>
         public static void EndFrame(GraphicsDevice gd)
         {
@@ -105,6 +141,15 @@ namespace FSO.Common.Utils
               .Append(_worstMs.ToString("0.0")).Append(" worst | targets ").Append(_targets / _frames)
               .Append(" draws ").Append(_draws / _frames).Append(" clears ").Append(_clears / _frames)
               .Append(" tris ").Append(_prims / _frames).Append(" | ").Append(Context);
+            if (TriOrder.Count > 0)
+            {
+                sb.Append(" | ktris");
+                foreach (var stage in TriOrder)
+                {
+                    sb.Append(' ').Append(stage).Append(' ').Append(TriCount[stage] / _frames / 1000);
+                    TriCount[stage] = 0;
+                }
+            }
             if (Level >= 2)
             {
                 sb.Append(" |");
@@ -113,6 +158,16 @@ namespace FSO.Common.Utils
                     sb.Append(' ').Append(stage).Append(' ').Append((StageMs[stage] / _frames).ToString("0.00"));
                     StageMs[stage] = 0;
                 }
+            }
+            if (MeshTriCount.Count > 0)
+            {
+                sb.Append("\n[gfx-mesh] top ktris/frame:");
+                var top = new List<KeyValuePair<string, long>>(MeshTriCount);
+                top.Sort((a, b) => b.Value.CompareTo(a.Value));
+                for (int i = 0; i < top.Count && i < 8; i++)
+                    sb.Append(' ').Append(top[i].Key).Append('=').Append(top[i].Value / _frames / 1000)
+                      .Append('x').Append(MeshDrawCount[top[i].Key] / _frames);
+                MeshTriCount.Clear(); MeshDrawCount.Clear();
             }
             Console.WriteLine(sb.ToString());
             Console.Out.Flush();
