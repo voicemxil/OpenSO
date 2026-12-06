@@ -100,6 +100,8 @@ namespace FSO.Common.Rendering
             string header = glsl130
                 ? "#version 130\n#define FETCH(t, p) texelFetch(t, p, 0)\n"
                 : "#version 120\n#extension GL_EXT_gpu_shader4 : require\n#define uint unsigned int\n#define FETCH(t, p) texelFetch2D(t, p, 0)\n";
+            // OPENSO_VISTA_DEBUG=1: the resolve shows what it does per pixel (see VISTA_DEBUG in vista3.glsl)
+            if (Environment.GetEnvironmentVariable("OPENSO_VISTA_DEBUG") == "1") header += "#define VISTA_DEBUG 1\n";
             string source;
             try { source = LoadSource("vista3.glsl"); }
             catch (Exception e) { Status = e.Message; return; }

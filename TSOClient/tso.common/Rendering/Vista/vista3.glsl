@@ -1638,6 +1638,12 @@ void main()
 
     // OpenSO: gamma-encoded RGBA8 output
     gl_FragData[0] = vec4(LinearToSrgb(Sat(FromAccum(resolved) * PreExposure)), 1.0);
+#ifdef VISTA_DEBUG
+    // OpenSO diagnostic (OPENSO_VISTA_DEBUG=1): over a dimmed grey image, red = little history kept
+    // (1 - effective mass / FramesN0), green = treated as translucent, blue = disocclusion.
+    float dbgLuma = dot(gl_FragData[0].rgb, vec3(0.299, 0.587, 0.114)) * 0.35;
+    gl_FragData[0] = vec4(Sat(vec3(dbgLuma) + 0.85 * vec3(1.0 - Sat(effMass / FramesN0), translucent, disocc)), 1.0);
+#endif
     gl_FragData[1] = vec4(resolved, nextM);
     gl_FragData[2] = vec4(nextBlur, lockStrength, nextBias, nextResidual);
 }
