@@ -252,6 +252,23 @@ float4 SimpleLight(float2 uv) {
 
 float4 FadeRectangle;
 float FadeWidth;
+// OpenSO: under temporal AA the lot-edge fade is dithered instead of alpha-blended (0 = blend, else the
+// frame's seed). Colour and the velocity prepass drop the same pixels, so every pixel's colour, depth and
+// motion come from one surface; the resolve averages the dither back into a smooth fade. A blended fade
+// mixed two surfaces' colour under one surface's motion, so the fade band smeared.
+float DitherFade;
+float FadeDither(float2 pixel)
+{
+    // interleaved gradient noise, offset per frame
+    float2 p = floor(pixel) + DitherFade * float2(5.588238, 5.588238);
+    return frac(52.9829189 * frac(dot(p, float2(0.06711056, 0.00583715))));
+}
+// Applies the edge fade to alpha (blend) or clips against the dither (temporal AA).
+float EdgeFade(float fade, float2 pixel)
+{
+    if (DitherFade > 0) { clip(fade - FadeDither(pixel) - 1e-4); return 1; }
+    return fade;
+}
 float RectangleFade(float2 xz, float extend) {
 	float dx = max(abs(xz.x - FadeRectangle.x) - (FadeRectangle.z + extend), 0.0);
 	float dy = max(abs(xz.y - FadeRectangle.y) - (FadeRectangle.w + extend), 0.0);
@@ -408,6 +425,7 @@ void BladesPS3D(GrassPSVTX input, out float4 color:COLOR0)
 	color = gammaMad(baseColor, lightProcessFloor(input.ModelPos) * LightDot(input.Normal), LightSpecular(baseColor, input.Normal, input.ModelPos));
 	color.a = a;
 	float fade = (1 - RectangleFade(input.ModelPos.xz, 0.0)); // Since it works with stacked layers, the fade needs to be a bit stronger.
+	if (DitherFade > 0) fade = EdgeFade(fade, input.ScreenPos.xy); // same pixels as the ground under it
 	color.a *= fade * fade;
 	color.a *= Alpha;
 }
@@ -526,7 +544,7 @@ void BladesParallaxPS3D(GrassParallaxPSVTX input, out float4 color:COLOR0)
     float4 baseColor = lerp(green, brown, input.GrassInfo.x);
 	color = gammaMad(baseColor, lightProcessFloor(input.ModelPos) * LightDot(input.Normal), LightSpecular(baseColor, input.Normal, input.ModelPos));
 	color.a = a;
-	color.a *= (1 - RectangleFade(input.ModelPos.xz, 0.0));
+	color.a *= (1 - RectangleFade(input.ModelPos.xz, 0.0)); // parallax blades are unused (TerrainComponent parallax = false)
 	color.a *= Alpha;
 }
 
@@ -777,13 +795,13 @@ void BasePS3D(GrassPSVTX input, out float4 color:COLOR0)
 
 			if (color.a == 0) discard;
 			color = gammaMad(color, lightProcessRoof(input.ModelPos) * LightDot(input.Normal), LightSpecular(color, input.Normal, input.ModelPos));
-			color.a *= (1 - RectangleFade(input.ModelPos.xz, FadeWidth / 2));
+			color.a *= EdgeFade(1 - RectangleFade(input.ModelPos.xz, FadeWidth / 2), input.ScreenPos.xy);
 		} else {
 			// Ceiling colour.
 			color = float4(0.76, 0.78, 0.80, 1.00);
 
 			color = gammaMad(color, lightProcessRoofCeiling(input.ModelPos) * LightDot(input.Normal), LightSpecular(color, input.Normal, input.ModelPos));
-			color.a *= (1 - RectangleFade(input.ModelPos.xz, FadeWidth / 2));
+			color.a *= EdgeFade(1 - RectangleFade(input.ModelPos.xz, FadeWidth / 2), input.ScreenPos.xy);
 		}
 	}
 	else {
@@ -810,7 +828,7 @@ void BasePS3D(GrassPSVTX input, out float4 color:COLOR0)
 			float4 bladecolor = gammaMul(lerp(green, brown, input.GrassInfo.x), lightProcessFloor(input.ModelPos) * LightDot(input.Normal));
 			color = lerp(color, bladecolor, multex);
 		}
-		color.a *= (1 - RectangleFade(input.ModelPos.xz, 0.0));
+		color.a *= EdgeFade(1 - RectangleFade(input.ModelPos.xz, 0.0), input.ScreenPos.xy);
 		color.a *= Alpha;
 	}
 	
@@ -1174,7 +1192,8 @@ PrepassPSOutput BasePS3DPrepass(GrassPSVTXv input)
     PrepassPSOutput o;
     float4 color;
     BasePS3D(input.base, color);
-    // the lot fades out at its edge; past half way it stops counting as a surface
+    // the lot fades out at its edge: dithered under temporal AA (BasePS3D already clipped the same
+    // pixels as the colour pass), otherwise past half way it stops counting as a surface
     clip(color.a - 0.5);
     o.velocity = VelocityOut(input.currClip, input.prevClip);
     o.normal = float4(normalize(input.base.Normal), 1);
