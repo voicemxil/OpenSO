@@ -67,6 +67,19 @@ namespace FSO.LotView.Components
         private bool _PrevWorld3DValid;
         public Matrix PreviousWorld3D => _PrevWorld3DValid ? _PreviousWorld3D : World3D;
 
+        // level of detail (see MeshLod): chosen once per frame, shared by the prepass and colour pass
+        private int _LodLevel;
+        private uint _LodFrame;
+
+        /// <summary>The level of detail to draw this object's 3D mesh at this frame.</summary>
+        public int GetLod(WorldState world)
+        {
+            var mesh = dgrp?.EnsureMesh3D();
+            if (mesh == null) return 0;
+            var w = World3D;
+            return MeshLod.Select(mesh, w, world, ref _LodLevel, ref _LodFrame);
+        }
+
         protected override bool _WorldDirty {
             get => base._WorldDirty;
             set {
@@ -599,7 +612,11 @@ namespace FSO.LotView.Components
                 var mworld = World3D;
                 dgrp.World = mworld;
                 dgrp.PreviousWorld = _PrevWorld3DValid ? _PreviousWorld3D : mworld;
-                if (this.DrawGroup != null) dgrp.Draw3D(world);
+                if (this.DrawGroup != null)
+                {
+                    dgrp.Lod = GetLod(world);
+                    dgrp.Draw3D(world);
+                }
                 _PreviousWorld3D = mworld;
                 _PrevWorld3DValid = true;
             }
