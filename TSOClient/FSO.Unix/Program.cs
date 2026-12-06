@@ -135,6 +135,9 @@ namespace FSO.Unix
                 ? "Out of Memory! OpenSO needs to close."
                 : "A fatal error occured! Screenshot this dialog and post it on Discord.";
 
+            // the dialog goes away (and with it the stack trace) unless it is in the log too
+            Console.Error.WriteLine("[fatal] " + e.ExceptionObject);
+            Console.Error.Flush();
             ShowDialog(e.ExceptionObject.ToString(), title);
             Environment.Exit(1);
         }

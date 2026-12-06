@@ -390,7 +390,7 @@ namespace FSO.LotView.Utils
                             device.SetVertexBuffer(geom.Verts);
 
                             geom.GetLod(Lod, out var start, out var prims);
-                            device.DrawIndexedPrimitives(PrimitiveType.TriangleList, 0, start, prims);
+                            if (prims > 0) device.DrawIndexedPrimitives(PrimitiveType.TriangleList, 0, start, prims);
                         }
                         if (Mesh.MaskType == DGRP3DMaskType.Portal && i == Mesh.Geoms.Count - 1)
                             device.DepthStencilState = DepthStencilState.Default;
@@ -549,7 +549,7 @@ namespace FSO.LotView.Utils
                         device.SetVertexBuffers(new VertexBufferBinding(geom.Verts, 0, 0), new VertexBufferBinding(instanceVB, instanceOffset, 1));
                         device.Indices = geom.Indices;
                         geom.GetLod(lod, out var start, out var prims);
-                        device.DrawInstancedPrimitives(PrimitiveType.TriangleList, 0, start, prims, count);
+                        if (prims > 0) device.DrawInstancedPrimitives(PrimitiveType.TriangleList, 0, start, prims, count);
 
                         if (mesh.MaskType == DGRP3DMaskType.Portal && i == mesh.Geoms.Count - 1)
                             device.DepthStencilState = DepthStencilState.Default;

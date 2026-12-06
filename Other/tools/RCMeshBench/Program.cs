@@ -16,6 +16,29 @@ if (args.Length < 2)
     return;
 }
 
+if (args[0] == "authored")
+{
+    // levels of detail for authored meshes (.fsom files), as DGRP3DMesh does at load
+    long[] tot = new long[3];
+    foreach (var file in args.Skip(1))
+    {
+        var parts0 = ReadFsom(file);
+        var line = new long[3];
+        var sw0 = Stopwatch.StartNew();
+        foreach (var (v, i) in parts0)
+        {
+            var geom = new DGRP3DGeometry() { SVerts = v.ToList(), SIndices = i.ToList() };
+            geom.GenerateLods(3, RCSpriteMesher.LevelError);
+            line[0] += i.Length / 3;
+            for (int l = 1; l < 3; l++) line[l] += geom.LodIndices[l - 1].Count / 3;
+        }
+        for (int l = 0; l < 3; l++) tot[l] += line[l];
+        Console.WriteLine($"{Path.GetFileName(file)} tris {string.Join(" / ", line)} ({sw0.Elapsed.TotalMilliseconds:0} ms)");
+    }
+    Console.WriteLine($"TOTAL {string.Join(" / ", tot)}");
+    return;
+}
+
 var objDir = args[0];
 var name = args[1].ToLowerInvariant();
 var outDir = args.Length > 2 && args[2] != "" ? args[2] : null;
@@ -260,4 +283,44 @@ static void Render(List<(DGRP3DVert[] v, int[] i, SPR2Frame frame)> parts, Matri
         f.Write(header);
         f.Write(color);
     }
+}
+
+static List<(DGRP3DVert[] v, int[] i)> ReadFsom(string path)
+{
+    var result = new List<(DGRP3DVert[], int[])>();
+    using var src = File.OpenRead(path);
+    using var gz = new GZipStream(src, CompressionMode.Decompress);
+    using var io = IoBuffer.FromStream(gz, ByteOrder.LITTLE_ENDIAN);
+    io.ReadCString(4);
+    var version = io.ReadInt32();
+    io.ReadInt32();
+    io.ReadPascalString();
+    var geomCount = io.ReadInt32();
+    for (int g = 0; g < geomCount; g++)
+    {
+        var sub = io.ReadInt32();
+        for (int s = 0; s < sub; s++)
+        {
+            io.ReadUInt16(); io.ReadUInt16();
+            var vc = io.ReadInt32();
+            var verts = new DGRP3DVert[vc];
+            for (int i = 0; i < vc; i++)
+            {
+                var p = new Vector3(io.ReadFloat(), io.ReadFloat(), io.ReadFloat());
+                var t = new Vector2(io.ReadFloat(), io.ReadFloat());
+                var n = version > 1 ? new Vector3(io.ReadFloat(), io.ReadFloat(), io.ReadFloat()) : Vector3.Up;
+                verts[i] = new DGRP3DVert(p, n, t);
+            }
+            var ic = io.ReadInt32();
+            var inds = new int[ic];
+            for (int i = 0; i < ic; i++) inds[i] = io.ReadInt32();
+            if (version > 3)
+            {
+                var lc = io.ReadInt32();
+                for (int l = 0; l < lc; l++) { io.ReadBytes(io.ReadInt32() * 32); io.ReadBytes(io.ReadInt32() * 4); }
+            }
+            result.Add((verts, inds));
+        }
+    }
+    return result;
 }

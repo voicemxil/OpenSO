@@ -158,6 +158,12 @@ namespace FSO.Files.RC
                         for (int i = 0; i < li.Count; i++) allInds[iBase + i] = li[i] + vBase;
                         LodStart[l] = iBase;
                         LodPrims[l] = li.Count / 3;
+                        if (LodPrims[l] == 0)
+                        {
+                            // too thin for this level's grid: keep drawing the finer one rather than nothing
+                            LodStart[l] = LodStart[l - 1];
+                            LodPrims[l] = LodPrims[l - 1];
+                        }
                         vBase += lv.Count;
                         iBase += li.Count;
                     }
