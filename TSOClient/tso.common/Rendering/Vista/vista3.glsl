@@ -46,6 +46,7 @@ uniform float LockDecay;
 uniform float EdgeSeed;
 uniform float HullMargin; // OpenSO: motion bound clamp margin around the 3x3 hull (0.15 upstream)
 uniform float BoundSpeed; // OpenSO: speed (px/frame) at which that clamp is at full strength (0.5 upstream)
+uniform float ObsCarry;   // OpenSO: 1 on the first frame after a render-size change, see Prep
 uniform float StillCap;   // OpenSO: weight of the still-surface rule on partially overlapped edge pixels
 uniform float ReactiveAmount;
 uniform float Pad0;
@@ -352,7 +353,11 @@ void main()
 
         if (validSum < 0.5)
         {
-            disocc = 1.0;
+            // OpenSO: no previous observation. Right after a render-size change (dynamic resolution) the
+            // observations were rebuilt empty: keep the history (ObsCarry) rather than treating the whole
+            // frame as revealed, which reset the image on every resolution step. Change detection and the
+            // clip box still guard that one frame.
+            disocc = ObsCarry > 0.5 ? 0.0 : 1.0;
         }
         else
         {

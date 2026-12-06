@@ -48,6 +48,7 @@ namespace FSO.Common.Rendering
         private readonly Tex[] Obs = { new Tex(), new Tex() };
         private readonly Tex Evidence = new Tex(), StageAZ = new Tex(), StageYP = new Tex(), StageVel = new Tex(), StageHD = new Tex();
         private int Current;
+        private bool ObsCarry; // first frame after a render-size change: see vista3.glsl Prep
         private float PrevJitterX, PrevJitterY;
         private bool Validate = true;
 
@@ -201,6 +202,8 @@ namespace FSO.Common.Rendering
                     }
                     Validate = true;
                 }
+                // keep the history through a dynamic-resolution step (the rebuilt observations are empty)
+                ObsCarry = renderResize && !displayResize && Obs[0].Id != 0;
                 if (renderResize)
                 {
                     for (int i = 0; i < 2; i++)
@@ -301,7 +304,7 @@ namespace FSO.Common.Rendering
             Gl.Viewport(0, 0, vw, vh);
             Gl.UseProgram(pass.Program);
             pass.SetConstants(Gl, VistaSettings.Live(Tuned), rw, rh, dw, dh, f.Jitter.X, f.Jitter.Y, PrevJitterX, PrevJitterY, reset,
-                (float)f.Velocity.Width / rw);
+                (float)f.Velocity.Width / rw, ObsCarry);
             Gl.Rectf(-1f, -1f, 1f, 1f);
             return null;
         }
@@ -343,7 +346,7 @@ namespace FSO.Common.Rendering
             private readonly GL Gl;
             private readonly uint Vs, Fs;
             private readonly int URender, UDisplay, UInvRender, UInvDisplay, UJitter, UPrevJitter, UMotion,
-                UPreExposure, UNearZ, UFarZ, UReset, UReactive, UPad0;
+                UPreExposure, UNearZ, UFarZ, UReset, UReactive, UPad0, UObsCarry;
             private readonly int[] USettings = new int[SettingNames.Length];
             private VistaSettings _SettingsSet;
 
@@ -377,6 +380,7 @@ namespace FSO.Common.Rendering
                 UNearZ = gl.GetUniformLocation(Program, "NearZ");
                 UFarZ = gl.GetUniformLocation(Program, "FarZ");
                 UReset = gl.GetUniformLocation(Program, "Reset");
+                UObsCarry = gl.GetUniformLocation(Program, "ObsCarry");
                 UReactive = gl.GetUniformLocation(Program, "ReactiveAmount");
                 UPad0 = gl.GetUniformLocation(Program, "Pad0");
                 for (int i = 0; i < SettingNames.Length; i++) USettings[i] = gl.GetUniformLocation(Program, SettingNames[i]);
@@ -403,7 +407,7 @@ namespace FSO.Common.Rendering
 
             // Vista3Constants, as VistaD3D11 fills them (program must be current)
             public void SetConstants(GL gl, VistaSettings k, int rw, int rh, int dw, int dh,
-                float jx, float jy, float pjx, float pjy, bool reset, float velRatio)
+                float jx, float jy, float pjx, float pjy, bool reset, float velRatio, bool obsCarry)
             {
                 gl.Uniform2i(URender, rw, rh);
                 gl.Uniform2i(UDisplay, dw, dh);
@@ -417,6 +421,7 @@ namespace FSO.Common.Rendering
                 gl.Uniform1f(UNearZ, NEAR_Z);
                 gl.Uniform1f(UFarZ, FAR_Z);
                 gl.Uniform1i(UReset, reset ? 1 : 0);
+                gl.Uniform1f(UObsCarry, obsCarry ? 1f : 0f);
                 gl.Uniform1f(UReactive, 0f); // no reactive mask
                 // velocity grid / colour grid: 1, except under supersampling (colour downsampled to native)
                 gl.Uniform1f(UPad0, velRatio);

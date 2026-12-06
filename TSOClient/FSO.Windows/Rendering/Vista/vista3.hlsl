@@ -46,7 +46,8 @@ cbuffer Vista3Constants : register(b0)
     float LockDecay, EdgeSeed;
     float ReactiveAmount, Pad0;
     float HullMargin, BoundSpeed; // OpenSO: motion bound clamp (0.15 / 0.5 upstream)
-    float StillCap, Pad1;         // OpenSO: still-surface rule weight on partially overlapped edge pixels
+    float StillCap, ObsCarry;     // OpenSO: still-surface rule weight on partially overlapped edge pixels;
+                                  // 1 on the first frame after a render-size change (see PrepCS)
 };
 
 #ifdef VISTA3_OPENSO
@@ -356,7 +357,11 @@ void PrepCS(uint3 tid : SV_DispatchThreadID, uint3 gid : SV_GroupID, uint lane :
 
         if (validSum < 0.5)
         {
-            disocc = 1.0;
+            // OpenSO: no previous observation. Right after a render-size change (dynamic resolution) the
+            // observations were rebuilt empty: keep the history (ObsCarry) rather than treating the whole
+            // frame as revealed, which reset the image on every resolution step. Change detection and the
+            // clip box still guard that one frame.
+            disocc = ObsCarry > 0.5 ? 0.0 : 1.0;
         }
         else
         {

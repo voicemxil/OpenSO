@@ -157,6 +157,8 @@ namespace FSO.Windows.Rendering.Vista
                 // are rebuilt, cleared to "no previous observation" (valid bit 0), and accumulation carries on.
                 bool displayResize = HistColor[0].W != dw || HistColor[0].H != dh;
                 bool renderResize = Obs[0].W != rw || Obs[0].H != rh;
+                // keep the history through a dynamic-resolution step (the rebuilt observations are empty)
+                bool obsCarry = renderResize && !displayResize && Obs[0].W > 0;
                 if (displayResize)
                 {
                     for (int i = 0; i < 2; i++)
@@ -200,6 +202,7 @@ namespace FSO.Windows.Rendering.Vista
                 k.MotionPixelsX = -dw; k.MotionPixelsY = -dh;
                 k.PreExposure = 1f; k.NearZ = NEAR_Z; k.FarZ = FAR_Z;
                 k.Reset = reset ? 1u : 0u;
+                k.ObsCarry = obsCarry ? 1f : 0f;
                 k.ReactiveAmount = 0f; // no reactive mask
                 // velocity grid / colour grid: 1, except under supersampling (colour downsampled to native)
                 k.Pad0 = (float)f.Velocity.Width / rw;
@@ -414,7 +417,7 @@ namespace FSO.Windows.Rendering.Vista
             public float GammaMin, GammaSteady, GammaStill, ClipTrustK;
             public float ResampleBlur, BlurBudget, ChangeStrength, BiasRate;
             public float LockDecay, EdgeSeed, ReactiveAmount, Pad0;
-            public float HullMargin, BoundSpeed, StillCap, Pad1;
+            public float HullMargin, BoundSpeed, StillCap, ObsCarry;
 
             // the tunable settings; the per-frame fields are filled in by Dispatch
             public static VistaConstants From(VistaSettings s) => new VistaConstants
@@ -424,7 +427,7 @@ namespace FSO.Windows.Rendering.Vista
                 GammaStill = s.GammaStill, ClipTrustK = s.ClipTrustK, ResampleBlur = s.ResampleBlur, BlurBudget = s.BlurBudget,
                 ChangeStrength = s.ChangeStrength, BiasRate = s.BiasRate, LockDecay = s.LockDecay, EdgeSeed = s.EdgeSeed,
                 ReactiveAmount = 1f, Pad0 = 1f,
-                HullMargin = s.HullMargin, BoundSpeed = s.BoundSpeed, StillCap = s.StillCap, Pad1 = 0f,
+                HullMargin = s.HullMargin, BoundSpeed = s.BoundSpeed, StillCap = s.StillCap, ObsCarry = 0f,
             };
         }
     }
