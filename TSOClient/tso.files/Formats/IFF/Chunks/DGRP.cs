@@ -282,6 +282,16 @@ namespace FSO.Files.Formats.IFF.Chunks
             return null;
         }
 
+        /// <summary>The SPR2 frame's decoded colour, or null if it is no longer held (texture uploaded).</summary>
+        public Microsoft.Xna.Framework.Color[] GetColour()
+        {
+            var spr2 = Parent.ChunkParent.Get<SPR2>((ushort)this.SpriteID);
+            if (spr2 == null) return null;
+            var frame = spr2.Frames[this.SpriteFrameIndex];
+            frame.DecodeIfRequired(false);
+            return frame.PixelData;
+        }
+
         public WorldTexture GetWorldTexture(Microsoft.Xna.Framework.Graphics.GraphicsDevice device)
         {
             var iff = Parent.ChunkParent;

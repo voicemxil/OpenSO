@@ -61,6 +61,7 @@ if (Environment.GetEnvironmentVariable("RC_GRAZE") is string gzS) RCSpriteMesher
 if (Environment.GetEnvironmentVariable("RC_BORDER") is string bwS) RCSpriteMesher.BorderWeight = float.Parse(bwS);
 if (Environment.GetEnvironmentVariable("RC_SIGD") is string sdS) RCDepthRefine.SigmaDepth = float.Parse(sdS);
 if (Environment.GetEnvironmentVariable("RC_SIGC") is string scS) RCDepthRefine.SigmaColour = float.Parse(scS);
+if (Environment.GetEnvironmentVariable("RC_NOREFINE") == "1") RCSpriteMesher.RefineDepth = false;
 if (Environment.GetEnvironmentVariable("RC_NONORM") == "1") RCSpriteMesher.DepthNormals = false;
 if (Environment.GetEnvironmentVariable("RC_CREASE") is string crS) RCSpriteMesher.CreaseAngle = float.Parse(crS);
 if (Environment.GetEnvironmentVariable("RC_NRADIUS") is string nrS) RCSpriteMesher.NormalRadius = int.Parse(nrS);
@@ -134,6 +135,7 @@ foreach (var obj in iff.List<OBJD>())
                 }
                 var input = DGRP3DMesh.MakeSpriteInput(config, dgrp, obj, rotation, sprite, frame.Width, frame.Height);
                 input.Depth = frame.ZBufferData;
+                input.Colour = Environment.GetEnvironmentVariable("RC_NOCOLOUR") == "1" ? null : frame.PixelData;
                 var meshes = RCSpriteMesher.Build(input, new List<Vector3>(), levels);
                 parts.Add((meshes, frame));
             }

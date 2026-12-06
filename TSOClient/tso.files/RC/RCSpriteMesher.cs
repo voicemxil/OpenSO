@@ -21,6 +21,8 @@ namespace FSO.Files.RC
         /// vertex depth at full detail in place of the 8-bit steps.
         /// </summary>
         public float[] DepthF;
+        /// <summary>The sprite's colour (optional): depth refinement follows its edges.</summary>
+        public Color[] Colour;
         /// <summary>Sprite pixel space (x right, y down, z = depth units) to mesh space.</summary>
         public Matrix SprMat;
         /// <summary>Top left of the sprite in the sprite pixel space of SprMat.</summary>
@@ -138,8 +140,13 @@ namespace FSO.Files.RC
 
             var copy = input;
             if (StippleJump > 0) copy.Depth = Destipple(input.Depth, input.Width, input.Height);
+            // 8 bit depth is a staircase: smooth it within each surface (edges kept) before meshing
+            if (RefineDepth && copy.DepthF == null) copy = RCDepthRefine.Refine(copy, copy.Colour, 1);
             return BuildLevels(copy, boundPts, levels, result, false);
         }
+
+        /// <summary>Solid objects: edge-aware smoothing of the depth before meshing (RCDepthRefine).</summary>
+        public static bool RefineDepth = true;
 
         /// <summary>Depth steps a pixel must be behind both neighbours to count as a stipple gap.</summary>
         public static int StippleJump = 12;

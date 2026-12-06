@@ -26,7 +26,8 @@ namespace FSO.Files.RC
         // 26: solid objects fill stippled translucency in depth before meshing
         // 27: foliage by name and label (shrubs, plants, flowers, lamps with trees), no tree exclusions
         // 28: solid coarse levels weld coincident vertices before decimating (they barely reduced)
-        public static int CURRENT_RECONSTRUCT = 28; // above any prior fork value so stale caches regenerate
+        // 29: solid objects smooth their depth within surfaces before meshing; normals from that depth with hard edges kept
+        public static int CURRENT_RECONSTRUCT = 29; // above any prior fork value so stale caches regenerate
 
         /// <summary>
         /// Where reconstructions are cached. Version 4 files (with levels of detail) get their own folder:
@@ -632,6 +633,8 @@ namespace FSO.Files.RC
                         continue;
                     }
 
+                    // before the texture: uploading it may release the colour
+                    var colour = sprite.GetColour();
                     var tex = sprite.GetTexture(gd);
 
                     if (tex == null)
@@ -661,6 +664,7 @@ namespace FSO.Files.RC
                     var size = ((TextureInfo)tex.Tag).Size;
                     var input = MakeSpriteInput(config, dgrp, obj, rotation, sprite, size.X, size.Y);
                     input.Depth = depthB;
+                    if (colour != null && colour.Length == depthB.Length) input.Colour = colour;
 
                     QueueWork(() =>
                     {
