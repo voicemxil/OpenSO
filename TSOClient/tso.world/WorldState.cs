@@ -464,9 +464,11 @@ namespace FSO.LotView
             //pos *= new Vector2(FSOEnvironment.DPIScaleFactor);
             var sPos = new Vector3(pos, 0);
 
-            var p1 = Device.Viewport.Unproject(sPos, Projection, View, Matrix.Identity);
+            // OpenSO: un-jittered, or the TAA jitter moves the picked point every frame (a held object
+            // that isn't snapped to a tile follows that point, and visibly shook with it).
+            var p1 = Device.Viewport.Unproject(sPos, ProjectionUnjittered, View, Matrix.Identity);
             sPos.Z = 1;
-            var p2 = Device.Viewport.Unproject(sPos, Projection, View, Matrix.Identity);
+            var p2 = Device.Viewport.Unproject(sPos, ProjectionUnjittered, View, Matrix.Identity);
             var dir = p2 - p1;
             dir.Normalize();
             var ray = new Ray(p1, p2 - p1);
