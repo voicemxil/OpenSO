@@ -478,10 +478,6 @@ namespace FSO.LotView.Components
 
             Effect.FadeRectangle = new Vector4(FadeDistance / 2f + SubworldOff.X, FadeDistance / 2f + SubworldOff.Y, FadeDistance, FadeDistance);
             Effect.FadeWidth = 35f*3;
-            // dithered lot-edge fade under temporal AA (GrassShader.fx EdgeFade); one seed per frame, shared
-            // by the prepass and the colour pass so both drop the same pixels
-            Effect.Parameters["DitherFade"]?.SetValue((_3d && FSO.Common.Utils.PPXDepthEngine.TAAFunc != null)
-                ? (float)(FSO.Common.Utils.PPXDepthEngine.FrameId % 64) + 1f : 0f);
 
             Effect.TileSize = new Vector2(1f / Bp.Width, 1f / Bp.Height);
             Effect.RoomMap = world.Rooms.RoomMaps[0];
@@ -850,7 +846,6 @@ namespace FSO.LotView.Components
 
             Effect.FadeRectangle = new Vector4(FadeDistance / 2f + SubworldOff.X, FadeDistance / 2f + SubworldOff.Y, FadeDistance, FadeDistance);
             Effect.FadeWidth = 35f * 3;
-            Effect.Parameters["DitherFade"]?.SetValue(0f); // facade gen: no temporal resolve
 
             Effect.TileSize = new Vector2(1f / Bp.Width, 1f / Bp.Height);
             Effect.RoomMap = world.Rooms.RoomMaps[0];
