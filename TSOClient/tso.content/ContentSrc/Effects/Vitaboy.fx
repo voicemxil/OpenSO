@@ -5,17 +5,21 @@ float4x4 World;
 float4x4 View;
 float4x4 Projection;
 
-// Velocity-technique matrices + previous-frame bone array for skinned velocity. The second 50-matrix
-// array exceeds the level_9 256-vec4 constant limit, so all techniques compile at plain vs_4_0/ps_4_0
-// (the device already requires HiDef).
+// Velocity-technique matrices. The previous-frame bones live in the SAME array as the current ones
+// (SkelBindings below, entries PREV_BONES..): 100 matrices exceed the level_9 256-vec4 constant limit, so
+// all techniques compile at plain vs_4_0/ps_4_0 on DX (the device already requires HiDef).
 float4x4 ViewProjection;
 float4x4 PreviousViewProjection;
 float4x4 PreviousWorld;
-float4x4 PreviousSkelBindings[50];
 
 float ObjectID;
 float4 AmbientLight;
-float4x4 SkelBindings[50];
+// OpenSO: [0, 50) = current pose, [50, 100) = previous pose (velocity techniques only; Avatar.DrawGeometry
+// uploads both). ONE array on purpose: with two relatively-indexed arrays, the OpenGL (MojoShader) build
+// packs them in the opposite order to the slots MGFX uploads them to, so the GL Sim was drawn with the
+// previous pose and its bone-animation velocity came out reversed (the Mac-only Sim smear).
+#define PREV_BONES 50
+float4x4 SkelBindings[100];
 bool SoftwareDepth;
 bool depthOutMode;
 
@@ -85,13 +89,13 @@ float unpackDepth(float4 d) {
     return dot(d, float4(1.0, 1 / 255.0, 1 / 65025.0, 0)); //d.r + (d.g / 256.0) + (d.b / 65536.0);
 }
 
-// Skinned position in model space, for the given bone array (current or previous frame).
-// A macro, not a function: passing a 50-matrix array by value is not something to trust the compiler with.
-#define SKIN_POSITION(v, bones) ((1.0-v.params.z) * mul(v.position, bones[int(v.params.x)]) + v.params.z * mul(float4(v.bvPosition, 1.0), bones[int(v.params.y)]))
+// Skinned position in model space; base 0 = current pose, PREV_BONES = previous frame's.
+// A macro, not a function: passing a bone array by value is not something to trust the compiler with.
+#define SKIN_POSITION(v, base) ((1.0-v.params.z) * mul(v.position, SkelBindings[(base) + int(v.params.x)]) + v.params.z * mul(float4(v.bvPosition, 1.0), SkelBindings[(base) + int(v.params.y)]))
 
 VitaVertexOut vsVitaboyCore(VitaVertexIn v, float4x4 viewProj) {
     VitaVertexOut result;
-    float4 position = SKIN_POSITION(v, SkelBindings);
+    float4 position = SKIN_POSITION(v, 0);
     result.texCoord = v.texCoord;
 
 	float3 normal = mul(v.normal, (float3x3)SkelBindings[int(v.params.x)]);
@@ -478,8 +482,8 @@ VitaVertexOutV vsVitaboyV(VitaVertexIn v)
     VitaVertexOutV result;
     result.base = vsVitaboyCore(v, ViewProjection);
     result.currClip = result.base.position;
-    // Previous-frame skinned position via PreviousSkelBindings, so bone animation contributes velocity.
-    float4 prevWPos = mul(SKIN_POSITION(v, PreviousSkelBindings), PreviousWorld);
+    // Previous-frame skinned position (SkelBindings[PREV_BONES..]), so bone animation contributes velocity.
+    float4 prevWPos = mul(SKIN_POSITION(v, PREV_BONES), PreviousWorld);
     result.prevClip = mul(prevWPos, PreviousViewProjection);
     return result;
 }
