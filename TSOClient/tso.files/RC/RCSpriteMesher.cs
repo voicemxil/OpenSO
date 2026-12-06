@@ -1,4 +1,4 @@
-using FSO.Common.MeshSimplify;
+﻿using FSO.Common.MeshSimplify;
 using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Graphics;
 using System.Runtime.CompilerServices;
@@ -195,11 +195,12 @@ namespace FSO.Files.RC
         {
             if (!input.Config.Simplify || indices.Count < 6) return;
             var pxLen = (Vector3.Transform(new Vector3(1, 0, 0), input.SprMat) - Vector3.Transform(Vector3.Zero, input.SprMat)).Length();
-            var vertices = new MSVertex[verts.Count];
-            for (int i = 0; i < verts.Count; i++) vertices[i] = new MSVertex() { p = verts[i] };
-            var triangles = new MSTriangle[indices.Count / 3];
+            var (wVerts, wIndices) = Weld(verts, indices);
+            var vertices = new MSVertex[wVerts.Count];
+            for (int i = 0; i < wVerts.Count; i++) vertices[i] = new MSVertex() { p = wVerts[i] };
+            var triangles = new MSTriangle[wIndices.Count / 3];
             for (int t = 0; t < triangles.Length; t++)
-                triangles[t] = new MSTriangle() { v = new MSTriangleIndices(indices[t * 3], indices[t * 3 + 1], indices[t * 3 + 2]) };
+                triangles[t] = new MSTriangle() { v = new MSTriangleIndices(wIndices[t * 3], wIndices[t * 3 + 1], wIndices[t * 3 + 2]) };
 
             var simple = new Simplify(triangles, vertices);
             simple.BorderWeight = BorderWeight * 2;
@@ -218,6 +219,45 @@ namespace FSO.Files.RC
                 indices.Add(t.v.i1);
                 indices.Add(t.v.i2);
             }
+        }
+
+        public static bool WeldBeforeDecimate = true;
+
+        /// <summary>
+        /// One vertex per position, without zero-area or repeated triangles. The tile edge fixes clamp
+        /// outline vertices onto the same edge points; left separate, the simplifier sees every such
+        /// stack as a seam and won't collapse across it.
+        /// </summary>
+        private static (List<Vector3>, List<int>) Weld(List<Vector3> verts, List<int> indices)
+        {
+            if (!WeldBeforeDecimate) return (verts, indices);
+            var map = new int[verts.Count];
+            var at = new Dictionary<Vector3, int>();
+            var outVerts = new List<Vector3>();
+            for (int i = 0; i < verts.Count; i++)
+            {
+                if (!at.TryGetValue(verts[i], out var k))
+                {
+                    k = outVerts.Count;
+                    at[verts[i]] = k;
+                    outVerts.Add(verts[i]);
+                }
+                map[i] = k;
+            }
+            var seen = new HashSet<(int, int, int)>();
+            var outIndices = new List<int>(indices.Count);
+            for (int t = 0; t + 2 < indices.Count; t += 3)
+            {
+                int a = map[indices[t]], b = map[indices[t + 1]], c = map[indices[t + 2]];
+                if (a == b || b == c || a == c) continue;
+                var cross = Vector3.Cross(outVerts[b] - outVerts[a], outVerts[c] - outVerts[a]);
+                if (cross.LengthSquared() < 1e-14f) continue;
+                // the same triangle either way round
+                int lo = Math.Min(a, Math.Min(b, c)), hi = Math.Max(a, Math.Max(b, c)), mid = a + b + c - lo - hi;
+                if (!seen.Add((lo, mid, hi))) continue;
+                outIndices.Add(a); outIndices.Add(b); outIndices.Add(c);
+            }
+            return (outVerts, outIndices);
         }
 
         private static void BuildPositions(in RCSpriteInput input, int step, List<Vector3> boundPts, out List<Vector3> outVerts, out List<int> outIndices)

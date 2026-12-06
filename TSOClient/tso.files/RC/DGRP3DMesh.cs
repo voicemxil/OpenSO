@@ -25,7 +25,8 @@ namespace FSO.Files.RC
         // 25: solid objects drop the triangles each rotation sees edge-on (smeared curtains)
         // 26: solid objects fill stippled translucency in depth before meshing
         // 27: foliage by name and label (shrubs, plants, flowers, lamps with trees), no tree exclusions
-        public static int CURRENT_RECONSTRUCT = 27; // above any prior fork value so stale caches regenerate
+        // 28: solid coarse levels weld coincident vertices before decimating (they barely reduced)
+        public static int CURRENT_RECONSTRUCT = 28; // above any prior fork value so stale caches regenerate
 
         /// <summary>
         /// Where reconstructions are cached. Version 4 files (with levels of detail) get their own folder:
