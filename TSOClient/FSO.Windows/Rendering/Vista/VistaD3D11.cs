@@ -399,7 +399,7 @@ namespace FSO.Windows.Rendering.Vista
             }
         }
 
-        // cbuffer Vista3Constants (vista3.hlsl), 9 x 16 bytes
+        // cbuffer Vista3Constants (vista3.hlsl), 10 x 16 bytes
         [StructLayout(LayoutKind.Sequential)]
         private struct VistaConstants
         {
@@ -414,6 +414,7 @@ namespace FSO.Windows.Rendering.Vista
             public float GammaMin, GammaSteady, GammaStill, ClipTrustK;
             public float ResampleBlur, BlurBudget, ChangeStrength, BiasRate;
             public float LockDecay, EdgeSeed, ReactiveAmount, Pad0;
+            public float HullMargin, BoundSpeed, StillCap, Pad1;
 
             // the tunable settings; the per-frame fields are filled in by Dispatch
             public static VistaConstants From(VistaSettings s) => new VistaConstants
@@ -423,6 +424,7 @@ namespace FSO.Windows.Rendering.Vista
                 GammaStill = s.GammaStill, ClipTrustK = s.ClipTrustK, ResampleBlur = s.ResampleBlur, BlurBudget = s.BlurBudget,
                 ChangeStrength = s.ChangeStrength, BiasRate = s.BiasRate, LockDecay = s.LockDecay, EdgeSeed = s.EdgeSeed,
                 ReactiveAmount = 1f, Pad0 = 1f,
+                HullMargin = s.HullMargin, BoundSpeed = s.BoundSpeed, StillCap = s.StillCap, Pad1 = 0f,
             };
         }
     }

@@ -44,6 +44,9 @@ uniform float ChangeStrength;
 uniform float BiasRate;
 uniform float LockDecay;
 uniform float EdgeSeed;
+uniform float HullMargin; // OpenSO: motion bound clamp margin around the 3x3 hull (0.15 upstream)
+uniform float BoundSpeed; // OpenSO: speed (px/frame) at which that clamp is at full strength (0.5 upstream)
+uniform float StillCap;   // OpenSO: weight of the still-surface rule on partially overlapped edge pixels
 uniform float ReactiveAmount;
 uniform float Pad0;
 
@@ -275,6 +278,7 @@ void main()
         float nearMovingMass = 0.0;
         float speedMismatchMass = 0.0;
         float maxDiffSpd = 0.0;
+        float nearestBw = -1.0, nearestReveal = 0.0; // OpenSO still-surface rule, see below
         float compatSum = 0.0;
         float peakSum = 0.0;
 
@@ -302,7 +306,16 @@ void main()
             float moveFrac = max(moveDiff, movePan);
             // OpenSO: on a still surface, any stored motion of the nearer previous surface counts
             // (slow movers at high frame rates fall under the pixel-per-frame gates above).
-            if (curSpd < 0.02) moveFrac = max(moveFrac, SStep(0.015, 0.040, max(prevSpd, nearCurSpd)));
+            // OpenSO still-surface rule: this pixel is still and the nearer surface it saw last frame moves
+            // now or moved then. A reveal is caught only on the frame it happens, so a real one (the previous
+            // sample NEAREST this pixel was the nearer surface) is a full disocclusion below; partial bilinear
+            // overlap at an edge only decays history (StillCap), keeping its anti-aliasing.
+            if (curSpd < 0.02)
+            {
+                float stillW = SStep(0.015, 0.040, max(prevSpd, nearCurSpd));
+                moveFrac = max(moveFrac, StillCap * stillW);
+                if (bw > nearestBw) { nearestBw = bw; nearestReveal = nearFrac * stillW; }
+            }
             nearMovingMass += bw * nearFrac * moveFrac;
 
             if (curSpd > 1.5)
@@ -346,9 +359,9 @@ void main()
             float anyMove = max(SStep(0.35, 1.05, maxDiffSpd),
                                 SStep(0.45 * maxScale, 1.35 * maxScale, max(curSpd, maxPrevSpd)));
             // OpenSO: same still-surface rule for the whole-footprint test (see nearMovingMass above)
-            if (curSpd < 0.02) anyMove = max(anyMove, SStep(0.015, 0.040, max(maxPrevSpd, nearCurSpd)));
+            if (curSpd < 0.02) anyMove = max(anyMove, StillCap * SStep(0.015, 0.040, max(maxPrevSpd, nearCurSpd)));
             float wholeDisocc = anyMove * SStep(0.85 * zTol, 1.85 * zTol, zSelf - zPrevFar);
-            disocc = Sat(max(wholeDisocc, max(nearMovingMass, speedMismatchMass)));
+            disocc = Sat(max(max(wholeDisocc, nearestReveal), max(nearMovingMass, speedMismatchMass)));
         }
         if (compatSum > 0.20)
             prevPeak = peakSum / compatSum;
@@ -1521,11 +1534,11 @@ void main()
             vec3 lo = mu - gamma * sd - 0.0002;
             vec3 hi = mu + gamma * sd + 0.0002;
 
-            float boundWeight = max(Sat(speedPx / 0.5) * Sat(1.0 - 1.5 * steady) * (1.0 - noiseIncoh),
+            float boundWeight = max(Sat(speedPx / BoundSpeed) * Sat(1.0 - 1.5 * steady) * (1.0 - noiseIncoh),
                                     SStep(0.85, 1.85, changeScore) * SStep(0.55, 0.85, signCoh));
             if (boundWeight > 0.01)
             {
-                vec3 hullMargin = (max9 - min9) * 0.15 + 0.002;
+                vec3 hullMargin = (max9 - min9) * HullMargin + 0.002;
                 lo = mix(lo, max(lo, min9 - hullMargin), boundWeight);
                 hi = mix(hi, min(hi, max9 + hullMargin), boundWeight);
             }

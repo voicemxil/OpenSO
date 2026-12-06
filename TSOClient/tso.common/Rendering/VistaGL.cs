@@ -334,7 +334,7 @@ namespace FSO.Common.Rendering
             private static readonly string[] SettingNames =
             {
                 "SigmaMin", "HistorySharpness", "BlurComp", "FramesN0", "DepthTol", "NoiseFloor", "GammaMin", "GammaSteady",
-                "GammaStill", "ClipTrustK", "ResampleBlur", "BlurBudget", "ChangeStrength", "BiasRate", "LockDecay", "EdgeSeed",
+                "GammaStill", "ClipTrustK", "ResampleBlur", "BlurBudget", "ChangeStrength", "BiasRate", "LockDecay", "EdgeSeed", "HullMargin", "BoundSpeed", "StillCap",
             };
             private static readonly FieldInfo[] SettingFields = Array.ConvertAll(SettingNames, n => typeof(VistaSettings).GetField(n));
 

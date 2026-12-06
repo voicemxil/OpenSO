@@ -12,13 +12,25 @@ namespace FSO.Common.Rendering
     /// </summary>
     public sealed class VistaSettings
     {
-        public float SigmaMin = 0.35f, HistorySharpness = 0.65f, BlurComp = 0.45f, FramesN0 = 16f;
-        public float DepthTol = 0.04f, NoiseFloor = 0.0055f, GammaMin = 1f, GammaSteady = 2.5f;
+        // OpenSO (2026-12-06, tuned on Mac at Ultra Performance): sharper history fetch (0.65 / 0.45 upstream)
+        // against resampling blur at low render scales.
+        public float SigmaMin = 0.35f, HistorySharpness = 0.8f, BlurComp = 0.7f, FramesN0 = 16f;
+        // OpenSO: GammaMin 1.1 (1 upstream), with HullMargin/BoundSpeed below: a slightly looser clip in motion,
+        // so moving foliage keeps more history. Looser than this let faint tree tints linger on the sky.
+        public float DepthTol = 0.04f, NoiseFloor = 0.0055f, GammaMin = 1.1f, GammaSteady = 2.5f;
         public float GammaStill = 4f, ClipTrustK = 0.6f, ResampleBlur = 0.35f, BlurBudget = 1f;
         // 1.0 upstream. The game's fine surface detail (8-bit sRGB textures, high contrast at small scale)
         // normalises its change score down, so shading changes there were detected too late and left faint
         // ghosts; 1.25 flushes them sooner.
-        public float ChangeStrength = 1.25f, BiasRate = 0.015f, LockDecay = 0.9f, EdgeSeed = 1f;
+        // OpenSO: LockDecay 0.8 (0.9 upstream) releases the thin-feature lock sooner; EdgeSeed 1.5 (1.0)
+        // strengthens the edge reconstruction of newly revealed pixels (foliage against the sky).
+        public float ChangeStrength = 1.25f, BiasRate = 0.015f, LockDecay = 0.8f, EdgeSeed = 1.5f;
+        // OpenSO: motion bound clamp margin (0.15 upstream) and the speed it reaches full strength (0.5 px/frame).
+        public float HullMargin = 0.2f, BoundSpeed = 0.75f;
+        // OpenSO: still-surface rule weight on edge pixels that only partly overlapped the nearer surface
+        // (real reveals are always full). Lower keeps silhouettes anti-aliased while panning; higher clears
+        // the last edge trace sooner.
+        public float StillCap = 0.75f;
 
         /// <summary>OPENSO_VISTA=off: never use Vista (Cosmic TAA instead), e.g. to compare the two.</summary>
         public static readonly bool Off = string.Equals(Environment.GetEnvironmentVariable("OPENSO_VISTA")?.Trim(), "off", StringComparison.OrdinalIgnoreCase);
