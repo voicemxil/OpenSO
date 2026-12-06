@@ -1174,8 +1174,12 @@ PrepassPSOutput BasePS3DPrepass(GrassPSVTXv input)
     PrepassPSOutput o;
     float4 color;
     BasePS3D(input.base, color);
-    // the lot fades out at its edge; past half way it stops counting as a surface
-    clip(color.a - 0.5);
+    // OpenSO: the lot fades out at its edge, and the colour pass alpha-blends that fade over the sky or
+    // backdrop. The fading ground's depth and motion are written wherever any of it is visible: what
+    // shows through behind it is smooth sky or the distant backdrop, which barely changes when moved with
+    // the ground, while the ground's own texture needs its real motion. (Cut at 50%, the outer half of
+    // the band carried the sky's motion under ground colour and smeared under temporal AA.)
+    clip(color.a - 0.01);
     o.velocity = VelocityOut(input.currClip, input.prevClip);
     o.normal = float4(normalize(input.base.Normal), 1);
     return o;
