@@ -27,6 +27,8 @@ namespace FSO.Files.RC
         public uint Rotation;
         public float DepthFactor;
         public bool IsBack;
+        /// <summary>All four rotations are reconstructed (so every surface faces one of them).</summary>
+        public bool AllRotations;
     }
 
     public class RCLevelMesh
@@ -82,6 +84,36 @@ namespace FSO.Files.RC
         public static float LevelError(int level)
         {
             return LevelSteps[Math.Min(level, LevelSteps.Length - 1)] * PixelSize;
+        }
+
+        /// <summary>
+        /// Solid objects: triangles this sprite sees more edge-on than this (|cos| between the triangle's
+        /// normal and the view direction) are dropped. See DropGrazing.
+        /// </summary>
+        public static float SolidGrazingDot = 0.25f;
+
+        /// <summary>
+        /// A depth map can't tell a wall seen edge-on from the jump between a near and a far surface, so
+        /// each sprite's mesh bridges such jumps with near-vertical "curtains" whose texture is a single
+        /// smeared column of texels - the streaks inside open objects like showers, seen from above.
+        /// Every surface of an object reconstructed from all four rotations faces one of them within
+        /// 45 degrees of yaw (|cos| at least 0.6 at the 30 degree camera pitch), so a triangle that this
+        /// rotation sees at a grazing angle is drawn better by another rotation's mesh, and goes.
+        /// </summary>
+        private static void DropGrazing(List<Vector3> verts, List<int> indices, Vector3 viewDir, float minDot)
+        {
+            int dst = 0;
+            for (int t = 0; t < indices.Count; t += 3)
+            {
+                var a = verts[indices[t]];
+                var n = Vector3.Cross(verts[indices[t + 1]] - a, verts[indices[t + 2]] - a);
+                var len = n.Length();
+                if (len > 1e-12f && Math.Abs(Vector3.Dot(n, viewDir)) < minDot * len) continue;
+                indices[dst++] = indices[t];
+                indices[dst++] = indices[t + 1];
+                indices[dst++] = indices[t + 2];
+            }
+            indices.RemoveRange(dst, indices.Count - dst);
         }
 
         /// <summary>Solid objects: tolerance of each coarser level, in sprite pixels times the level's step.</summary>
@@ -183,6 +215,8 @@ namespace FSO.Files.RC
             {
                 BuildGrid(input, step, tl, xInc, yInc, dFactor, out verts, out indices, out var dict, out int gw);
                 bool fixes = ApplyEdgeFixes(input, verts, dict, gw, step);
+                if (!fixes && input.AllRotations && SolidGrazingDot > 0)
+                    DropGrazing(verts, indices, Vector3.Normalize(dFactor), SolidGrazingDot);
                 if (!fixes && step > 1)
                 {
                     // the coarse grid's outline sits up to half a cell inside the fine one's: give it back

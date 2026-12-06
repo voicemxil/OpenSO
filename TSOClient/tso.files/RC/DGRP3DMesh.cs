@@ -22,7 +22,8 @@ namespace FSO.Files.RC
         public static int CURRENT_VERSION = 4;
         // 23: multi-resolution reconstruction with levels of detail, error bounded foliage simplification
         // 24: solid objects take their coarser levels from decimating level 0 (hollow parts stay open)
-        public static int CURRENT_RECONSTRUCT = 24; // above any prior fork value so stale caches regenerate
+        // 25: solid objects drop the triangles each rotation sees edge-on (smeared curtains)
+        public static int CURRENT_RECONSTRUCT = 25; // above any prior fork value so stale caches regenerate
 
         /// <summary>
         /// Where reconstructions are cached. Version 4 files (with levels of detail) get their own folder:
@@ -568,6 +569,8 @@ namespace FSO.Files.RC
                 Rotation = rotation,
                 DepthFactor = (config.BlenderTweak) ? 0.40f : 0.39f,
                 IsBack = (rotation == 0 || rotation == 3),
+                AllRotations = !config.DoorFix && config.Rotations.All(x => x)
+                    && !config.Flags.HasFlag(DGRPRCFlags.DisableFlip),
             };
         }
 

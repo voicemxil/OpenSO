@@ -49,6 +49,7 @@ if (outDir != null) Directory.CreateDirectory(outDir);
 // optional tuning overrides
 if (Environment.GetEnvironmentVariable("RC_TOL") is string tolS) RCSpriteMesher.FoliageTolerancePx = float.Parse(tolS);
 if (Environment.GetEnvironmentVariable("RC_EXTRUDE") is string exS) RCSpriteMesher.FoliageExtrudePx = float.Parse(exS);
+if (Environment.GetEnvironmentVariable("RC_GRAZE") is string gzS) RCSpriteMesher.SolidGrazingDot = float.Parse(gzS);
 if (Environment.GetEnvironmentVariable("RC_BORDER") is string bwS) RCSpriteMesher.BorderWeight = float.Parse(bwS);
 
 byte[] FindInFars(string pattern, string file)
@@ -139,7 +140,7 @@ foreach (var obj in iff.List<OBJD>())
             Console.WriteLine($"  bounds L0 {bounds.Min} {bounds.Max}" + (oldParts != null ? $" old {Bounds(oldParts.SelectMany(p => p.v).Select(v => v.Position))}" : ""));
             foreach (var (yaw, tag) in new[] { (float.Parse(Environment.GetEnvironmentVariable("RC_YAW") ?? "0"), "iso"), (float.Parse(Environment.GetEnvironmentVariable("RC_YAW") ?? "0") + 0.4f, "turn") })
             {
-                var view = Matrix.CreateRotationY(MathF.PI / 4 + yaw) * Matrix.CreateRotationX(MathF.PI / 6);
+                var view = Matrix.CreateRotationY(MathF.PI / 4 + yaw) * Matrix.CreateRotationX(float.Parse(Environment.GetEnvironmentVariable("RC_PITCH") ?? "0.5236"));
                 for (int l = 0; l < levels; l++)
                 {
                     Render(parts.Select(p => (p.meshes[l].Verts.ToArray(), p.meshes[l].Indices.ToArray(), p.frame)).ToList(),
