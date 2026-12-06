@@ -74,7 +74,15 @@ namespace FSO.Common.Utils
         /// </summary>
         public static void Mark(string stage)
         {
-            if (Level < 2) return;
+            if (Level < 1) return;
+            if (Level < 2)
+            {
+                // level 1: CPU-side spans of this frame only, printed if the frame turns out to be a spike
+                double t = Clock.Elapsed.TotalMilliseconds;
+                _frameSpans.Append(' ').Append(stage).Append(' ').Append((t - _lastMark).ToString("0.0"));
+                _lastMark = t;
+                return;
+            }
             if (!_finishResolved) ResolveFinish();
             double submitted = Clock.Elapsed.TotalMilliseconds;
             _finish?.Invoke();
@@ -121,6 +129,18 @@ namespace FSO.Common.Utils
             MeshDrawCount.TryGetValue(name, out var d); MeshDrawCount[name] = d + instances;
         }
 
+        private static readonly StringBuilder _frameSpans = new StringBuilder();
+        private static readonly List<string> _frameEvents = new List<string>();
+        private static double _smoothMs = 16;
+        private static int _gc0, _gc1, _gc2;
+
+        /// <summary>Note something that happened this frame; printed with the frame if it is a spike (level 1+).</summary>
+        public static void Event(string what)
+        {
+            if (Level < 1 || _frameEvents.Count > 20) return;
+            _frameEvents.Add(what);
+        }
+
         /// <summary>Call once per frame after everything has been drawn.</summary>
         public static void EndFrame(GraphicsDevice gd)
         {
@@ -130,6 +150,21 @@ namespace FSO.Common.Utils
             double ms = now - _frameStart;
             _frameStart = now;
             _lastMark = now;
+            {
+                // spike report: a frame well over the running average, with what it spent its time on
+                int g0 = GC.CollectionCount(0), g1 = GC.CollectionCount(1), g2 = GC.CollectionCount(2);
+                if (ms < 1000 && ms > System.Math.Max(40.0, _smoothMs * 2.0))
+                {
+                    var m0 = gd.Metrics;
+                    Console.WriteLine("[gfx-spike] " + ms.ToString("0.0") + " ms (avg " + _smoothMs.ToString("0.0") + ") targets "
+                        + m0.TargetCount + " draws " + m0.DrawCount + " gc " + (g0 - _gc0) + "/" + (g1 - _gc1) + "/" + (g2 - _gc2)
+                        + " |" + _frameSpans + (_frameEvents.Count > 0 ? " | " + string.Join(", ", _frameEvents) : ""));
+                }
+                if (ms < 1000) _smoothMs += (ms - _smoothMs) * 0.05;
+                _gc0 = g0; _gc1 = g1; _gc2 = g2;
+                _frameSpans.Clear();
+                _frameEvents.Clear();
+            }
             if (ms < 1000)
             {
                 _totalMs += ms;

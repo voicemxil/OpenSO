@@ -95,7 +95,10 @@ namespace FSO.LotView
 
                 if ((Dirty & BlueprintGlobalChanges.LIGHTING_ANY) > 0)
                 {
+                    long gl0 = System.Diagnostics.Stopwatch.GetTimestamp();
                     Blueprint.GenerateRoomLights();
+                    if (FSO.Common.Utils.GfxStats.Enabled)
+                        FSO.Common.Utils.GfxStats.Event("room-lights " + ((System.Diagnostics.Stopwatch.GetTimestamp() - gl0) * 1000.0 / System.Diagnostics.Stopwatch.Frequency).ToString("0.0") + "ms");
                     state.OutsideColor = Blueprint.RoomColors[1];
                     state.OutsidePx.SetData(new Color[] { new Color(Blueprint.OutsideColor, (Blueprint.OutsideColor.R + Blueprint.OutsideColor.G + Blueprint.OutsideColor.B) / (255 * 3f)) });
                     if (state.AmbientLight != null)

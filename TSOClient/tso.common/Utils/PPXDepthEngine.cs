@@ -979,6 +979,7 @@ namespace FSO.Common.Utils
         /// frame (temporal history) MUST stay on the PreserveContents default.</param>
         public static RenderTarget2D CreateRenderTarget(GraphicsDevice device, int numberLevels, int multisample, SurfaceFormat surface, int width, int height, DepthFormat dformat, bool discard = false)
         {
+            GfxStats.Event("rt " + width + "x" + height);
             //apparently in xna4, there is no way to check device format... (it looks for the closest format if desired is not supported) need to look into if this affects anything.
 
             /*MultiSampleType type = device.PresentationParameters.MultiSampleType;

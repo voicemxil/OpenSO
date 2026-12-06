@@ -84,7 +84,10 @@ namespace FSO.Common.Utils
                 //GC.Collect();
                 if (CurRingNum == 0 && DerefsSinceLastCollect >= DerefThreshold)
                 {
-                    GC.Collect();
+                    // OpenSO: a background collection, not a blocking full one - the blocking GC.Collect()
+                    // here stalled a frame by 100+ ms every ~15 s in play. The dereferenced cache entries
+                    // are freed all the same, just without stopping the game threads.
+                    GC.Collect(2, GCCollectionMode.Forced, blocking: false, compacting: false);
                     DerefsSinceLastCollect = 0;
                 }
             }
