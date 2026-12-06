@@ -236,6 +236,16 @@ void PrepCS(uint3 tid : SV_DispatchThreadID, uint3 gid : SV_GroupID, uint lane :
     float2 vel = PrepVel[center];
     float curSpd = length(vel);
     float zTol = DepthTol * zSelf + 0.03;
+    // OpenSO: fastest current motion among nearer 3x3 neighbours. When a pan starts suddenly, the
+    // surface that just uncovered this pixel stored zero speed last frame, so the still-surface rule
+    // below could not see it move away and its colour stayed in this pixel's (locked) history.
+    float nearCurSpd = 0.0;
+    [unroll] for (int ny = -1; ny <= 1; ++ny)
+        [unroll] for (int nx = -1; nx <= 1; ++nx)
+        {
+            int ni = center + ny * 12 + nx;
+            if (PrepZ[ni] < zSelf - zTol) nearCurSpd = max(nearCurSpd, length(PrepVel[ni]));
+        }
 
     // 1) Continuous geometric disocclusion + depth-compatible reprojection of
     //    the decaying spatial contrast peak from PrevObs.
@@ -293,7 +303,7 @@ void PrepCS(uint3 tid : SV_DispatchThreadID, uint3 gid : SV_GroupID, uint lane :
             // The pixel-per-frame gates above miss slow movers at high frame rates (a walking Sim
             // under 0.35 px/frame at ~600 fps left a trail on the uncovered background). Engine
             // velocity is rasterised and jitter-free, so still geometry stores exactly zero speed.
-            if (curSpd < 0.02) moveFrac = max(moveFrac, smoothstep(0.015, 0.040, prevSpd));
+            if (curSpd < 0.02) moveFrac = max(moveFrac, smoothstep(0.015, 0.040, max(prevSpd, nearCurSpd)));
             nearMovingMass += bw * nearFrac * moveFrac;
 
             if (curSpd > 1.5)
@@ -341,7 +351,7 @@ void PrepCS(uint3 tid : SV_DispatchThreadID, uint3 gid : SV_GroupID, uint lane :
             float anyMove = max(smoothstep(0.35, 1.05, maxDiffSpd),
                                 smoothstep(0.45 * maxScale, 1.35 * maxScale, max(curSpd, maxPrevSpd)));
             // OpenSO: same still-surface rule for the whole-footprint test (see nearMovingMass above)
-            if (curSpd < 0.02) anyMove = max(anyMove, smoothstep(0.015, 0.040, maxPrevSpd));
+            if (curSpd < 0.02) anyMove = max(anyMove, smoothstep(0.015, 0.040, max(maxPrevSpd, nearCurSpd)));
             float wholeDisocc = anyMove * smoothstep(0.85 * zTol, 1.85 * zTol, zSelf - zPrevFar);
             disocc = saturate(max(wholeDisocc, max(nearMovingMass, speedMismatchMass)));
         }
