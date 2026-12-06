@@ -44,6 +44,10 @@ uniform float ChangeStrength;
 uniform float BiasRate;
 uniform float LockDecay;
 uniform float EdgeSeed;
+uniform float HullMargin; // OpenSO: motion bound clamp margin around the 3x3 hull (0.15 upstream)
+uniform float BoundSpeed; // OpenSO: speed (px/frame) at which that clamp is at full strength (0.5 upstream)
+uniform float ObsCarry;   // OpenSO: 1 on the first frame after a render-size change, see Prep
+uniform float StillCap;   // OpenSO: weight of the still-surface rule on partially overlapped edge pixels
 uniform float ReactiveAmount;
 uniform float Pad0;
 
@@ -105,7 +109,10 @@ vec3 FromYCoCg(vec3 c)
 }
 
 // Reverse-Z device depth (1 at NearZ, 0 at FarZ) -> linear view distance.
-float LinearDepth(float d) { return NearZ * FarZ / (NearZ + d * (FarZ - NearZ)); }
+// OpenSO: clamped below half-float range (the stage targets are RGBA16F). Only the sky reaches it, and
+// every depth goes through here, so current and previous depths stay comparable; sky tests use LIN_FAR.
+#define LIN_FAR 60000.0
+float LinearDepth(float d) { return min(NearZ * FarZ / (NearZ + d * (FarZ - NearZ)), LIN_FAR); }
 
 // OpenSO: decode the engine's targets inline.
 // Pad0 carries the velocity-grid / colour-grid ratio: 1, except under supersampling.
@@ -243,6 +250,13 @@ void main()
     vec2 vel = PrepVel(p);
     float curSpd = length(vel);
     float zTol = DepthTol * zSelf + 0.03;
+    // OpenSO: fastest current motion among nearer 3x3 neighbours. When a pan starts suddenly, the
+    // surface that just uncovered this pixel stored zero speed last frame, so the still-surface rule
+    // below could not see it move away and its colour stayed in this pixel's (locked) history.
+    float nearCurSpd = 0.0;
+    for (int ny = -1; ny <= 1; ++ny)
+        for (int nx = -1; nx <= 1; ++nx)
+            if (PrepZ(p + ivec2(nx, ny)) < zSelf - zTol) nearCurSpd = max(nearCurSpd, length(PrepVel(p + ivec2(nx, ny))));
 
     // 1) Continuous geometric disocclusion + depth-compatible reprojection of
     //    the decaying spatial contrast peak from PrevObs.
@@ -268,6 +282,7 @@ void main()
         float nearMovingMass = 0.0;
         float speedMismatchMass = 0.0;
         float maxDiffSpd = 0.0;
+        float nearestBw = -1.0, nearestReveal = 0.0; // OpenSO still-surface rule, see below
         float compatSum = 0.0;
         float peakSum = 0.0;
 
@@ -295,7 +310,16 @@ void main()
             float moveFrac = max(moveDiff, movePan);
             // OpenSO: on a still surface, any stored motion of the nearer previous surface counts
             // (slow movers at high frame rates fall under the pixel-per-frame gates above).
-            if (curSpd < 0.02) moveFrac = max(moveFrac, SStep(0.015, 0.040, prevSpd));
+            // OpenSO still-surface rule: this pixel is still and the nearer surface it saw last frame moves
+            // now or moved then. A reveal is caught only on the frame it happens, so a real one (the previous
+            // sample NEAREST this pixel was the nearer surface) is a full disocclusion below; partial bilinear
+            // overlap at an edge only decays history (StillCap), keeping its anti-aliasing.
+            if (curSpd < 0.02)
+            {
+                float stillW = SStep(0.015, 0.040, max(prevSpd, nearCurSpd));
+                moveFrac = max(moveFrac, StillCap * stillW);
+                if (bw > nearestBw) { nearestBw = bw; nearestReveal = nearFrac * stillW; }
+            }
             nearMovingMass += bw * nearFrac * moveFrac;
 
             if (curSpd > 1.5)
@@ -332,16 +356,20 @@ void main()
 
         if (validSum < 0.5)
         {
-            disocc = 1.0;
+            // OpenSO: no previous observation. Right after a render-size change (dynamic resolution) the
+            // observations were rebuilt empty: keep the history (ObsCarry) rather than treating the whole
+            // frame as revealed, which reset the image on every resolution step. Change detection and the
+            // clip box still guard that one frame.
+            disocc = ObsCarry > 0.5 ? 0.0 : 1.0;
         }
         else
         {
             float anyMove = max(SStep(0.35, 1.05, maxDiffSpd),
                                 SStep(0.45 * maxScale, 1.35 * maxScale, max(curSpd, maxPrevSpd)));
             // OpenSO: same still-surface rule for the whole-footprint test (see nearMovingMass above)
-            if (curSpd < 0.02) anyMove = max(anyMove, SStep(0.015, 0.040, maxPrevSpd));
+            if (curSpd < 0.02) anyMove = max(anyMove, StillCap * SStep(0.015, 0.040, max(maxPrevSpd, nearCurSpd)));
             float wholeDisocc = anyMove * SStep(0.85 * zTol, 1.85 * zTol, zSelf - zPrevFar);
-            disocc = Sat(max(wholeDisocc, max(nearMovingMass, speedMismatchMass)));
+            disocc = Sat(max(max(wholeDisocc, nearestReveal), max(nearMovingMass, speedMismatchMass)));
         }
         if (compatSum > 0.20)
             prevPeak = peakSum / compatSum;
@@ -550,7 +578,7 @@ void main()
                     float hy = PrepYcc(r).x - hd.x;
                     if (nz < splitZ) { nearN += 1.0; nearMin = min(nearMin, hd.x); nearMax = max(nearMax, hd.x); nearHLo = min(nearHLo, hy); nearHHi = max(nearHHi, hy); }
                     else             { farN  += 1.0; farMin  = min(farMin,  hd.x); farMax  = max(farMax,  hd.x); farHLo  = min(farHLo,  hy); farHHi  = max(farHHi,  hy); }
-                    if (nz >= 0.98 * FarZ) { skyN += 1.0; skyMin = min(skyMin, hd.x); skyMax = max(skyMax, hd.x); skyHLo = min(skyHLo, hy); skyHHi = max(skyHHi, hy); }
+                    if (nz >= 0.98 * LIN_FAR) { skyN += 1.0; skyMin = min(skyMin, hd.x); skyMax = max(skyMax, hd.x); skyHLo = min(skyHLo, hy); skyHHi = max(skyHHi, hy); }
                 }
             }
         }
@@ -565,7 +593,7 @@ void main()
                 float opk = abs(PrepPeak(r));
                 if (nz < splitZ) { outNearN += 1.0; nearMin = min(nearMin, hd.x); nearMax = max(nearMax, hd.x); nearHLo = min(nearHLo, hy); nearHHi = max(nearHHi, hy); nearOutPeak = min(nearOutPeak, opk); }
                 else             { outFarN  += 1.0; farMin  = min(farMin,  hd.x); farMax  = max(farMax,  hd.x); farHLo  = min(farHLo,  hy); farHHi  = max(farHHi,  hy); farOutPeak  = min(farOutPeak,  opk); }
-                if (nz >= 0.98 * FarZ) { outSkyN += 1.0; skyMin = min(skyMin, hd.x); skyMax = max(skyMax, hd.x); skyHLo = min(skyHLo, hy); skyHHi = max(skyHHi, hy); skyOutPeak = min(skyOutPeak, opk); }
+                if (nz >= 0.98 * LIN_FAR) { outSkyN += 1.0; skyMin = min(skyMin, hd.x); skyMax = max(skyMax, hd.x); skyHLo = min(skyHLo, hy); skyHHi = max(skyHHi, hy); skyOutPeak = min(skyOutPeak, opk); }
             }
         }
         float farCommon = (farN >= 3.0 && outFarN >= 2.0) ? max(0.0, max(farMin, -farMax)) : 0.0;
@@ -922,7 +950,7 @@ void main()
         float stillFade = 1.0 - SStep(0.02, 0.12, max(maxSpd3, maxPrevSpd));
         bool solidX = (abs(PrepZ(p + ivec2(-1, 0)) - zSelf) < zTol) || (abs(PrepZ(p + ivec2(1, 0)) - zSelf) < zTol);
         bool solidY = (abs(PrepZ(p + ivec2(0, -1)) - zSelf) < zTol) || (abs(PrepZ(p + ivec2(0, 1)) - zSelf) < zTol);
-        bool solidForeground = (zSelf < 0.98 * FarZ) && ((zSelf - zNear) < zTol) && solidX && solidY;
+        bool solidForeground = (zSelf < 0.98 * LIN_FAR) && ((zSelf - zNear) < zTol) && solidX && solidY;
         if (!solidForeground && (zFar - zNear) > DepthTol * zNear + 0.03)
         {
             float splitZ = sqrt(zNear * zFar);
@@ -941,7 +969,7 @@ void main()
                 }
             }
             bool interleaved = (turnsX >= 1.0 && turnsY >= 1.0) || (max(turnsX, turnsY) >= 2.0) || (turnsD >= 2.0);
-            bool skyThin = (zFar >= 0.98 * FarZ) && ((turnsX + turnsY + turnsD) >= 1.0);
+            bool skyThin = (zFar >= 0.98 * LIN_FAR) && ((turnsX + turnsY + turnsD) >= 1.0);
             if (interleaved || skyThin)
             {
                 staticMix = stillFade;
@@ -1405,6 +1433,7 @@ void main()
     float calmBlend = 1.0;
 
     float maxSamples = FramesN0 * mix(1.0, 2.5, staticMix);
+    vec3 dbgLoss = vec3(0.0); // OpenSO: VISTA_DEBUG == 2 (change, clip, blur history loss)
 
     if (valid && disocc < 0.98 && translucent < 0.98)
     {
@@ -1513,11 +1542,11 @@ void main()
             vec3 lo = mu - gamma * sd - 0.0002;
             vec3 hi = mu + gamma * sd + 0.0002;
 
-            float boundWeight = max(Sat(speedPx / 0.5) * Sat(1.0 - 1.5 * steady) * (1.0 - noiseIncoh),
+            float boundWeight = max(Sat(speedPx / BoundSpeed) * Sat(1.0 - 1.5 * steady) * (1.0 - noiseIncoh),
                                     SStep(0.85, 1.85, changeScore) * SStep(0.55, 0.85, signCoh));
             if (boundWeight > 0.01)
             {
-                vec3 hullMargin = (max9 - min9) * 0.15 + 0.002;
+                vec3 hullMargin = (max9 - min9) * HullMargin + 0.002;
                 lo = mix(lo, max(lo, min9 - hullMargin), boundWeight);
                 hi = mix(hi, min(hi, max9 + hullMargin), boundWeight);
             }
@@ -1546,6 +1575,7 @@ void main()
             float changeRej = SStep(1.35, 3.0, rejChg) * (1.0 - lockHold * 0.85) * 0.90;
             float disoccRej = solidTrailingEdge ? SStep(0.22, 0.72, disocc) : SStep(0.45, 0.92, disocc);
             float instantRej = max(max(translucent, disoccRej), changeRej);
+            dbgLoss = vec3(max(1.0 - changeTrust, changeRej), 1.0 - clipTrust, 1.0 - blurTrust);
             if (instantRej > 0.005)
             {
                 float oldFrames = (1.0 - instantRej) / max(instantRej, 1e-5);
@@ -1631,6 +1661,18 @@ void main()
 
     // OpenSO: gamma-encoded RGBA8 output
     gl_FragData[0] = vec4(LinearToSrgb(Sat(FromAccum(resolved) * PreExposure)), 1.0);
+#ifdef VISTA_DEBUG
+    // OpenSO diagnostic (OPENSO_VISTA_DEBUG=1 or 2), over a dimmed grey image.
+    // 1: red = little history kept (1 - effective mass / FramesN0), green = translucent, blue = disocclusion.
+    // 2: why history is lost: red = change detection (trust + instant rejection), green = colour clip,
+    //    blue = accumulated resampling blur.
+    float dbgLuma = dot(gl_FragData[0].rgb, vec3(0.299, 0.587, 0.114)) * 0.35;
+#if VISTA_DEBUG == 2
+    gl_FragData[0] = vec4(Sat(vec3(dbgLuma) + 0.85 * dbgLoss), 1.0);
+#else
+    gl_FragData[0] = vec4(Sat(vec3(dbgLuma) + 0.85 * vec3(1.0 - Sat(effMass / FramesN0), translucent, disocc)), 1.0);
+#endif
+#endif
     gl_FragData[1] = vec4(resolved, nextM);
     gl_FragData[2] = vec4(nextBlur, lockStrength, nextBias, nextResidual);
 }

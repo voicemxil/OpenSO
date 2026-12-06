@@ -548,12 +548,14 @@ namespace FSO.LotView.Components
                 // stars and sun/moon: velocity alone into the velocity target (their colour is drawn with
                 // BasicEffect below); the prepass technique writes velocity to COLOR0
                 gd.SetRenderTarget(velRT);
+                FSO.Common.Utils.PPXDepthEngine.ApplyRenderViewport(gd);
                 gd.DepthStencilState = DepthStencilState.None;
                 GetCelestialWorlds(tod, sunVector, night, out var cStarW, out var cSunW);
                 bool cStarsOn = GetStarOpacity(outsideColor) * skyboxOpacity > 0;
                 if (cStarsOn) EnsureStarGeo(gd, FinaleUtils.GetStarMultiplier(time));
                 DrawCelestialVelocity(gd, skyVel, view, projJit, projection, jitter, cStarW, cSunW, cStarsOn);
                 gd.SetRenderTargets(savedRTs);
+                FSO.Common.Utils.PPXDepthEngine.ApplyRenderViewport(gd);
                 gd.BlendState = BlendState.AlphaBlend;
                 _prevSkyMVP = domeMVPUnjit;
                 _prevSkyMVPValid = true;

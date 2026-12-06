@@ -101,7 +101,6 @@ namespace FSO.LotView
                     prevVP = Matrix.CreateTranslation(-state.Cameras.ModelTranslation.Value) * prevVP;
                 effect.Parameters["PreviousViewProjection"]?.SetValue(prevVP);
                 effect.Parameters["JitterNDC"]?.SetValue(state.TAAJitter); // un-jitter the velocity pass
-                effect.Parameters["MipBias"]?.SetValue(FSO.Common.Utils.PPXDepthEngine.TAAMipBias); // sharper mips under TAA
             }
             else
             {
@@ -110,6 +109,8 @@ namespace FSO.LotView
 
             effect.Parameters["View"].SetValue(state.View);
             effect.Parameters["Projection"].SetValue(state.Projection);
+            // sharper mips under TAA, on the colour pass as well as the prepass (0 otherwise)
+            effect.Parameters["MipBias"]?.SetValue(FSO.Common.Utils.PPXDepthEngine.TAAMipBias);
 
             var _2d = state._2D;
             var pxOffset = -state.WorldSpace.GetScreenOffset();

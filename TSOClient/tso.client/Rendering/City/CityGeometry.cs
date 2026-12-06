@@ -878,11 +878,14 @@ namespace FSO.Client.Rendering.City
             });
         }
 
+        // OpenSO: anisotropic - roads are seen at grazing angles (the lot-view backdrop, the 3D city), where
+        // trilinear picked a mip by the steepest direction and the lane markings blurred out part-way along.
         public SamplerState RoadSampler = new SamplerState()
         {
             AddressU = TextureAddressMode.Clamp,
             AddressV = TextureAddressMode.Clamp,
-            Filter = TextureFilter.MinLinearMagPointMipLinear
+            Filter = TextureFilter.Anisotropic,
+            MaxAnisotropy = 16
         };
 
         public void DrawAll(GraphicsDevice gd, CityContent content, Effect vs, Effect ps, int vsn, int psn)

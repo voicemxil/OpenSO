@@ -328,31 +328,41 @@ namespace FSO.Vitaboy
         // gate fixes).
         protected Matrix[] PreviousSkelBones;
         private int _PrevBonesTick = int.MinValue; // staleness stamp for the velocity-toggle guard below
+        private const int PrevBonesBase = 50; // Vitaboy.fx PREV_BONES
+        private Matrix[] _BoneUpload; // current + previous pose, uploaded as one array on velocity draws
 
         public void DrawGeometry(Microsoft.Xna.Framework.Graphics.GraphicsDevice device, Effect effect)
         {
             //Effect.CurrentTechnique = Effect.Techniques[0];
             if (SkelBones == null) ReloadSkeleton();
-            effect.Parameters["SkelBindings"].SetValue(SkelBones);
-            // Only the velocity techniques consume PreviousSkelBindings, and only they may UPDATE the
+            // Only the velocity techniques read the previous pose, and only they may UPDATE the
             // snapshot (below) — non-velocity passes must not touch it.
             bool velocityTech = effect.CurrentTechnique.Name.StartsWith("Prepass");
-            var prevParam = effect.Parameters["PreviousSkelBindings"];
-            if (prevParam != null)
+            if (velocityTech && SkelBones.Length <= PrevBonesBase)
             {
                 // Refresh prev = curr (velocity 0) when there's no usable snapshot: first draw, bone-count
                 // change, or a STALE snapshot — velocity draws stopped (TAA/motion blur toggled off) and
                 // resumed later; the frozen old pose would otherwise produce one frame of garbage body
                 // velocity on re-enable. 250ms comfortably exceeds any real frame time (unchecked: TickCount
                 // wraps negative after ~25 days uptime; subtraction stays correct).
-                bool stale = velocityTech && unchecked(Environment.TickCount - _PrevBonesTick) > 250;
+                bool stale = unchecked(Environment.TickCount - _PrevBonesTick) > 250;
                 if (PreviousSkelBones == null || PreviousSkelBones.Length != SkelBones.Length || stale)
                 {
                     if (PreviousSkelBones == null || PreviousSkelBones.Length != SkelBones.Length)
                         PreviousSkelBones = new Matrix[SkelBones.Length];
                     System.Array.Copy(SkelBones, PreviousSkelBones, SkelBones.Length); //no motion
                 }
-                prevParam.SetValue(PreviousSkelBones);
+                // Current pose in [0, n), previous in [PrevBonesBase, PrevBonesBase + n): one shader array
+                // (see Vitaboy.fx SkelBindings for why it must not be two).
+                int n = SkelBones.Length;
+                if (_BoneUpload == null || _BoneUpload.Length != PrevBonesBase + n) _BoneUpload = new Matrix[PrevBonesBase + n];
+                System.Array.Copy(SkelBones, 0, _BoneUpload, 0, n);
+                System.Array.Copy(PreviousSkelBones, 0, _BoneUpload, PrevBonesBase, n);
+                effect.Parameters["SkelBindings"].SetValue(_BoneUpload);
+            }
+            else
+            {
+                effect.Parameters["SkelBindings"].SetValue(SkelBones);
             }
 
             lock (Bindings)

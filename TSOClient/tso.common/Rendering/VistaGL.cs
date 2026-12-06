@@ -48,6 +48,8 @@ namespace FSO.Common.Rendering
         private readonly Tex[] Obs = { new Tex(), new Tex() };
         private readonly Tex Evidence = new Tex(), StageAZ = new Tex(), StageYP = new Tex(), StageVel = new Tex(), StageHD = new Tex();
         private int Current;
+        private bool ObsCarry; // first frame after a render-size change: see vista3.glsl Prep
+        private int LastRenderW, LastRenderH;
         private float PrevJitterX, PrevJitterY;
         private bool Validate = true;
 
@@ -100,6 +102,9 @@ namespace FSO.Common.Rendering
             string header = glsl130
                 ? "#version 130\n#define FETCH(t, p) texelFetch(t, p, 0)\n"
                 : "#version 120\n#extension GL_EXT_gpu_shader4 : require\n#define uint unsigned int\n#define FETCH(t, p) texelFetch2D(t, p, 0)\n";
+            // OPENSO_VISTA_DEBUG=1: the resolve shows what it does per pixel (see VISTA_DEBUG in vista3.glsl)
+            var dbg = Environment.GetEnvironmentVariable("OPENSO_VISTA_DEBUG");
+            if (dbg == "1" || dbg == "2") header += "#define VISTA_DEBUG " + dbg + "\n";
             string source;
             try { source = LoadSource("vista3.glsl"); }
             catch (Exception e) { Status = e.Message; return; }
@@ -167,7 +172,10 @@ namespace FSO.Common.Rendering
         {
             if (_Disposed || !Supported) return false;
             if (f.Color == null || f.Velocity == null || output == null) return false;
-            int rw = f.Color.Width, rh = f.Color.Height;
+            // rendered size vs the size of the textures it sits in (dynamic resolution draws into part of them)
+            int aw = f.Color.Width, ah = f.Color.Height;
+            int rw = f.RenderWidth > 0 ? System.Math.Min(f.RenderWidth, aw) : aw;
+            int rh = f.RenderHeight > 0 ? System.Math.Min(f.RenderHeight, ah) : ah;
             int dw = f.DisplayWidth, dh = f.DisplayHeight;
             if (output.Width != dw || output.Height != dh || rw <= 0 || rh <= 0 || dw <= 0 || dh <= 0) return false;
             uint colorTex = Handle(f.Color), velTex = Handle(f.Velocity), outTex = Handle(output);
@@ -188,7 +196,10 @@ namespace FSO.Common.Rendering
                 // (dynamic resolution) only rebuilds the render-res textures, cleared to "no previous
                 // observation", and accumulation carries on (as VistaD3D11).
                 bool displayResize = HistColor[0].W != dw || HistColor[0].H != dh;
-                bool renderResize = Obs[0].W != rw || Obs[0].H != rh;
+                // Vista's render-res textures follow the input textures' size; the rendered size can change
+                // inside them every frame (dynamic resolution) without reallocating anything
+                bool texResize = Obs[0].W != aw || Obs[0].H != ah;
+                bool renderResize = texResize || LastRenderW != rw || LastRenderH != rh;
                 if (displayResize)
                 {
                     for (int i = 0; i < 2; i++)
@@ -198,19 +209,28 @@ namespace FSO.Common.Rendering
                     }
                     Validate = true;
                 }
+                // keep the history through a dynamic-resolution step (the rebuilt observations are empty)
+                ObsCarry = renderResize && !displayResize && Obs[0].Id != 0;
+                LastRenderW = rw; LastRenderH = rh;
                 if (renderResize)
                 {
+                    // previous observations are on the old render grid: cleared, as a reallocation would
                     for (int i = 0; i < 2; i++)
                     {
-                        Obs[i].Ensure(Gl, rw, rh, GL.RGBA32F, linear: false);
+                        Obs[i].Ensure(Gl, aw, ah, GL.RGBA32F, linear: false);
                         Clear(Obs[i]);
                     }
-                    Evidence.Ensure(Gl, rw, rh, GL.RGBA16F, linear: false);
+                    Evidence.Ensure(Gl, aw, ah, GL.RGBA16F, linear: false);
                     Clear(Evidence);
-                    StageAZ.Ensure(Gl, rw, rh, GL.RGBA32F, linear: false);
-                    StageYP.Ensure(Gl, rw, rh, GL.RGBA32F, linear: false);
-                    StageVel.Ensure(Gl, rw, rh, GL.RG32F, linear: false);
-                    StageHD.Ensure(Gl, rw, rh, GL.RGBA32F, linear: false);
+                }
+                if (texResize)
+                {
+                    // Stage values are colours, velocities and a clamped linear depth: half floats hold them
+                    // (28 bytes per render pixel instead of 56; Apple GPUs especially are bandwidth bound here)
+                    StageAZ.Ensure(Gl, aw, ah, GL.RGBA16F, linear: false);
+                    StageYP.Ensure(Gl, aw, ah, GL.RGBA16F, linear: false);
+                    StageVel.Ensure(Gl, aw, ah, GL.RG16F, linear: false);
+                    StageHD.Ensure(Gl, aw, ah, GL.RGBA16F, linear: false);
                     Validate = true;
                 }
                 bool reset = displayResize || f.Reset;
@@ -297,8 +317,8 @@ namespace FSO.Common.Rendering
             }
             Gl.Viewport(0, 0, vw, vh);
             Gl.UseProgram(pass.Program);
-            pass.SetConstants(Gl, Tuned, rw, rh, dw, dh, f.Jitter.X, f.Jitter.Y, PrevJitterX, PrevJitterY, reset,
-                (float)f.Velocity.Width / rw);
+            pass.SetConstants(Gl, VistaSettings.Live(Tuned), rw, rh, dw, dh, f.Jitter.X, f.Jitter.Y, PrevJitterX, PrevJitterY, reset,
+                (float)f.Velocity.Width / f.Color.Width, ObsCarry); // velocity texels per colour texel
             Gl.Rectf(-1f, -1f, 1f, 1f);
             return null;
         }
@@ -331,7 +351,7 @@ namespace FSO.Common.Rendering
             private static readonly string[] SettingNames =
             {
                 "SigmaMin", "HistorySharpness", "BlurComp", "FramesN0", "DepthTol", "NoiseFloor", "GammaMin", "GammaSteady",
-                "GammaStill", "ClipTrustK", "ResampleBlur", "BlurBudget", "ChangeStrength", "BiasRate", "LockDecay", "EdgeSeed",
+                "GammaStill", "ClipTrustK", "ResampleBlur", "BlurBudget", "ChangeStrength", "BiasRate", "LockDecay", "EdgeSeed", "HullMargin", "BoundSpeed", "StillCap",
             };
             private static readonly FieldInfo[] SettingFields = Array.ConvertAll(SettingNames, n => typeof(VistaSettings).GetField(n));
 
@@ -340,7 +360,7 @@ namespace FSO.Common.Rendering
             private readonly GL Gl;
             private readonly uint Vs, Fs;
             private readonly int URender, UDisplay, UInvRender, UInvDisplay, UJitter, UPrevJitter, UMotion,
-                UPreExposure, UNearZ, UFarZ, UReset, UReactive, UPad0;
+                UPreExposure, UNearZ, UFarZ, UReset, UReactive, UPad0, UObsCarry;
             private readonly int[] USettings = new int[SettingNames.Length];
             private VistaSettings _SettingsSet;
 
@@ -374,6 +394,7 @@ namespace FSO.Common.Rendering
                 UNearZ = gl.GetUniformLocation(Program, "NearZ");
                 UFarZ = gl.GetUniformLocation(Program, "FarZ");
                 UReset = gl.GetUniformLocation(Program, "Reset");
+                UObsCarry = gl.GetUniformLocation(Program, "ObsCarry");
                 UReactive = gl.GetUniformLocation(Program, "ReactiveAmount");
                 UPad0 = gl.GetUniformLocation(Program, "Pad0");
                 for (int i = 0; i < SettingNames.Length; i++) USettings[i] = gl.GetUniformLocation(Program, SettingNames[i]);
@@ -400,7 +421,7 @@ namespace FSO.Common.Rendering
 
             // Vista3Constants, as VistaD3D11 fills them (program must be current)
             public void SetConstants(GL gl, VistaSettings k, int rw, int rh, int dw, int dh,
-                float jx, float jy, float pjx, float pjy, bool reset, float velRatio)
+                float jx, float jy, float pjx, float pjy, bool reset, float velRatio, bool obsCarry)
             {
                 gl.Uniform2i(URender, rw, rh);
                 gl.Uniform2i(UDisplay, dw, dh);
@@ -414,6 +435,7 @@ namespace FSO.Common.Rendering
                 gl.Uniform1f(UNearZ, NEAR_Z);
                 gl.Uniform1f(UFarZ, FAR_Z);
                 gl.Uniform1i(UReset, reset ? 1 : 0);
+                gl.Uniform1f(UObsCarry, obsCarry ? 1f : 0f);
                 gl.Uniform1f(UReactive, 0f); // no reactive mask
                 // velocity grid / colour grid: 1, except under supersampling (colour downsampled to native)
                 gl.Uniform1f(UPad0, velRatio);
@@ -447,7 +469,7 @@ namespace FSO.Common.Rendering
                 gl.GenTextures(1, &id);
                 gl.ActiveTexture(GL.TEXTURE0);
                 gl.BindTexture(GL.TEXTURE_2D, id);
-                uint format = internalFormat == GL.RG32F ? GL.RG : GL.RGBA;
+                uint format = (internalFormat == GL.RG32F || internalFormat == GL.RG16F) ? GL.RG : GL.RGBA;
                 gl.TexImage2D(GL.TEXTURE_2D, 0, (int)internalFormat, w, h, 0, format, GL.FLOAT, null);
                 int filter = (int)(linear ? GL.LINEAR : GL.NEAREST);
                 gl.TexParameteri(GL.TEXTURE_2D, GL.TEXTURE_MIN_FILTER, filter);
@@ -663,7 +685,7 @@ namespace FSO.Common.Rendering
             public const uint TEXTURE_MIN_FILTER = 0x2801, TEXTURE_MAG_FILTER = 0x2800, TEXTURE_WRAP_S = 0x2802, TEXTURE_WRAP_T = 0x2803;
             public const uint TEXTURE_MAX_LEVEL = 0x813D, NEAREST = 0x2600, LINEAR = 0x2601, CLAMP_TO_EDGE = 0x812F;
             public const uint RGBA = 0x1908, RG = 0x8227, FLOAT = 0x1406;
-            public const uint RGBA32F = 0x8814, RGBA16F = 0x881A, RG32F = 0x8230;
+            public const uint RGBA32F = 0x8814, RGBA16F = 0x881A, RG32F = 0x8230, RG16F = 0x822F;
             public const uint CURRENT_PROGRAM = 0x8B8D, VIEWPORT = 0x0BA2, COLOR_CLEAR_VALUE = 0x0C22, COLOR_WRITEMASK = 0x0C23;
             public const uint BLEND = 0x0BE2, DEPTH_TEST = 0x0B71, STENCIL_TEST = 0x0B90, SCISSOR_TEST = 0x0C11, CULL_FACE = 0x0B44;
             public const uint COLOR_BUFFER_BIT = 0x4000;

@@ -45,6 +45,9 @@ cbuffer Vista3Constants : register(b0)
     float ChangeStrength, BiasRate;
     float LockDecay, EdgeSeed;
     float ReactiveAmount, Pad0;
+    float HullMargin, BoundSpeed; // OpenSO: motion bound clamp (0.15 / 0.5 upstream)
+    float StillCap, ObsCarry;     // OpenSO: still-surface rule weight on partially overlapped edge pixels;
+                                  // 1 on the first frame after a render-size change (see PrepCS)
 };
 
 #ifdef VISTA3_OPENSO
@@ -236,6 +239,16 @@ void PrepCS(uint3 tid : SV_DispatchThreadID, uint3 gid : SV_GroupID, uint lane :
     float2 vel = PrepVel[center];
     float curSpd = length(vel);
     float zTol = DepthTol * zSelf + 0.03;
+    // OpenSO: fastest current motion among nearer 3x3 neighbours. When a pan starts suddenly, the
+    // surface that just uncovered this pixel stored zero speed last frame, so the still-surface rule
+    // below could not see it move away and its colour stayed in this pixel's (locked) history.
+    float nearCurSpd = 0.0;
+    [unroll] for (int ny = -1; ny <= 1; ++ny)
+        [unroll] for (int nx = -1; nx <= 1; ++nx)
+        {
+            int ni = center + ny * 12 + nx;
+            if (PrepZ[ni] < zSelf - zTol) nearCurSpd = max(nearCurSpd, length(PrepVel[ni]));
+        }
 
     // 1) Continuous geometric disocclusion + depth-compatible reprojection of
     //    the decaying spatial contrast peak from PrevObs.
@@ -261,6 +274,7 @@ void PrepCS(uint3 tid : SV_DispatchThreadID, uint3 gid : SV_GroupID, uint lane :
         float nearMovingMass = 0.0;
         float speedMismatchMass = 0.0;
         float maxDiffSpd = 0.0;
+        float nearestBw = -1.0, nearestReveal = 0.0; // OpenSO still-surface rule, see below
         float compatSum = 0.0;
         float peakSum = 0.0;
 
@@ -293,7 +307,16 @@ void PrepCS(uint3 tid : SV_DispatchThreadID, uint3 gid : SV_GroupID, uint lane :
             // The pixel-per-frame gates above miss slow movers at high frame rates (a walking Sim
             // under 0.35 px/frame at ~600 fps left a trail on the uncovered background). Engine
             // velocity is rasterised and jitter-free, so still geometry stores exactly zero speed.
-            if (curSpd < 0.02) moveFrac = max(moveFrac, smoothstep(0.015, 0.040, prevSpd));
+            // OpenSO still-surface rule: this pixel is still and the nearer surface it saw last frame moves
+            // now or moved then. A reveal is caught only on the frame it happens, so a real one (the previous
+            // sample NEAREST this pixel was the nearer surface) is a full disocclusion below; partial bilinear
+            // overlap at an edge only decays history (StillCap), keeping its anti-aliasing.
+            if (curSpd < 0.02)
+            {
+                float stillW = smoothstep(0.015, 0.040, max(prevSpd, nearCurSpd));
+                moveFrac = max(moveFrac, StillCap * stillW);
+                if (bw > nearestBw) { nearestBw = bw; nearestReveal = nearFrac * stillW; }
+            }
             nearMovingMass += bw * nearFrac * moveFrac;
 
             if (curSpd > 1.5)
@@ -334,16 +357,20 @@ void PrepCS(uint3 tid : SV_DispatchThreadID, uint3 gid : SV_GroupID, uint lane :
 
         if (validSum < 0.5)
         {
-            disocc = 1.0;
+            // OpenSO: no previous observation. Right after a render-size change (dynamic resolution) the
+            // observations were rebuilt empty: keep the history (ObsCarry) rather than treating the whole
+            // frame as revealed, which reset the image on every resolution step. Change detection and the
+            // clip box still guard that one frame.
+            disocc = ObsCarry > 0.5 ? 0.0 : 1.0;
         }
         else
         {
             float anyMove = max(smoothstep(0.35, 1.05, maxDiffSpd),
                                 smoothstep(0.45 * maxScale, 1.35 * maxScale, max(curSpd, maxPrevSpd)));
             // OpenSO: same still-surface rule for the whole-footprint test (see nearMovingMass above)
-            if (curSpd < 0.02) anyMove = max(anyMove, smoothstep(0.015, 0.040, maxPrevSpd));
+            if (curSpd < 0.02) anyMove = max(anyMove, StillCap * smoothstep(0.015, 0.040, max(maxPrevSpd, nearCurSpd)));
             float wholeDisocc = anyMove * smoothstep(0.85 * zTol, 1.85 * zTol, zSelf - zPrevFar);
-            disocc = saturate(max(wholeDisocc, max(nearMovingMass, speedMismatchMass)));
+            disocc = saturate(max(max(wholeDisocc, nearestReveal), max(nearMovingMass, speedMismatchMass)));
         }
         if (compatSum > 0.20)
             prevPeak = peakSum / compatSum;
@@ -1705,11 +1732,11 @@ void ResolveCS(uint3 tid : SV_DispatchThreadID, uint3 gid : SV_GroupID, uint lan
             // Only bound overshoot on unsteady moving surfaces or strong coherent lighting
             // shifts (keeps steady stationary barcodes, HDR edges & pipes free from dithering;
             // relaxed on incoherent stochastic RT noise so single-frame noise never clips history).
-            float boundWeight = max(saturate(speedPx / 0.5) * saturate(1.0 - 1.5 * steady) * (1.0 - noiseIncoh),
+            float boundWeight = max(saturate(speedPx / BoundSpeed) * saturate(1.0 - 1.5 * steady) * (1.0 - noiseIncoh),
                                     smoothstep(0.85, 1.85, changeScore) * smoothstep(0.55, 0.85, signCoh));
             if (boundWeight > 0.01)
             {
-                float3 hullMargin = (max9 - min9) * 0.15 + 0.002;
+                float3 hullMargin = (max9 - min9) * HullMargin + 0.002;
                 lo = lerp(lo, max(lo, min9 - hullMargin), boundWeight);
                 hi = lerp(hi, min(hi, max9 + hullMargin), boundWeight);
             }

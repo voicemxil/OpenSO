@@ -268,6 +268,60 @@ namespace FSO.LotView
         public LMapBatch Light;
         public Texture2D AmbientLight;
         public Texture2D OutsidePx;
+
+        // OpenSO: lighting uploads without stalls. Overwriting a texture the GPU may still be reading makes
+        // macOS's GL wait for it (10-30 ms per upload, once per lot on an outdoor light change), so each update
+        // goes into a spare and is swapped in; both textures are bound per draw from these fields. Unchanged
+        // data is not uploaded at all.
+        private readonly System.Collections.Generic.List<Texture2D> _AmbientSpares = new System.Collections.Generic.List<Texture2D>();
+        private readonly System.Collections.Generic.List<Texture2D> _OutsideSpares = new System.Collections.Generic.List<Texture2D>();
+        private Color[] _LastAmbient;
+        private Color _LastOutside;
+        private bool _HasLastOutside;
+        private Texture2D _AmbientUploaded, _OutsideUploaded; // what the last data went into (a recreated texture is blank)
+        private const int LightSpares = 2; // with the live texture, three in rotation: one per frame in flight
+
+        public void UploadLighting(Color outside, Color[] roomColors)
+        {
+            if (OutsidePx != null && !(_HasLastOutside && _LastOutside == outside && OutsidePx == _OutsideUploaded))
+            {
+                OutsidePx = Rotate(OutsidePx, _OutsideSpares, new Color[] { outside });
+                _OutsideUploaded = OutsidePx;
+                _LastOutside = outside; _HasLastOutside = true;
+            }
+            if (AmbientLight != null && roomColors != null)
+            {
+                int n = System.Math.Min(roomColors.Length, AmbientLight.Width * AmbientLight.Height);
+                bool same = AmbientLight == _AmbientUploaded && _LastAmbient != null && _LastAmbient.Length == roomColors.Length;
+                if (same) for (int i = 0; i < n; i++) if (_LastAmbient[i] != roomColors[i]) { same = false; break; }
+                if (!same)
+                {
+                    AmbientLight = Rotate(AmbientLight, _AmbientSpares, roomColors);
+                    _AmbientUploaded = AmbientLight;
+                    _LastAmbient = (Color[])roomColors.Clone();
+                }
+            }
+        }
+
+        private Texture2D Rotate(Texture2D live, System.Collections.Generic.List<Texture2D> spares, Color[] data)
+        {
+            // spares made for an older texture (the world swapped it out, e.g. a lighting mode change) are dropped
+            spares.RemoveAll(t => { bool stale = t.IsDisposed || t.Width != live.Width || t.Height != live.Height || t.Format != live.Format; if (stale && !t.IsDisposed) t.Dispose(); return stale; });
+            Texture2D next;
+            if (spares.Count < LightSpares) next = new Texture2D(live.GraphicsDevice, live.Width, live.Height, false, live.Format);
+            else { next = spares[0]; spares.RemoveAt(0); }
+            next.SetData(data);
+            spares.Add(live);
+            return next;
+        }
+
+        public void DisposeLightingSpares()
+        {
+            foreach (var t in _AmbientSpares) t.Dispose();
+            foreach (var t in _OutsideSpares) t.Dispose();
+            _AmbientSpares.Clear(); _OutsideSpares.Clear();
+            _LastAmbient = null; _HasLastOutside = false;
+        }
         public GPURoomMaps Rooms;
         public Color OutsideColor; //temporary to give this to terrain component. in future it will use ambient light texture
         public bool DynamicCutaway;
@@ -464,9 +518,11 @@ namespace FSO.LotView
             //pos *= new Vector2(FSOEnvironment.DPIScaleFactor);
             var sPos = new Vector3(pos, 0);
 
-            var p1 = Device.Viewport.Unproject(sPos, Projection, View, Matrix.Identity);
+            // OpenSO: un-jittered, or the TAA jitter moves the picked point every frame (a held object
+            // that isn't snapped to a tile follows that point, and visibly shook with it).
+            var p1 = Device.Viewport.Unproject(sPos, ProjectionUnjittered, View, Matrix.Identity);
             sPos.Z = 1;
-            var p2 = Device.Viewport.Unproject(sPos, Projection, View, Matrix.Identity);
+            var p2 = Device.Viewport.Unproject(sPos, ProjectionUnjittered, View, Matrix.Identity);
             var dir = p2 - p1;
             dir.Normalize();
             var ray = new Ray(p1, p2 - p1);

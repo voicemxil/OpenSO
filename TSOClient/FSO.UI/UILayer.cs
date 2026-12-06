@@ -505,6 +505,7 @@ namespace FSO.Client.UI
             if (TooltipProperties.UpdateDead) TooltipProperties.Show = false;
             if (Tooltip != null && TooltipProperties.Show) DrawTooltip(SBatch, TooltipProperties.Position, TooltipProperties.Opacity, TooltipProperties.Color);
             TooltipProperties.UpdateDead = true;
+            PerfOverlay.Draw(SBatch); // OpenSO: graphics debug overlay, on top of everything
         }
 
         public void DrawTooltip(SpriteBatch batch, Vector2 position, float opacity, Color color)
