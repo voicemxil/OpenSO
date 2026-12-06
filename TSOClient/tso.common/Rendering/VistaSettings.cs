@@ -27,9 +27,55 @@ namespace FSO.Common.Rendering
         public static VistaSettings Load()
         {
             var s = new VistaSettings();
-            var env = Environment.GetEnvironmentVariable("OPENSO_VISTA");
-            if (string.IsNullOrWhiteSpace(env)) return s;
-            foreach (var part in env.Split(new[] { ';', ',' }, StringSplitOptions.RemoveEmptyEntries))
+            Apply(s, Environment.GetEnvironmentVariable("OPENSO_VISTA"));
+            return s;
+        }
+
+        // Live tuning: OPENSO_VISTA_FILE names a text file in the OPENSO_VISTA format (one or more
+        // Name=value, separated by ';', ',' or new lines). It is re-read when it changes, on top of
+        // the defaults and OPENSO_VISTA, so values can be tuned while watching the game.
+        private static readonly string TuningFile = Environment.GetEnvironmentVariable("OPENSO_VISTA_FILE");
+        private static VistaSettings _Live;
+        private static DateTime _LiveStamp;
+        private static long _LiveCheckedAt;
+
+        /// <summary>
+        /// The settings to use this frame: <paramref name="loaded"/>, or with OPENSO_VISTA_FILE set, the
+        /// file's latest values (checked twice a second). A new object whenever the values change.
+        /// </summary>
+        public static VistaSettings Live(VistaSettings loaded)
+        {
+            if (string.IsNullOrEmpty(TuningFile)) return loaded;
+            long now = Environment.TickCount64;
+            if (_Live != null && now - _LiveCheckedAt < 500) return _Live;
+            _LiveCheckedAt = now;
+            try
+            {
+                var stamp = System.IO.File.Exists(TuningFile) ? System.IO.File.GetLastWriteTimeUtc(TuningFile) : DateTime.MinValue;
+                if (_Live == null || stamp != _LiveStamp)
+                {
+                    _LiveStamp = stamp;
+                    var s = Load();
+                    if (stamp != DateTime.MinValue)
+                    {
+                        Console.WriteLine("Vista V3 tuning: reloading " + TuningFile);
+                        Apply(s, System.IO.File.ReadAllText(TuningFile));
+                    }
+                    _Live = s;
+                }
+            }
+            catch (Exception e)
+            {
+                Console.WriteLine("Vista V3 tuning: could not read " + TuningFile + ": " + e.Message);
+                _Live = _Live ?? loaded;
+            }
+            return _Live;
+        }
+
+        private static void Apply(VistaSettings s, string text)
+        {
+            if (string.IsNullOrWhiteSpace(text)) return;
+            foreach (var part in text.Split(new[] { ';', ',', '\n', '\r' }, StringSplitOptions.RemoveEmptyEntries))
             {
                 var kv = part.Split('=');
                 if (kv.Length != 2) continue;
@@ -41,7 +87,6 @@ namespace FSO.Common.Rendering
                     Console.WriteLine($"Vista V3 tuning: {field.Name} = {value}");
                 }
             }
-            return s;
         }
     }
 }

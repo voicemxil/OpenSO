@@ -297,7 +297,7 @@ namespace FSO.Common.Rendering
             }
             Gl.Viewport(0, 0, vw, vh);
             Gl.UseProgram(pass.Program);
-            pass.SetConstants(Gl, Tuned, rw, rh, dw, dh, f.Jitter.X, f.Jitter.Y, PrevJitterX, PrevJitterY, reset,
+            pass.SetConstants(Gl, VistaSettings.Live(Tuned), rw, rh, dw, dh, f.Jitter.X, f.Jitter.Y, PrevJitterX, PrevJitterY, reset,
                 (float)f.Velocity.Width / rw);
             Gl.Rectf(-1f, -1f, 1f, 1f);
             return null;
