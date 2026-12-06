@@ -3,6 +3,9 @@
 // gather4 isn't guaranteed on ps_3_0/ps_4_0, so the 12-/5-tap kernels sample individually; arithmetic unchanged.
 
 float2 SourceSize;   // (1/srcW, 1/srcH) — inverse source texel size
+// OpenSO: used fraction of the source (EASU / sharp bilinear). Under dynamic resolution the scene fills only
+// the top-left part of its target; FSR's input viewport is then smaller than the input texture.
+float2 InputUVScale = float2(1, 1);
 float  Sharpness;    // RCAS strength 0..1 (FSR con.x; 0 = none)
 
 texture tex : Diffuse;
@@ -79,7 +82,7 @@ float4 EASU_PS(VSOut input) : COLOR0
 {
     float2 rcpIn = SourceSize;        // 1/srcSize
     float2 inSize = 1.0 / SourceSize;
-    float2 pp = input.Coord * inSize - 0.5; // source pixel space (input viewport == input size)
+    float2 pp = input.Coord * InputUVScale * inSize - 0.5; // source pixel space (input viewport = used part)
     float2 fp = floor(pp);
     float2 pf = pp - fp;              // fractional position within the 'f' texel
     float2 b0 = (fp + 0.5) * rcpIn;   // UV of 'f' texel center
@@ -224,7 +227,7 @@ float SharpScale; // output/source size ratio (>= 1); at 1 this degenerates to p
 
 float4 SharpBilinear_PS(VSOut input) : COLOR0
 {
-    float2 texel = input.Coord / SourceSize;                   // source texel coordinates
+    float2 texel = input.Coord * InputUVScale / SourceSize;    // source texel coordinates (used part)
     float2 b = floor(texel - 0.5) + 0.5;                       // base texel centre
     float2 f = texel - b;                                      // [0,1) interpolation fraction
     float2 s = clamp((f - 0.5) * SharpScale + 0.5, 0.0, 1.0);  // sharpened fraction

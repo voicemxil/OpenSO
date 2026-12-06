@@ -49,6 +49,7 @@ namespace FSO.Common.Rendering
         private readonly Tex Evidence = new Tex(), StageAZ = new Tex(), StageYP = new Tex(), StageVel = new Tex(), StageHD = new Tex();
         private int Current;
         private bool ObsCarry; // first frame after a render-size change: see vista3.glsl Prep
+        private int LastRenderW, LastRenderH;
         private float PrevJitterX, PrevJitterY;
         private bool Validate = true;
 
@@ -171,7 +172,10 @@ namespace FSO.Common.Rendering
         {
             if (_Disposed || !Supported) return false;
             if (f.Color == null || f.Velocity == null || output == null) return false;
-            int rw = f.Color.Width, rh = f.Color.Height;
+            // rendered size vs the size of the textures it sits in (dynamic resolution draws into part of them)
+            int aw = f.Color.Width, ah = f.Color.Height;
+            int rw = f.RenderWidth > 0 ? System.Math.Min(f.RenderWidth, aw) : aw;
+            int rh = f.RenderHeight > 0 ? System.Math.Min(f.RenderHeight, ah) : ah;
             int dw = f.DisplayWidth, dh = f.DisplayHeight;
             if (output.Width != dw || output.Height != dh || rw <= 0 || rh <= 0 || dw <= 0 || dh <= 0) return false;
             uint colorTex = Handle(f.Color), velTex = Handle(f.Velocity), outTex = Handle(output);
@@ -192,7 +196,10 @@ namespace FSO.Common.Rendering
                 // (dynamic resolution) only rebuilds the render-res textures, cleared to "no previous
                 // observation", and accumulation carries on (as VistaD3D11).
                 bool displayResize = HistColor[0].W != dw || HistColor[0].H != dh;
-                bool renderResize = Obs[0].W != rw || Obs[0].H != rh;
+                // Vista's render-res textures follow the input textures' size; the rendered size can change
+                // inside them every frame (dynamic resolution) without reallocating anything
+                bool texResize = Obs[0].W != aw || Obs[0].H != ah;
+                bool renderResize = texResize || LastRenderW != rw || LastRenderH != rh;
                 if (displayResize)
                 {
                     for (int i = 0; i < 2; i++)
@@ -204,21 +211,26 @@ namespace FSO.Common.Rendering
                 }
                 // keep the history through a dynamic-resolution step (the rebuilt observations are empty)
                 ObsCarry = renderResize && !displayResize && Obs[0].Id != 0;
+                LastRenderW = rw; LastRenderH = rh;
                 if (renderResize)
                 {
+                    // previous observations are on the old render grid: cleared, as a reallocation would
                     for (int i = 0; i < 2; i++)
                     {
-                        Obs[i].Ensure(Gl, rw, rh, GL.RGBA32F, linear: false);
+                        Obs[i].Ensure(Gl, aw, ah, GL.RGBA32F, linear: false);
                         Clear(Obs[i]);
                     }
-                    Evidence.Ensure(Gl, rw, rh, GL.RGBA16F, linear: false);
+                    Evidence.Ensure(Gl, aw, ah, GL.RGBA16F, linear: false);
                     Clear(Evidence);
+                }
+                if (texResize)
+                {
                     // Stage values are colours, velocities and a clamped linear depth: half floats hold them
                     // (28 bytes per render pixel instead of 56; Apple GPUs especially are bandwidth bound here)
-                    StageAZ.Ensure(Gl, rw, rh, GL.RGBA16F, linear: false);
-                    StageYP.Ensure(Gl, rw, rh, GL.RGBA16F, linear: false);
-                    StageVel.Ensure(Gl, rw, rh, GL.RG16F, linear: false);
-                    StageHD.Ensure(Gl, rw, rh, GL.RGBA16F, linear: false);
+                    StageAZ.Ensure(Gl, aw, ah, GL.RGBA16F, linear: false);
+                    StageYP.Ensure(Gl, aw, ah, GL.RGBA16F, linear: false);
+                    StageVel.Ensure(Gl, aw, ah, GL.RG16F, linear: false);
+                    StageHD.Ensure(Gl, aw, ah, GL.RGBA16F, linear: false);
                     Validate = true;
                 }
                 bool reset = displayResize || f.Reset;
@@ -306,7 +318,7 @@ namespace FSO.Common.Rendering
             Gl.Viewport(0, 0, vw, vh);
             Gl.UseProgram(pass.Program);
             pass.SetConstants(Gl, VistaSettings.Live(Tuned), rw, rh, dw, dh, f.Jitter.X, f.Jitter.Y, PrevJitterX, PrevJitterY, reset,
-                (float)f.Velocity.Width / rw, ObsCarry);
+                (float)f.Velocity.Width / f.Color.Width, ObsCarry); // velocity texels per colour texel
             Gl.Rectf(-1f, -1f, 1f, 1f);
             return null;
         }

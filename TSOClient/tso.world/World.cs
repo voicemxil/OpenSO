@@ -720,9 +720,11 @@ namespace FSO.LotView
                 var r2 = FSO.Common.Utils.R2Jitter.SampleHalton(State.TAAFrameIndex++, FSO.Common.Utils.PPXDepthEngine.SSAA);
                 float hx = r2.X; // [-0.5, +0.5)
                 float hy = r2.Y;
+                // the rendered size: under dynamic resolution only part of the backbuffer is drawn
                 var bb = FSO.Common.Utils.PPXDepthEngine.GetBackbuffer();
-                int w = bb?.Width ?? device.Viewport.Width;
-                int h = bb?.Height ?? device.Viewport.Height;
+                var rs = FSO.Common.Utils.PPXDepthEngine.RenderSize;
+                int w = bb != null ? rs.X : device.Viewport.Width;
+                int h = bb != null ? rs.Y : device.Viewport.Height;
                 // jitter must be ±0.5px of the grid TAA resolves on: at SSAA>1 TAA runs at native res
                 // after the downsample, so scale up by SSAA
                 float jscale = System.Math.Max(1f, FSO.Common.Utils.PPXDepthEngine.SSAA);
@@ -1283,6 +1285,7 @@ namespace FSO.LotView
             float outScale = (taaOn && cfg.OutputScale > 0f && cfg.OutputScale < 0.999f) ? cfg.OutputScale : 1f;
             // dynamic resolution: a multiplier on the user's render scale (1 when off), floored against the output
             // (no temporal upscale: the render scale IS the output, so the floor is half of it)
+            float userScale = scale;
             scale = PPXDepthEngine.ApplyDynamicScale(scale, taaOn ? outScale : scale);
             _AppliedDynamicScale = PPXDepthEngine.DynamicScale;
             PPXDepthEngine.OutputScale = outScale;
@@ -1364,7 +1367,14 @@ namespace FSO.LotView
             else RCASSharpen.OverrideAmount = null;
             PPXDepthEngine.SharpenFunc = (sharpen || autoSharpen) ? RCASSharpen.Draw : null;
 
-            if (lastm != PPXDepthEngine.MSAA || lasts != PPXDepthEngine.SSAA) PPXDepthEngine.InitScreenTargets();
+            // Dynamic resolution renders into part of targets allocated for the user's render scale, so a
+            // step costs no reallocation (see PPXDepthEngine.AllocScale) - where every reader of those targets
+            // handles a partial one: Vista as the upscaler (render size passed separately), motion blur. AO
+            // and render-res spatial AA still read them whole, so those keep sizing the targets to the scale.
+            bool subRect = vista && !aoOn && postFn == null && userScale <= outScale + 0.001f
+                && FSOEnvironment.Enable3D && State.CameraMode == CameraRenderMode._3D;
+            PPXDepthEngine.AllocScale = subRect ? userScale : 0f;
+            if (lastm != PPXDepthEngine.MSAA || PPXDepthEngine.ScreenTargetsStale()) PPXDepthEngine.InitScreenTargets();
 
             // SSAO (Scalable Ambient Obscurance, SSAO.fx/AOPass.cs): aoOn decided above (it strips MSAA).
             // The velocity predicate below includes it so the G-buffer allocates at the right precision
@@ -1435,6 +1445,7 @@ namespace FSO.LotView
             // All backends: see ChangeAAMode — TAALite (GL) is upscale-general now.
             // temporal AA upscales to the output whenever the input is below it (mirrors ChangeAAMode)
             float outScale = (cityTaaOn && cfg.OutputScale > 0f && cfg.OutputScale < 0.999f) ? cfg.OutputScale : 1f;
+            float cityUserScale = scale;
             scale = PPXDepthEngine.ApplyDynamicScale(scale, cityTaaOn ? outScale : scale); // dynamic resolution (1 when off)
             PPXDepthEngine.OutputScale = outScale;
             PPXDepthEngine.TAAUEnabled = cityTaaOn;
@@ -1470,13 +1481,14 @@ namespace FSO.LotView
 
             PPXDepthEngine.WithOpacity = false; //3D scene is opaque; no per-pixel opacity blend on resolve.
 
+            // dynamic resolution into part of the targets, as ChangeAAMode (no AO in the city)
+            bool citySubRect = vista && postFn == null && cityUserScale <= outScale + 0.001f;
+            PPXDepthEngine.AllocScale = citySubRect ? cityUserScale : 0f;
             // re-allocate shared targets only on a real change - InitScreenTargets is expensive
             int w = gd.Viewport.Width, h = gd.Viewport.Height;
             var bb = PPXDepthEngine.GetBackbuffer();
-            int wantW = System.Math.Max(1, (int)System.Math.Round(scale * w));
-            int wantH = System.Math.Max(1, (int)System.Math.Round(scale * h));
-            if (takeover || bb == null || _CityLastMSAA != msaa || _CityLastSSAA != scale || _CityLastW != w || _CityLastH != h
-                || bb.Width != wantW || bb.Height != wantH)
+            if (takeover || bb == null || _CityLastMSAA != msaa || (!citySubRect && _CityLastSSAA != scale) || _CityLastW != w || _CityLastH != h
+                || PPXDepthEngine.ScreenTargetsStale())
             {
                 PPXDepthEngine.InitScreenTargets();
                 _CityLastMSAA = msaa; _CityLastSSAA = scale; _CityLastW = w; _CityLastH = h;

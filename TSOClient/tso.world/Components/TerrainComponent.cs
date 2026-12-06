@@ -64,6 +64,32 @@ namespace FSO.LotView.Components
         private bool GridAsTexture;
         private Texture2D GridTex;
 
+        // OpenSO: the dashed grid seen at a grazing angle. Plain trilinear picks the mip by the steepest
+        // direction, so the thin dashes averaged away into a blur part-way across the lot (sooner the lower
+        // the render resolution). Anisotropic filtering keeps them along the view direction, and the grid
+        // takes the temporal upscaler's mip bias like the rest of the scene.
+        private static SamplerState _GridSampler;
+        private static float _GridSamplerBias = float.NaN;
+        private static SamplerState GridSampler()
+        {
+            float bias = FSO.Common.Utils.PPXDepthEngine.TAAMipBias;
+            if (_GridSampler == null || _GridSamplerBias != bias)
+            {
+                _GridSampler?.Dispose();
+                _GridSampler = new SamplerState
+                {
+                    Filter = TextureFilter.Anisotropic,
+                    MaxAnisotropy = 16,
+                    AddressU = TextureAddressMode.Wrap,
+                    AddressV = TextureAddressMode.Wrap,
+                    AddressW = TextureAddressMode.Wrap,
+                    MipMapLevelOfDetailBias = bias,
+                };
+                _GridSamplerBias = bias;
+            }
+            return _GridSampler;
+        }
+
         public TerrainComponent(Rectangle size, Blueprint blueprint) {
             this.Size = size;
             this.Effect = WorldContent.GrassEffect;
@@ -605,6 +631,7 @@ namespace FSO.LotView.Components
                     if (rts.Length > 1)
                     {
                         device.SetRenderTarget((RenderTarget2D)rts[0].RenderTarget);
+                        FSO.Common.Utils.PPXDepthEngine.ApplyRenderViewport(device);
                     }
                 }
                 var depth = device.DepthStencilState;
@@ -641,6 +668,7 @@ namespace FSO.LotView.Components
                     if (FSOEnvironment.UseMRT)
                     {
                         device.SetRenderTargets(rts);
+                        FSO.Common.Utils.PPXDepthEngine.ApplyRenderViewport(device);
                     }
                     device.DepthStencilState = depth;
                 }
@@ -654,6 +682,7 @@ namespace FSO.LotView.Components
                         if (rts.Length > 1)
                         {
                             device.SetRenderTarget((RenderTarget2D)rts[0].RenderTarget);
+                        FSO.Common.Utils.PPXDepthEngine.ApplyRenderViewport(device);
                         }
                     }
 
@@ -682,7 +711,7 @@ namespace FSO.LotView.Components
                             //the dashed tile texture repeats across the whole lot, so unit 0 must wrap. The GL
                             //backend does not apply the effect's declared sampler state, and without floors no
                             //earlier pass has left a wrap sampler bound (same idiom as DrawFloor's CustomWrap).
-                            device.SamplerStates[0] = SamplerState.LinearWrap;
+                            device.SamplerStates[0] = GridSampler();
                             device.DrawIndexedPrimitives(PrimitiveType.TriangleList, 0, 0, TGridPrimitives);
                         }
 
@@ -693,7 +722,7 @@ namespace FSO.LotView.Components
                             new Vector4(0.0f, 0.0f, 0.0f, 0.8f);
                         device.Indices = GridIndexBuffer;
                         pass.Apply();
-                        device.SamplerStates[0] = SamplerState.LinearWrap;
+                        device.SamplerStates[0] = GridSampler();
                         device.DrawIndexedPrimitives(PrimitiveType.TriangleList, 0, 0, GridPrimitives);
                     }
                     else
@@ -721,6 +750,7 @@ namespace FSO.LotView.Components
                     if (FSOEnvironment.UseMRT && rts != null)
                     {
                         device.SetRenderTargets(rts);
+                        FSO.Common.Utils.PPXDepthEngine.ApplyRenderViewport(device);
                     }
                 }
             });

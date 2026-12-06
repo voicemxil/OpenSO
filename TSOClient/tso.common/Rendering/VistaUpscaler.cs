@@ -15,6 +15,11 @@ namespace FSO.Common.Rendering
         public Texture2D Color;
         public Texture2D Velocity;
         public int DisplayWidth, DisplayHeight;
+        /// <summary>
+        /// The rendered size, when the scene only fills the top-left part of Color/Velocity (dynamic
+        /// resolution into fixed targets, the FSR 2 "render size" vs "max render size"). 0 = their size.
+        /// </summary>
+        public int RenderWidth, RenderHeight;
         /// <summary>Sub-pixel jitter in render pixels, FSR convention (projection += 2jx/W, -2jy/H).</summary>
         public Vector2 Jitter;
         /// <summary>World units that velocity.b = 1 stands for (the velocity pass's far plane).</summary>

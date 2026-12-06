@@ -44,6 +44,7 @@ namespace FSO.Windows.Rendering.Vista
         private readonly Tex[] Obs = { new Tex(), new Tex() };
         private readonly Tex Evidence = new Tex(), Result = new Tex();
         private int Current;
+        private int LastRenderW, LastRenderH;
         private float PrevJitterX, PrevJitterY;
 
         // per-pass GPU timing, only with OPENSO_GFXSTATS set (a [vista] line next to the [gfx] ones)
@@ -140,7 +141,10 @@ namespace FSO.Windows.Rendering.Vista
             }
             if (f.Color == null || f.Velocity == null || output == null) return false;
 
-            int rw = f.Color.Width, rh = f.Color.Height;
+            // rendered size vs the size of the textures it sits in (dynamic resolution draws into part of them)
+            int aw = f.Color.Width, ah = f.Color.Height;
+            int rw = f.RenderWidth > 0 ? System.Math.Min(f.RenderWidth, aw) : aw;
+            int rh = f.RenderHeight > 0 ? System.Math.Min(f.RenderHeight, ah) : ah;
             int dw = f.DisplayWidth, dh = f.DisplayHeight;
             if (output.Width != dw || output.Height != dh || rw <= 0 || rh <= 0 || dw <= 0 || dh <= 0) return false;
 
@@ -156,9 +160,12 @@ namespace FSO.Windows.Rendering.Vista
                 // display grid and is sampled by UV, so only the render-res observation/evidence textures
                 // are rebuilt, cleared to "no previous observation" (valid bit 0), and accumulation carries on.
                 bool displayResize = HistColor[0].W != dw || HistColor[0].H != dh;
-                bool renderResize = Obs[0].W != rw || Obs[0].H != rh;
+                // Vista's render-res textures follow the input textures' size; the rendered size can change
+                // inside them every frame (dynamic resolution) without reallocating anything
+                bool renderResize = Obs[0].W != aw || Obs[0].H != ah || LastRenderW != rw || LastRenderH != rh;
                 // keep the history through a dynamic-resolution step (the rebuilt observations are empty)
                 bool obsCarry = renderResize && !displayResize && Obs[0].W > 0;
+                LastRenderW = rw; LastRenderH = rh;
                 if (displayResize)
                 {
                     for (int i = 0; i < 2; i++)
@@ -172,10 +179,10 @@ namespace FSO.Windows.Rendering.Vista
                 {
                     for (int i = 0; i < 2; i++)
                     {
-                        Obs[i].Ensure(Device, rw, rh, DXGI.Format.R32G32_UInt);
+                        Obs[i].Ensure(Device, aw, ah, DXGI.Format.R32G32_UInt);
                         Context.ClearUnorderedAccessView(Obs[i].UAV, new SharpDX.Mathematics.Interop.RawInt4(0, 0, 0, 0));
                     }
-                    Evidence.Ensure(Device, rw, rh, DXGI.Format.R16G16B16A16_Float);
+                    Evidence.Ensure(Device, aw, ah, DXGI.Format.R16G16B16A16_Float);
                     Context.ClearUnorderedAccessView(Evidence.UAV, new SharpDX.Mathematics.Interop.RawVector4(0, 0, 0, 0));
                 }
                 bool reset = displayResize || f.Reset;
@@ -205,7 +212,7 @@ namespace FSO.Windows.Rendering.Vista
                 k.ObsCarry = obsCarry ? 1f : 0f;
                 k.ReactiveAmount = 0f; // no reactive mask
                 // velocity grid / colour grid: 1, except under supersampling (colour downsampled to native)
-                k.Pad0 = (float)f.Velocity.Width / rw;
+                k.Pad0 = (float)f.Velocity.Width / aw; // velocity texels per colour texel
                 Context.UpdateSubresource(ref k, VistaCB);
                 PrevJitterX = f.Jitter.X; PrevJitterY = f.Jitter.Y;
 

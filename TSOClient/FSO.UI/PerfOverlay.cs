@@ -63,10 +63,11 @@ namespace FSO.Client.UI
             var output = PPXDepthEngine.ChainSize();
             // Without temporal upscaling there is no separate output stage: the scene renders at the output
             // resolution setting and the spatial upscaler takes it straight to the window.
-            if (!PPXDepthEngine.TAAUEnabled && bb != null) output = new Point(bb.Width, bb.Height);
+            var rendered = PPXDepthEngine.RenderSize; // under dynamic resolution, the used part of the targets
+            if (!PPXDepthEngine.TAAUEnabled && bb != null) output = rendered;
             var window = PPXDepthEngine.ScreenSize();
             if (bb != null)
-                lines.Add($"Render  {bb.Width}x{bb.Height}  ({Pct(bb.Height, output.Y)} of output)");
+                lines.Add($"Render  {rendered.X}x{rendered.Y}  ({Pct(rendered.Y, output.Y)} of output)");
             lines.Add($"Output  {output.X}x{output.Y}  ({Pct(output.Y, window.Y)} of window)");
             lines.Add($"Window  {window.X}x{window.Y}");
             if (DynamicResolution.Enabled)

@@ -66,14 +66,18 @@ namespace FSO.LotView.Utils
 
             EnsureOutput(gd, dw, dh);
             var j = PPXDepthEngine.TAAJitterNDC;
+            // the rendered part of src (all of it unless dynamic resolution draws into part of the targets)
+            var rs = (src == PPXDepthEngine.GetBackbuffer()) ? PPXDepthEngine.RenderSize : new Point(src.Width, src.Height);
             var frame = new VistaFrame
             {
                 Color = src,
                 Velocity = velocity,
                 DisplayWidth = dw,
                 DisplayHeight = dh,
+                RenderWidth = rs.X,
+                RenderHeight = rs.Y,
                 // NDC translation -> render pixels, FSR convention (projection += 2jx/W, -2jy/H)
-                Jitter = new Vector2(j.X * src.Width * 0.5f, -j.Y * src.Height * 0.5f),
+                Jitter = new Vector2(j.X * rs.X * 0.5f, -j.Y * rs.Y * 0.5f),
                 VelocityDepthScale = VELOCITY_DEPTH_SCALE,
                 Reset = reset,
             };
@@ -98,6 +102,24 @@ namespace FSO.LotView.Utils
 
         private static void PassThrough(GraphicsDevice gd, RenderTarget2D src)
         {
+            if (src == PPXDepthEngine.GetBackbuffer() && PPXDepthEngine.RenderRectActive)
+            {
+                // the scene fills only part of src (dynamic resolution): later stages read their input whole,
+                // so stretch the used part over a full-size copy (or straight onto the bound target)
+                var used = PPXDepthEngine.RenderSize;
+                var vp = gd.Viewport;
+                if (PPXDepthEngine.TAASkipFinalBlit)
+                {
+                    var bound = gd.GetRenderTargets();
+                    EnsureOutput(gd, vp.Width, vp.Height);
+                    gd.SetRenderTarget(Output);
+                    Blit(gd, src, new Rectangle(0, 0, used.X, used.Y));
+                    gd.SetRenderTargets(bound);
+                    PPXDepthEngine.TAAOutput = Output;
+                }
+                else Blit(gd, src, new Rectangle(0, 0, used.X, used.Y));
+                return;
+            }
             if (PPXDepthEngine.TAASkipFinalBlit)
             {
                 // hand the raw frame on; later stages sample by UV, so a render-res frame still fills the screen
@@ -107,7 +129,7 @@ namespace FSO.LotView.Utils
             Blit(gd, src);
         }
 
-        private static void Blit(GraphicsDevice gd, Texture2D tex)
+        private static void Blit(GraphicsDevice gd, Texture2D tex, Rectangle? source = null)
         {
             if (_BlitSB == null || _BlitSB.GraphicsDevice != gd)
             {
@@ -116,7 +138,7 @@ namespace FSO.LotView.Utils
             }
             gd.BlendState = BlendState.Opaque;
             _BlitSB.Begin(blendState: BlendState.Opaque, samplerState: SamplerState.LinearClamp);
-            _BlitSB.Draw(tex, new Rectangle(0, 0, gd.Viewport.Width, gd.Viewport.Height), Color.White);
+            _BlitSB.Draw(tex, new Rectangle(0, 0, gd.Viewport.Width, gd.Viewport.Height), source, Color.White);
             _BlitSB.End();
         }
 

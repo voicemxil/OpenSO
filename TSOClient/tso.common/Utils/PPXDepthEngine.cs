@@ -151,6 +151,82 @@ namespace FSO.Common.Utils
             ActiveDepth = null;
         }
 
+        // ---- Dynamic resolution without reallocation (the FSR 2 / DLSS "max render size" model) ----
+        // AllocScale > 0: the render-size targets (scene colour, velocity, normals, motion-blur tiles) are
+        // allocated for that render scale, and SSAA (the scale actually rendered, after dynamic resolution)
+        // only picks the top-left rectangle of them that the scene draws into. Every bind of a scene target
+        // re-applies that viewport (ApplyRenderViewport), the temporal resolve is told the render size
+        // separately from the texture size, and the passes that read these targets by UV scale to the used
+        // part. World sets it only for pipelines whose readers handle a partial target; 0 = sized to SSAA.
+        public static float AllocScale = 0f;
+
+        // the screen size the scene targets were last allocated for. RenderSize uses it because the live
+        // viewport is the post chain's target (or the scene rectangle) for much of the frame
+        private static Point _AllocScreen;
+
+        private static Point SizeForScale(float scale, bool live = true)
+        {
+            var screen = (live || _AllocScreen.X <= 0) ? ScreenSize() : _AllocScreen;
+            return new Point(System.Math.Max(1, (int)System.Math.Round(scale * screen.X)),
+                             System.Math.Max(1, (int)System.Math.Round(scale * screen.Y)));
+        }
+
+        private static Point AllocSize() => SizeForScale(AllocScale > 0f ? System.Math.Max(AllocScale, SSAA) : SSAA);
+
+        /// <summary>True when the scene targets don't match the size they should be allocated at.</summary>
+        public static bool ScreenTargetsStale()
+        {
+            if (Backbuffer == null) return true;
+            var a = AllocSize();
+            return a.X != Backbuffer.Width || a.Y != Backbuffer.Height;
+        }
+
+        /// <summary>The size the scene is rendered at this frame: the backbuffer, or its used rectangle.</summary>
+        public static Point RenderSize
+        {
+            get
+            {
+                if (Backbuffer == null) return SizeForScale(SSAA);
+                var r = SizeForScale(SSAA, live: false);
+                return new Point(System.Math.Min(r.X, Backbuffer.Width), System.Math.Min(r.Y, Backbuffer.Height));
+            }
+        }
+
+        /// <summary>The scene only fills part of its targets this frame.</summary>
+        public static bool RenderRectActive
+        {
+            get
+            {
+                if (Backbuffer == null) return false;
+                var r = RenderSize;
+                return r.X != Backbuffer.Width || r.Y != Backbuffer.Height;
+            }
+        }
+
+        /// <summary>Used fraction of the render-size targets, for passes that read them by UV.</summary>
+        public static Vector2 RenderUVScale
+        {
+            get
+            {
+                if (Backbuffer == null) return Vector2.One;
+                var r = RenderSize;
+                return new Vector2((float)r.X / Backbuffer.Width, (float)r.Y / Backbuffer.Height);
+            }
+        }
+
+        /// <summary>
+        /// After binding targets: if they are the render-size scene targets and the scene only fills part
+        /// of them, restrict drawing to that rectangle (MonoGame resets the viewport on every bind).
+        /// </summary>
+        public static void ApplyRenderViewport(GraphicsDevice gd)
+        {
+            if (!RenderRectActive) return;
+            var vp = gd.Viewport;
+            if (vp.X != 0 || vp.Y != 0 || vp.Width != Backbuffer.Width || vp.Height != Backbuffer.Height) return; // not a scene target
+            var r = RenderSize;
+            gd.Viewport = new Viewport(0, 0, r.X, r.Y);
+        }
+
         public static void InitScreenTargets()
         {
             if (GD == null) return;
@@ -160,11 +236,11 @@ namespace FSO.Common.Utils
             if (BackbufferDepth != null) BackbufferDepth.Dispose();
             BackbufferDepth = null;
             if (Backbuffer != null) Backbuffer.Dispose();
-            var scale = 1;//FSOEnvironment.DPIScaleFactor;
-            var screen = ScreenSize();
-            // backbuffer is sized by the render scale (SSAA), rounded to whole pixels
-            int w = System.Math.Max(1, (int)System.Math.Round(SSAA * screen.X / scale));
-            int h = System.Math.Max(1, (int)System.Math.Round(SSAA * screen.Y / scale));
+            // backbuffer is sized by the render scale (SSAA, or the AllocScale it renders a part of), rounded to whole pixels
+            _AllocScreen = ScreenSize();
+            var alloc = AllocSize();
+            int w = alloc.X;
+            int h = alloc.Y;
             if (!FSOEnvironment.Enable3D)
                 BackbufferDepth = CreateRenderTarget(GD, 1, MSAA, SurfaceFormat.Color, w, h, DepthFormat.None);
             Backbuffer = CreateRenderTarget(GD, 1, MSAA, SurfaceFormat.Color, w, h, DepthFormat.Depth24Stencil8);
@@ -401,6 +477,7 @@ namespace FSO.Common.Utils
             gd.SetRenderTarget(Backbuffer);
             // the backdrop depth-tests and stencils against the scene target's own depth: start it clean
             gd.Clear(ClearOptions.DepthBuffer | ClearOptions.Stencil, Color.White, 1, 0);
+            ApplyRenderViewport(gd);
             PrepassBackdrop = true;
             return true;
         }
@@ -410,6 +487,7 @@ namespace FSO.Common.Utils
         {
             PrepassBackdrop = false;
             gd.SetRenderTargets(VelocityTarget, NormalTarget);
+            ApplyRenderViewport(gd);
         }
 
         /// <summary>Bind and clear the prepass targets. False when there is no prepass this frame.</summary>
@@ -424,6 +502,7 @@ namespace FSO.Common.Utils
             gd.SetRenderTarget(VelocityTarget);
             gd.Clear(ClearOptions.Target | ClearOptions.DepthBuffer | ClearOptions.Stencil, new Color(0f, 0f, 1f, 0f), 1f, 0);
             gd.SetRenderTargets(VelocityTarget, NormalTarget);
+            ApplyRenderViewport(gd);
             InPrepass = true;
             return true;
         }
@@ -445,6 +524,7 @@ namespace FSO.Common.Utils
             if (current.Length == (withNormal ? 3 : 2) && current[0].RenderTarget == colorRT && current[1].RenderTarget == velocityRT) return;
             if (withNormal) gd.SetRenderTargets(colorRT, velocityRT, NormalTarget);
             else gd.SetRenderTargets(colorRT, velocityRT);
+            ApplyRenderViewport(gd);
         }
         public static RenderTarget2D GetMBNeighborMax() => MBNeighborMax;
 
@@ -618,6 +698,7 @@ namespace FSO.Common.Utils
             {
                 if (depth != null) gd.SetRenderTargets(color, depth);
             }
+            ApplyRenderViewport(gd);
         }
 
         public static RenderTarget2D GetBackbuffer()
@@ -738,7 +819,7 @@ namespace FSO.Common.Utils
             if (GfxStats.Enabled)
             {
                 GfxStats.Mark("before-resolve");
-                GfxStats.Context = Backbuffer.Width + "x" + Backbuffer.Height + " msaa" + MSAA + " scale" + SSAA.ToString("0.##")
+                GfxStats.Context = RenderSize.X + "x" + RenderSize.Y + (RenderRectActive ? " (in " + Backbuffer.Width + "x" + Backbuffer.Height + ")" : "") + " msaa" + MSAA + " scale" + SSAA.ToString("0.##")
                     + (PrepassMode ? " prepass" : (VelocityTarget != null ? " mrt-velocity" : ""))
                     + (TAAFunc != null ? " taa" : "") + (MotionBlurFunc != null ? " mblur" : "") + (PostProcessFunc != null ? " postaa" : "")
                     + (AOFunc != null ? " ao" : "") + (BloomFunc != null ? " bloom" : "") + (SharpenFunc != null ? " sharpen" : "");
@@ -968,7 +1049,7 @@ namespace FSO.Common.Utils
 
         public static Point GetWidthHeight()
         {
-            return new Point(Backbuffer.Width, Backbuffer.Height);
+            return RenderSize; // the rendered size (the used rectangle under dynamic resolution)
         }
 
         /// <param name="discard">Pass true ONLY for a target every bind of which fully rewrites it (a
