@@ -372,7 +372,39 @@ namespace FSO.Common.Utils
         /// The velocity target for draws that bind it beside the backbuffer (the city view). Null in
         /// prepass mode, where those draws write colour only.
         /// </summary>
-        public static RenderTarget2D GetMRTVelocityTarget() => PrepassMode ? null : GetVelocityTarget();
+        public static RenderTarget2D GetMRTVelocityTarget() => (PrepassMode && !PrepassBackdrop) ? null : GetVelocityTarget();
+
+        /// <summary>
+        /// True while the lot prepass draws the city backdrop (surrounding terrain and trees). That draw
+        /// uses the city's colour + velocity passes, so it binds the scene target as a throwaway colour
+        /// output (the colour pass clears it) with the velocity target beside it. No normal target:
+        /// AO leaves the backdrop alone, as before.
+        /// </summary>
+        public static bool PrepassBackdrop { get; private set; }
+
+        /// <summary>
+        /// Start drawing the city backdrop into the prepass's velocity target. False when that can't be
+        /// done (not in the prepass, or a multisampled scene target that can't pair with the velocity
+        /// target); the backdrop then keeps the sky's velocity, as before.
+        /// </summary>
+        public static bool BeginPrepassBackdrop(GraphicsDevice gd)
+        {
+            if (!InPrepass || Backbuffer == null || VelocityTarget == null
+                || Backbuffer.MultiSampleCount != VelocityTarget.MultiSampleCount
+                || Backbuffer.Width != VelocityTarget.Width || Backbuffer.Height != VelocityTarget.Height) return false;
+            gd.SetRenderTarget(Backbuffer);
+            // the backdrop depth-tests and stencils against the scene target's own depth: start it clean
+            gd.Clear(ClearOptions.DepthBuffer | ClearOptions.Stencil, Color.White, 1, 0);
+            PrepassBackdrop = true;
+            return true;
+        }
+
+        /// <summary>Back to the prepass targets after the backdrop.</summary>
+        public static void EndPrepassBackdrop(GraphicsDevice gd)
+        {
+            PrepassBackdrop = false;
+            gd.SetRenderTargets(VelocityTarget, NormalTarget);
+        }
 
         /// <summary>Bind and clear the prepass targets. False when there is no prepass this frame.</summary>
         public static bool BeginPrepass(GraphicsDevice gd)
@@ -403,8 +435,9 @@ namespace FSO.Common.Utils
         public static void BindVelocityMRT(GraphicsDevice gd, RenderTarget2D colorRT, RenderTarget2D velocityRT)
         {
             var current = gd.GetRenderTargets();
-            if (current.Length == (NormalTarget != null ? 3 : 2) && current[0].RenderTarget == colorRT && current[1].RenderTarget == velocityRT) return;
-            if (NormalTarget != null) gd.SetRenderTargets(colorRT, velocityRT, NormalTarget);
+            bool withNormal = NormalTarget != null && !PrepassBackdrop;
+            if (current.Length == (withNormal ? 3 : 2) && current[0].RenderTarget == colorRT && current[1].RenderTarget == velocityRT) return;
+            if (withNormal) gd.SetRenderTargets(colorRT, velocityRT, NormalTarget);
             else gd.SetRenderTargets(colorRT, velocityRT);
         }
         public static RenderTarget2D GetMBNeighborMax() => MBNeighborMax;
