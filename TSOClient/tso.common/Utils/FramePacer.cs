@@ -94,6 +94,8 @@ namespace FSO.Common.Utils
         private const double ProbeMaxSec = 120.0;
         private const double ProbeFailSec = 3.0;     // a step down this soon after a step up = failed probe
         private const double ProbeHeldSec = 30.0;    // a step up that lasts this long = settled; backoff resets
+        private const double NoGainFactor = 0.95;    // a step down must cut the frame time by 5% to count
+        private const double StallBandFactor = 0.10; // frame time must move this much to leave a stall
 
         private static bool _Enabled;
         private static int _Level;
@@ -103,6 +105,13 @@ namespace FSO.Common.Utils
         private static double _Clock, _LastDown = -100, _LastUp = -100, _HoldTime;
         private static double _ProbeDelay = ProbeBaseSec;
         private static bool _ProbePending; // stepped up, not yet known whether it held
+        // A miss that a lower scale doesn't fix (the OS throttling an idle Mac to 30 Hz, a CPU-bound frame)
+        // must not walk the scale down to the floor: each step down is checked against the frame time it
+        // started from, and a step that bought nothing is undone and the controller stalls at that frame
+        // time until it changes.
+        private static int _CheckWindows;        // windows left before judging the last step down (0 = none)
+        private static double _DownFromMs;       // frame time the last step down started from
+        private static double _StallMs;          // frame time a step down was found not to help at (0 = none)
 
         public static bool Enabled
         {
@@ -126,6 +135,8 @@ namespace FSO.Common.Utils
             _HoldTime = 0;
             _ProbeDelay = ProbeBaseSec;
             _ProbePending = false;
+            _CheckWindows = 0;
+            _StallMs = 0;
             PPXDepthEngine.DynamicScale = Scale;
         }
 
@@ -163,9 +174,23 @@ namespace FSO.Common.Utils
             double targetMs = 1000.0 / targetFps;
             bool miss = avgFrame > targetMs * MissFactor;
 
+            // Judge the last step down on the second window after it (the first carries the reallocation).
+            if (_CheckWindows > 0 && --_CheckWindows == 0 && avgFrame >= _DownFromMs * NoGainFactor && _Level > 0)
+            {
+                _Level--;
+                _StallMs = _DownFromMs;
+                _MissWindows = 0;
+                _HoldTime = 0;
+                _ProbePending = false;
+                PPXDepthEngine.DynamicScale = Scale;
+                return;
+            }
+            if (_StallMs > 0 && System.Math.Abs(avgFrame - _StallMs) > _StallMs * StallBandFactor) _StallMs = 0;
+
             if (miss)
             {
                 _HoldTime = 0;
+                if (_StallMs > 0) { _MissWindows = 0; return; } // lowering the scale didn't help this miss
                 if (++_MissWindows >= 2 && _Level < Steps.Length - 1 && _Clock - _LastDown >= DownCooldownSec)
                 {
                     if (_ProbePending && _Clock - _LastUp < ProbeFailSec) _ProbeDelay = System.Math.Min(ProbeMaxSec, _ProbeDelay * 2);
@@ -173,6 +198,8 @@ namespace FSO.Common.Utils
                     _Level++;
                     _LastDown = _Clock;
                     _MissWindows = 0;
+                    _DownFromMs = avgFrame;
+                    _CheckWindows = 2;
                     PPXDepthEngine.DynamicScale = Scale;
                 }
                 return;
