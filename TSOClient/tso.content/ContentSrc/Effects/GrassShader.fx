@@ -199,6 +199,24 @@ float2 iterhash22(float2 uv) {
 	return tex2D(TerrainNoiseSampler, uv / 512.0).xy;
 }
 
+// OpenSO: blade hash with a footprint LOD under temporal AA (MipBias < 0). The blade cells (one noise
+// texel each) shrink below a pixel at mid distance; a jittered sample then lands on a different random
+// cell every frame, and the temporal resolve correctly averages that into flat green ("faded together").
+// Cells are coarsened by powers of two to at least one OUTPUT pixel (MipBias + 1 = log2(render/output
+// scale)), so each pixel sees a stable value the resolve accumulates as grain, like SMAA shows it.
+// Gradients are taken before any discard.
+float2 GrassBladeHash(float2 uv)
+{
+    float2 cellUv = uv;
+    if (MipBias < 0.0)
+    {
+        float foot = max(length(ddx(uv)), length(ddy(uv))) * exp2(MipBias + 1.0);
+        float s = exp2(floor(log2(max(foot, 1.0))));
+        cellUv = (floor(uv / s) + 0.5) * s;
+    }
+    return iterhash22(cellUv);
+}
+
 float4 packDepth(float d) {
     float4 enc = float4(1.0, 255.0, 65025.0, 0.0) * d;
     enc = frac(enc);
@@ -395,9 +413,9 @@ void BladesPSSimple(GrassPSVTX input, out float4 color:COLOR0, out float4 depthB
 
 void BladesPS3D(GrassPSVTX input, out float4 color:COLOR0)
 {
+    float2 rand = GrassBladeHash(input.GrassInfo.yz * 100); //nearest neighbour effect (before any discard: gradients)
 	float a = 2 - sqrt(input.ScreenPos.z / (25 * GrassFadeMul));
 	if (a <= 0) discard;
-    float2 rand = iterhash22(input.GrassInfo.yz * 100); //nearest neighbour effect
     GrassDiscard(input.GrassInfo.x, rand);
 	//grass blade here
 

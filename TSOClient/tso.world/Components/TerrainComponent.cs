@@ -469,8 +469,13 @@ namespace FSO.LotView.Components
             Effect.ScreenSize = new Vector2(device.Viewport.Width, device.Viewport.Height) / world.PreciseZoom;
             Effect.TerrainNoise = TextureGenerator.GetTerrainNoise(device);
             Effect.TerrainNoiseMip = TextureGenerator.GetTerrainNoise(device);
-            // 2.5x blade LOD fade distance, so blades stay in the velocity/depth buffers (AO+TAA) at mid distance
-            Effect.GrassFadeMul = (float)Math.Sqrt(device.Viewport.Width/1920f) * 2.5f;
+            // 2.5x blade LOD fade distance, so blades stay in the velocity/depth buffers (AO+TAA) at mid distance.
+            // OpenSO: keyed to the OUTPUT width. Under temporal upscaling the viewport is the low-res render
+            // target, which pulled the blade fade in (to ~58% of the distance at 0.33x): at some zooms the
+            // whole lawn sat in the fade band and its blades thinned into the flat noise base.
+            var pp = FSO.Common.Utils.PPXDepthEngine.SSAA;
+            float grassUps = (pp > 0f && pp < FSO.Common.Utils.PPXDepthEngine.OutputScale) ? FSO.Common.Utils.PPXDepthEngine.OutputScale / pp : 1f;
+            Effect.GrassFadeMul = (float)Math.Sqrt(device.Viewport.Width * grassUps / 1920f) * 2.5f;
 
             // negative LOD bias under TAA upscale so the resolve recovers full texture frequency
             // (value computed in World.ChangeAAMode/ConfigureCityAA; RCObject consumes it too)
