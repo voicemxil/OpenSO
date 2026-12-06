@@ -115,7 +115,7 @@ namespace FSO.Client.UI.Panels
         private UIButton TransitionsCheck, WeatherCheck, CityShadowsCheck, EdgeScrollCheck, CompressionCheck,
             SkyboxCheck, DirectionalCheck, ComplexShadersCheck;
         private UICombobox VSyncCombo, FrameLimitCombo, DynResCombo, UpscalerCombo, AACombo, ShadowCombo,
-            LightingCombo, BloomCombo, MotionBlurCombo, AOCombo, SurroundingCombo, TAADebugCombo, BufferViewCombo;
+            LightingCombo, BloomCombo, MotionBlurCombo, AOCombo, SurroundingCombo, TAADebugCombo, BufferViewCombo, PerfOverlayCombo;
         private UICombobox TemporalQualityCombo, PresetCombo;
         private UISlider OutputSlider, SharpenSlider, MotionBlurSlider, BloomThresholdSlider,
             BloomIntensitySlider, AORadiusSlider, AOIntensitySlider;
@@ -454,6 +454,11 @@ namespace FSO.Client.UI.Panels
                 new[] { "Off", "On" }, new[] { 0, 1 },
                 v => { GlobalSettings.Default.TAADebug = v == 1; Apply(light: false); },
                 visibleWhen: () => GlobalSettings.Default.TAA);
+
+            Header("Overlay");
+            PerfOverlayCombo = ComboRow("Performance Overlay", "Frame rate, frame times, render resolution and dynamic resolution, in the top-left corner.",
+                new[] { "Off", "On" }, new[] { 0, 1 },
+                v => FSO.Client.UI.PerfOverlay.Enabled = v == 1);
         }
 
         // --- row builders ---------------------------------------------------------------------------
@@ -879,6 +884,7 @@ namespace FSO.Client.UI.Panels
 
             // debug
             Select(BufferViewCombo, s.VelocityDebug ? (s.VelocityDebugDepth ? VIEW_DEPTH : VIEW_VELOCITY) : 0);
+            Select(PerfOverlayCombo, FSO.Client.UI.PerfOverlay.Enabled ? 1 : 0);
             Select(TAADebugCombo, s.TAADebug ? 1 : 0);
 
             UpdateModeText(GraphicsModeControl.Mode);

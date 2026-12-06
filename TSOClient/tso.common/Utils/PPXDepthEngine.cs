@@ -117,7 +117,7 @@ namespace FSO.Common.Utils
                              System.Math.Max(1, (int)System.Math.Round(screen.Y * OutputScale)));
         }
 
-        private static Point ScreenSize()
+        public static Point ScreenSize()
         {
             if (ForcedBackbufferSize.X > 0 && ForcedBackbufferSize.Y > 0) return ForcedBackbufferSize;
             return new Point(System.Math.Max(1, GD.Viewport.Width), System.Math.Max(1, GD.Viewport.Height));
