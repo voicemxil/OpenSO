@@ -1,0 +1,39 @@
+<Project>
+  <!--
+    Compiled effect shaders (Content/<DX|OGL>/Effects/*.xnb) are not committed: they're built from
+    ContentSrc/Effects/*.fx by .github/scripts/compile-shaders.sh. Imported by the client executables, this
+    fails the build when a set they load is missing (instead of a client that crashes loading an effect) and
+    warns when an .fx is newer than its .xnb (a local edit that hasn't been compiled yet).
+
+    Import with OpenSOShaderSets set to the sets the client loads, e.g. "OGL" or "DX;OGL".
+    Set -p:SkipShaderCheck=true to build anyway (e.g. code-only checks that never run the client).
+  -->
+  <PropertyGroup>
+    <_OpenSOContentDir>$(MSBuildThisFileDirectory)</_OpenSOContentDir>
+  </PropertyGroup>
+
+  <Target Name="CheckCompiledShaders" BeforeTargets="Build" Condition="'$(SkipShaderCheck)' != 'true'">
+    <ItemGroup>
+      <_OpenSOEffectSrc Include="$(_OpenSOContentDir)ContentSrc/Effects/*.fx"
+                        Exclude="$(_OpenSOContentDir)ContentSrc/Effects/*iOS*.fx;$(_OpenSOContentDir)ContentSrc/Effects/LightingCommon.fx" />
+      <_OpenSOExpectedShader Condition="$(OpenSOShaderSets.Contains('DX'))"
+                             Include="@(_OpenSOEffectSrc->'$(_OpenSOContentDir)Content/DX/Effects/%(Filename).xnb')">
+        <Set>DX</Set>
+      </_OpenSOExpectedShader>
+      <_OpenSOExpectedShader Condition="$(OpenSOShaderSets.Contains('OGL'))"
+                             Include="@(_OpenSOEffectSrc->'$(_OpenSOContentDir)Content/OGL/Effects/%(Filename).xnb')">
+        <Set>OGL</Set>
+      </_OpenSOExpectedShader>
+      <_OpenSOExpectedShader>
+        <Source>$(_OpenSOContentDir)ContentSrc/Effects/%(Filename).fx</Source>
+      </_OpenSOExpectedShader>
+      <_OpenSOMissingShader Include="@(_OpenSOExpectedShader)" Condition="!Exists('%(Identity)')" />
+      <_OpenSOStaleShader Include="@(_OpenSOExpectedShader)"
+                          Condition="Exists('%(Identity)') and $([System.IO.File]::GetLastWriteTime('%(Source)').Ticks) &gt; $([System.IO.File]::GetLastWriteTime('%(Identity)').Ticks)" />
+    </ItemGroup>
+    <Error Condition="'@(_OpenSOMissingShader)' != ''"
+           Text="Compiled shaders are missing (@(_OpenSOMissingShader->'%(Set)/%(Filename)', ', ')). They aren't committed — build them from source with: bash .github/scripts/compile-shaders.sh  (macOS/Linux: one-time Wine setup in Documentation/Building OpenSO.md, 'Compiling shaders'). Pass -p:SkipShaderCheck=true to build without them." />
+    <Warning Condition="'@(_OpenSOStaleShader)' != ''"
+             Text="Shader source is newer than its compiled .xnb (@(_OpenSOStaleShader->'%(Set)/%(Filename)', ', ')) — rerun: bash .github/scripts/compile-shaders.sh" />
+  </Target>
+</Project>

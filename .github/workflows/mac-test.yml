@@ -7,13 +7,24 @@ on:
   workflow_dispatch:
 
 jobs:
+  # Compiled effect .xnb aren't committed — build them from source (Windows job, cached across runs).
+  compile-shaders:
+    uses: ./.github/workflows/compile-shaders.yml
+
   mac-test:
+    needs: [ compile-shaders ]
     runs-on: macos-26   # Xcode 26.6 — actool can compile the Icon Composer .icon
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-dotnet@v5
         with:
           dotnet-version: "9.0.315"
+
+      - name: Use compiled shaders (OGL)
+        uses: actions/download-artifact@v4
+        with:
+          name: shaders-ogl
+          path: TSOClient/tso.content/Content/OGL/Effects
 
       - name: Publish macOS client
         run: dotnet publish TSOClient/FSO.Unix -c Release -r osx-arm64 --self-contained -o publish

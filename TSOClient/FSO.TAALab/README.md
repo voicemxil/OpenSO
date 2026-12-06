@@ -62,9 +62,9 @@ that only the DirectX/SM4 shader build (not the MojoShader/OpenGL build) binds.
 ## Build / run (Windows only)
 
 1. Make sure the DirectX content is built: `TSOClient/tso.content/Content/DX/Effects/TAA.xnb` and
-   `LabVelocity.xnb` must exist (see "Content Build" in `Documentation/Building FreeSO.md` — this
-   step must run on Windows). These are checked in as part of the normal content build output, so a
-   fresh Windows checkout typically already has them.
+   `LabVelocity.xnb` must exist. Compiled shaders aren't committed, so build them first with
+   `bash .github/scripts/compile-shaders.sh dx` from Git Bash (see "Content Build" in
+   `Documentation/Building OpenSO.md`; the DX set only builds on Windows).
 2. From `TSOClient/FSO.TAALab/`, run:
    ```
    dotnet run

@@ -101,4 +101,10 @@
     </None>
   </ItemGroup>
 
+  <!-- Compiled effect shaders aren't committed; fail early if the sets this client loads are missing. -->
+  <PropertyGroup>
+    <OpenSOShaderSets>DX;OGL</OpenSOShaderSets>
+  </PropertyGroup>
+  <Import Project="..\tso.content\CompiledShaders.targets" />
+
 </Project>
