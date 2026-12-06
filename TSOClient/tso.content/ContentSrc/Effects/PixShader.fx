@@ -541,6 +541,14 @@ VelocityPSOutput NCityPSFogV(CityVertexOutV Input)
 	return CityVelocityOut(color, Input.currClip, Input.prevClip, Input.NormalTrans.xyz);
 }
 
+// OpenSO: the lot view's velocity prepass draws the backdrop only for its motion and depth; the colour
+// pass clears and redraws it, so the colour output here is a constant and none of the city shading runs.
+// (No clip in the city shaders, so coverage is the same as FinalFogVelocity.)
+VelocityPSOutput NCityPSVelocityOnly(CityVertexOutV Input)
+{
+	return CityVelocityOut(float4(0, 0, 0, 1), Input.currClip, Input.prevClip, Input.NormalTrans.xyz);
+}
+
 VelocityPSOutput NCityPSFogShadV(CityVertexOutV Input)
 {
 	CityVertexOut b = ToCityBase(Input);
@@ -610,6 +618,15 @@ pass FinalFogShadowVelocity
 	PixelShader = compile ps_4_0_level_9_3 NCityPSFogShadV();
 #else
 	PixelShader = compile ps_3_0 NCityPSFogShadV();
+#endif;
+}
+
+pass VelocityOnly
+{
+#if SM4
+	PixelShader = compile ps_4_0_level_9_3 NCityPSVelocityOnly();
+#else
+	PixelShader = compile ps_3_0 NCityPSVelocityOnly();
 #endif;
 }
 //

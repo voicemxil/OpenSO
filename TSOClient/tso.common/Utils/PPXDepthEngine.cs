@@ -214,6 +214,7 @@ namespace FSO.Common.Utils
 
         // Window-size target the output stage's spatial upscale writes when sharpening follows it.
         private static RenderTarget2D SpatialTarget;
+        private static readonly bool SharpenAtWindow = System.Environment.GetEnvironmentVariable("OPENSO_SHARPEN_WINDOW") == "1";
         private static void EnsureSpatialTarget()
         {
             var screen = ScreenSize();
@@ -770,7 +771,11 @@ namespace FSO.Common.Utils
             bool anyPost = nonNative || doMotionBlur || doPost || doTAA
                 || (AOFunc != null && postOk) || (BloomFunc != null && postOk) || (SharpenFunc != null && postOk);
             if (anyPost) EnsureResolveTargets(chainSize);
-            if (outputStage && SharpenFunc != null) EnsureSpatialTarget(); // spatial -> sharpen needs a window-size target
+            // With a spatial upscale to the window, sharpening runs at output size just before it (a quarter
+            // of the window's pixels at 2x, and no window-size intermediate). OPENSO_SHARPEN_WINDOW=1 keeps
+            // the FSR-order window-size pass, for comparison.
+            bool sharpenAtOutput = outputStage && !SharpenAtWindow;
+            if (outputStage && SharpenFunc != null && !sharpenAtOutput) EnsureSpatialTarget(); // spatial -> sharpen needs a window-size target
             bool doAO = AOFunc != null && AOTarget != null && AOTarget2 != null && AOHistoryA != null && AOHistoryB != null && VelocityTarget != null && postOk;
             bool doBloom = BloomFunc != null && ResolveTarget != null && ResolveTarget2 != null && postOk;
             bool doSharpen = SharpenFunc != null && ResolveTarget != null && ResolveTarget2 != null && postOk;
@@ -906,6 +911,17 @@ namespace FSO.Common.Utils
                     BloomFunc(GD, src);
                     src = dst;
                     GfxStats.Mark("bloom");
+                }
+                if (outputStage && doSharpen && sharpenAtOutput)
+                {
+                    remaining--;
+                    var dst = (pong++ % 2 == 0) ? ResolveTarget : ResolveTarget2; // the spatial upscale follows
+                    if (dst == src) dst = (dst == ResolveTarget) ? ResolveTarget2 : ResolveTarget;
+                    GD.SetRenderTarget(dst);
+                    SharpenFunc(GD, src);
+                    src = dst;
+                    doSharpen = false;
+                    GfxStats.Mark("sharpen");
                 }
                 if (outputStage)
                 {

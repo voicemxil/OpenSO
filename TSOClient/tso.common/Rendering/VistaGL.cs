@@ -213,10 +213,12 @@ namespace FSO.Common.Rendering
                     }
                     Evidence.Ensure(Gl, rw, rh, GL.RGBA16F, linear: false);
                     Clear(Evidence);
-                    StageAZ.Ensure(Gl, rw, rh, GL.RGBA32F, linear: false);
-                    StageYP.Ensure(Gl, rw, rh, GL.RGBA32F, linear: false);
-                    StageVel.Ensure(Gl, rw, rh, GL.RG32F, linear: false);
-                    StageHD.Ensure(Gl, rw, rh, GL.RGBA32F, linear: false);
+                    // Stage values are colours, velocities and a clamped linear depth: half floats hold them
+                    // (28 bytes per render pixel instead of 56; Apple GPUs especially are bandwidth bound here)
+                    StageAZ.Ensure(Gl, rw, rh, GL.RGBA16F, linear: false);
+                    StageYP.Ensure(Gl, rw, rh, GL.RGBA16F, linear: false);
+                    StageVel.Ensure(Gl, rw, rh, GL.RG16F, linear: false);
+                    StageHD.Ensure(Gl, rw, rh, GL.RGBA16F, linear: false);
                     Validate = true;
                 }
                 bool reset = displayResize || f.Reset;
@@ -455,7 +457,7 @@ namespace FSO.Common.Rendering
                 gl.GenTextures(1, &id);
                 gl.ActiveTexture(GL.TEXTURE0);
                 gl.BindTexture(GL.TEXTURE_2D, id);
-                uint format = internalFormat == GL.RG32F ? GL.RG : GL.RGBA;
+                uint format = (internalFormat == GL.RG32F || internalFormat == GL.RG16F) ? GL.RG : GL.RGBA;
                 gl.TexImage2D(GL.TEXTURE_2D, 0, (int)internalFormat, w, h, 0, format, GL.FLOAT, null);
                 int filter = (int)(linear ? GL.LINEAR : GL.NEAREST);
                 gl.TexParameteri(GL.TEXTURE_2D, GL.TEXTURE_MIN_FILTER, filter);
@@ -671,7 +673,7 @@ namespace FSO.Common.Rendering
             public const uint TEXTURE_MIN_FILTER = 0x2801, TEXTURE_MAG_FILTER = 0x2800, TEXTURE_WRAP_S = 0x2802, TEXTURE_WRAP_T = 0x2803;
             public const uint TEXTURE_MAX_LEVEL = 0x813D, NEAREST = 0x2600, LINEAR = 0x2601, CLAMP_TO_EDGE = 0x812F;
             public const uint RGBA = 0x1908, RG = 0x8227, FLOAT = 0x1406;
-            public const uint RGBA32F = 0x8814, RGBA16F = 0x881A, RG32F = 0x8230;
+            public const uint RGBA32F = 0x8814, RGBA16F = 0x881A, RG32F = 0x8230, RG16F = 0x822F;
             public const uint CURRENT_PROGRAM = 0x8B8D, VIEWPORT = 0x0BA2, COLOR_CLEAR_VALUE = 0x0C22, COLOR_WRITEMASK = 0x0C23;
             public const uint BLEND = 0x0BE2, DEPTH_TEST = 0x0B71, STENCIL_TEST = 0x0B90, SCISSOR_TEST = 0x0C11, CULL_FACE = 0x0B44;
             public const uint COLOR_BUFFER_BIT = 0x4000;

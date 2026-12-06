@@ -61,6 +61,9 @@ namespace FSO.Client.UI
             // stage is shown as a fraction of the next one, not of the window.
             var bb = PPXDepthEngine.GetBackbuffer();
             var output = PPXDepthEngine.ChainSize();
+            // Without temporal upscaling there is no separate output stage: the scene renders at the output
+            // resolution setting and the spatial upscaler takes it straight to the window.
+            if (!PPXDepthEngine.TAAUEnabled && bb != null) output = new Point(bb.Width, bb.Height);
             var window = PPXDepthEngine.ScreenSize();
             if (bb != null)
                 lines.Add($"Render  {bb.Width}x{bb.Height}  ({Pct(bb.Height, output.Y)} of output)");

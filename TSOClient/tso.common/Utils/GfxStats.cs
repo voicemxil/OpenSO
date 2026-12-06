@@ -26,6 +26,8 @@ namespace FSO.Common.Utils
         private static readonly Stopwatch Clock = Stopwatch.StartNew();
         private static readonly List<string> StageOrder = new List<string>();
         private static readonly Dictionary<string, double> StageMs = new Dictionary<string, double>();
+        // the part of each stage spent waiting for the GPU (glFinish); the rest is CPU submission
+        private static readonly Dictionary<string, double> StageGpuMs = new Dictionary<string, double>();
         private static double _lastMark, _frameStart, _totalMs, _worstMs;
         private static long _targets, _draws, _clears, _prims;
         private static int _frames;
@@ -74,10 +76,12 @@ namespace FSO.Common.Utils
         {
             if (Level < 2) return;
             if (!_finishResolved) ResolveFinish();
+            double submitted = Clock.Elapsed.TotalMilliseconds;
             _finish?.Invoke();
             double now = Clock.Elapsed.TotalMilliseconds;
-            if (!StageMs.ContainsKey(stage)) { StageMs[stage] = 0; StageOrder.Add(stage); }
+            if (!StageMs.ContainsKey(stage)) { StageMs[stage] = 0; StageGpuMs[stage] = 0; StageOrder.Add(stage); }
             StageMs[stage] += now - _lastMark;
+            StageGpuMs[stage] += now - submitted;
             _lastMark = now;
         }
 
@@ -155,8 +159,10 @@ namespace FSO.Common.Utils
                 sb.Append(" |");
                 foreach (var stage in StageOrder)
                 {
-                    sb.Append(' ').Append(stage).Append(' ').Append((StageMs[stage] / _frames).ToString("0.00"));
-                    StageMs[stage] = 0;
+                    // total (gpu wait): the wait is what the GPU still had queued once the CPU finished submitting
+                    sb.Append(' ').Append(stage).Append(' ').Append((StageMs[stage] / _frames).ToString("0.00"))
+                      .Append(" (gpu ").Append((StageGpuMs[stage] / _frames).ToString("0.00")).Append(')');
+                    StageMs[stage] = 0; StageGpuMs[stage] = 0;
                 }
             }
             if (MeshTriCount.Count > 0)

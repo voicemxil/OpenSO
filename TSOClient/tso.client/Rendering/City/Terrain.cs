@@ -2129,6 +2129,8 @@ namespace FSO.Client.Rendering.City
             var velRT = FSO.Common.Utils.PPXDepthEngine.GetMRTVelocityTarget();
             bool useVel = velRT != null;
             int cityPass = useVel ? 5 : 3;
+            // the lot's velocity prepass only needs the backdrop's motion and depth (pass 7: no city shading)
+            int cityPsPass = (useVel && FSO.Common.Utils.PPXDepthEngine.PrepassBackdrop) ? 7 : cityPass;
             RenderTargetBinding[] savedSurrRTs = null;
             if (useVel)
             {
@@ -2146,8 +2148,8 @@ namespace FSO.Client.Rendering.City
             // the lot) renders as missing terrain at any downward camera. The backdrop is distant
             // scenery; standard mesh detail is fine, and drawing the subdiv on top when it IS valid
             // just adds detail.
-            if (SubdivGeometry.Ready != -1) SubdivGeometry.DrawAll(m_GraphicsDevice, Content, VertexShader, PixelShader, cityPass, cityPass);
-            Geometry.DrawSlice(m_GraphicsDevice, Content, VertexShader, PixelShader, cityPass, cityPass, -1, 16);
+            if (SubdivGeometry.Ready != -1) SubdivGeometry.DrawAll(m_GraphicsDevice, Content, VertexShader, PixelShader, cityPass, cityPsPass);
+            Geometry.DrawSlice(m_GraphicsDevice, Content, VertexShader, PixelShader, cityPass, cityPsPass, -1, 16);
 
             Foliage.Draw(this, m_GraphicsDevice, Content, VertexShader, PixelShader, 3, 1, frustum);
             DrawFacades(new Vector2(id >> 16, id & 0xFFFF), 3, true, frustum);

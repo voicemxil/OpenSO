@@ -109,7 +109,10 @@ vec3 FromYCoCg(vec3 c)
 }
 
 // Reverse-Z device depth (1 at NearZ, 0 at FarZ) -> linear view distance.
-float LinearDepth(float d) { return NearZ * FarZ / (NearZ + d * (FarZ - NearZ)); }
+// OpenSO: clamped below half-float range (the stage targets are RGBA16F). Only the sky reaches it, and
+// every depth goes through here, so current and previous depths stay comparable; sky tests use LIN_FAR.
+#define LIN_FAR 60000.0
+float LinearDepth(float d) { return min(NearZ * FarZ / (NearZ + d * (FarZ - NearZ)), LIN_FAR); }
 
 // OpenSO: decode the engine's targets inline.
 // Pad0 carries the velocity-grid / colour-grid ratio: 1, except under supersampling.
@@ -575,7 +578,7 @@ void main()
                     float hy = PrepYcc(r).x - hd.x;
                     if (nz < splitZ) { nearN += 1.0; nearMin = min(nearMin, hd.x); nearMax = max(nearMax, hd.x); nearHLo = min(nearHLo, hy); nearHHi = max(nearHHi, hy); }
                     else             { farN  += 1.0; farMin  = min(farMin,  hd.x); farMax  = max(farMax,  hd.x); farHLo  = min(farHLo,  hy); farHHi  = max(farHHi,  hy); }
-                    if (nz >= 0.98 * FarZ) { skyN += 1.0; skyMin = min(skyMin, hd.x); skyMax = max(skyMax, hd.x); skyHLo = min(skyHLo, hy); skyHHi = max(skyHHi, hy); }
+                    if (nz >= 0.98 * LIN_FAR) { skyN += 1.0; skyMin = min(skyMin, hd.x); skyMax = max(skyMax, hd.x); skyHLo = min(skyHLo, hy); skyHHi = max(skyHHi, hy); }
                 }
             }
         }
@@ -590,7 +593,7 @@ void main()
                 float opk = abs(PrepPeak(r));
                 if (nz < splitZ) { outNearN += 1.0; nearMin = min(nearMin, hd.x); nearMax = max(nearMax, hd.x); nearHLo = min(nearHLo, hy); nearHHi = max(nearHHi, hy); nearOutPeak = min(nearOutPeak, opk); }
                 else             { outFarN  += 1.0; farMin  = min(farMin,  hd.x); farMax  = max(farMax,  hd.x); farHLo  = min(farHLo,  hy); farHHi  = max(farHHi,  hy); farOutPeak  = min(farOutPeak,  opk); }
-                if (nz >= 0.98 * FarZ) { outSkyN += 1.0; skyMin = min(skyMin, hd.x); skyMax = max(skyMax, hd.x); skyHLo = min(skyHLo, hy); skyHHi = max(skyHHi, hy); skyOutPeak = min(skyOutPeak, opk); }
+                if (nz >= 0.98 * LIN_FAR) { outSkyN += 1.0; skyMin = min(skyMin, hd.x); skyMax = max(skyMax, hd.x); skyHLo = min(skyHLo, hy); skyHHi = max(skyHHi, hy); skyOutPeak = min(skyOutPeak, opk); }
             }
         }
         float farCommon = (farN >= 3.0 && outFarN >= 2.0) ? max(0.0, max(farMin, -farMax)) : 0.0;
@@ -947,7 +950,7 @@ void main()
         float stillFade = 1.0 - SStep(0.02, 0.12, max(maxSpd3, maxPrevSpd));
         bool solidX = (abs(PrepZ(p + ivec2(-1, 0)) - zSelf) < zTol) || (abs(PrepZ(p + ivec2(1, 0)) - zSelf) < zTol);
         bool solidY = (abs(PrepZ(p + ivec2(0, -1)) - zSelf) < zTol) || (abs(PrepZ(p + ivec2(0, 1)) - zSelf) < zTol);
-        bool solidForeground = (zSelf < 0.98 * FarZ) && ((zSelf - zNear) < zTol) && solidX && solidY;
+        bool solidForeground = (zSelf < 0.98 * LIN_FAR) && ((zSelf - zNear) < zTol) && solidX && solidY;
         if (!solidForeground && (zFar - zNear) > DepthTol * zNear + 0.03)
         {
             float splitZ = sqrt(zNear * zFar);
@@ -966,7 +969,7 @@ void main()
                 }
             }
             bool interleaved = (turnsX >= 1.0 && turnsY >= 1.0) || (max(turnsX, turnsY) >= 2.0) || (turnsD >= 2.0);
-            bool skyThin = (zFar >= 0.98 * FarZ) && ((turnsX + turnsY + turnsD) >= 1.0);
+            bool skyThin = (zFar >= 0.98 * LIN_FAR) && ((turnsX + turnsY + turnsD) >= 1.0);
             if (interleaved || skyThin)
             {
                 staticMix = stillFade;

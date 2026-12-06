@@ -1282,7 +1282,8 @@ namespace FSO.LotView
             // the window (cfg.OutputScale) runs the post chain at output size, then a spatial upscale.
             float outScale = (taaOn && cfg.OutputScale > 0f && cfg.OutputScale < 0.999f) ? cfg.OutputScale : 1f;
             // dynamic resolution: a multiplier on the user's render scale (1 when off), floored against the output
-            scale = PPXDepthEngine.ApplyDynamicScale(scale, outScale);
+            // (no temporal upscale: the render scale IS the output, so the floor is half of it)
+            scale = PPXDepthEngine.ApplyDynamicScale(scale, taaOn ? outScale : scale);
             _AppliedDynamicScale = PPXDepthEngine.DynamicScale;
             PPXDepthEngine.OutputScale = outScale;
             PPXDepthEngine.TAAUEnabled = taaOn;
@@ -1434,7 +1435,7 @@ namespace FSO.LotView
             // All backends: see ChangeAAMode — TAALite (GL) is upscale-general now.
             // temporal AA upscales to the output whenever the input is below it (mirrors ChangeAAMode)
             float outScale = (cityTaaOn && cfg.OutputScale > 0f && cfg.OutputScale < 0.999f) ? cfg.OutputScale : 1f;
-            scale = PPXDepthEngine.ApplyDynamicScale(scale, outScale); // dynamic resolution (1 when off)
+            scale = PPXDepthEngine.ApplyDynamicScale(scale, cityTaaOn ? outScale : scale); // dynamic resolution (1 when off)
             PPXDepthEngine.OutputScale = outScale;
             PPXDepthEngine.TAAUEnabled = cityTaaOn;
             // Vista V3 where available, mirrors ChangeAAMode
