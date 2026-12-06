@@ -1412,6 +1412,7 @@ void main()
     float calmBlend = 1.0;
 
     float maxSamples = FramesN0 * mix(1.0, 2.5, staticMix);
+    vec3 dbgLoss = vec3(0.0); // OpenSO: VISTA_DEBUG == 2 (change, clip, blur history loss)
 
     if (valid && disocc < 0.98 && translucent < 0.98)
     {
@@ -1553,6 +1554,7 @@ void main()
             float changeRej = SStep(1.35, 3.0, rejChg) * (1.0 - lockHold * 0.85) * 0.90;
             float disoccRej = solidTrailingEdge ? SStep(0.22, 0.72, disocc) : SStep(0.45, 0.92, disocc);
             float instantRej = max(max(translucent, disoccRej), changeRej);
+            dbgLoss = vec3(max(1.0 - changeTrust, changeRej), 1.0 - clipTrust, 1.0 - blurTrust);
             if (instantRej > 0.005)
             {
                 float oldFrames = (1.0 - instantRej) / max(instantRej, 1e-5);
@@ -1639,10 +1641,16 @@ void main()
     // OpenSO: gamma-encoded RGBA8 output
     gl_FragData[0] = vec4(LinearToSrgb(Sat(FromAccum(resolved) * PreExposure)), 1.0);
 #ifdef VISTA_DEBUG
-    // OpenSO diagnostic (OPENSO_VISTA_DEBUG=1): over a dimmed grey image, red = little history kept
-    // (1 - effective mass / FramesN0), green = treated as translucent, blue = disocclusion.
+    // OpenSO diagnostic (OPENSO_VISTA_DEBUG=1 or 2), over a dimmed grey image.
+    // 1: red = little history kept (1 - effective mass / FramesN0), green = translucent, blue = disocclusion.
+    // 2: why history is lost: red = change detection (trust + instant rejection), green = colour clip,
+    //    blue = accumulated resampling blur.
     float dbgLuma = dot(gl_FragData[0].rgb, vec3(0.299, 0.587, 0.114)) * 0.35;
+#if VISTA_DEBUG == 2
+    gl_FragData[0] = vec4(Sat(vec3(dbgLuma) + 0.85 * dbgLoss), 1.0);
+#else
     gl_FragData[0] = vec4(Sat(vec3(dbgLuma) + 0.85 * vec3(1.0 - Sat(effMass / FramesN0), translucent, disocc)), 1.0);
+#endif
 #endif
     gl_FragData[1] = vec4(resolved, nextM);
     gl_FragData[2] = vec4(nextBlur, lockStrength, nextBias, nextResidual);
