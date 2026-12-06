@@ -1,0 +1,679 @@
+using FSO.Common.MeshSimplify;
+using Microsoft.Xna.Framework;
+using Microsoft.Xna.Framework.Graphics;
+using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
+
+namespace FSO.Files.RC
+{
+    /// <summary>
+    /// One sprite of a DGRP, ready to be turned into geometry. Everything here is plain data, so the
+    /// mesher runs on any thread and without a graphics device (see the offline harness in
+    /// Other/tools/RCMeshBench).
+    /// </summary>
+    public struct RCSpriteInput
+    {
+        public int Width, Height;
+        /// <summary>Depth per pixel, 0 = near, 255 = empty.</summary>
+        public byte[] Depth;
+        /// <summary>Sprite pixel space (x right, y down, z = depth units) to mesh space.</summary>
+        public Matrix SprMat;
+        /// <summary>Top left of the sprite in the sprite pixel space of SprMat.</summary>
+        public Vector2 Pos;
+        public bool Flip;
+        public DGRPRCParams Config;
+        /// <summary>DGRP index within the object (ChunkID - BaseGraphicID), for the fence/counter fixes.</summary>
+        public int GraphicIndex;
+        public uint Rotation;
+        public float DepthFactor;
+        public bool IsBack;
+    }
+
+    public class RCLevelMesh
+    {
+        public List<DGRP3DVert> Verts;
+        public List<int> Indices;
+        public int TriangleCount => Indices.Count / 3;
+    }
+
+    /// <summary>
+    /// Turns a sprite's depth buffer into a mesh, at several levels of detail.
+    ///
+    /// Level L samples the depth buffer on a grid of LevelSteps[L] pixels: a cell is covered when any of
+    /// its pixels is, and takes the mean depth of those pixels. So coarse levels keep the sprite's full
+    /// coverage, bridge the one pixel cracks between leaves at different depths, and merge the specks
+    /// of foliage that a pixel grid leaves as thousands of tiny islands.
+    ///
+    /// Texture coordinates always come from projecting each final vertex back into the sprite along its
+    /// view direction, so wherever a vertex ends up, the texel under it is the one the sprite shows
+    /// there. The silhouette therefore comes from the texture's alpha (the object shader discards
+    /// transparent texels), and the geometry only has to cover it: extruding the outline outwards costs
+    /// nothing visible, and lets the simplifier move the outline by up to the extrusion distance without
+    /// ever cutting into the object. Every level shares that alpha silhouette, which is why switching
+    /// between them doesn't pop.
+    /// </summary>
+    public static class RCSpriteMesher
+    {
+        /// <summary>Grid step in sprite pixels for each level of detail.</summary>
+        public static readonly int[] LevelSteps = { 1, 2, 4 };
+
+        /// <summary>Discontinuity threshold between neighbouring samples (mesh units).</summary>
+        public const float MaxAllowed = 0.065f;
+
+        /// <summary>
+        /// Sprite pixel size in mesh units (the far zoom sprites the reconstruction uses).
+        /// </summary>
+        public const float PixelSize = (1f / 128f) * 1.43f;
+
+        /// <summary>
+        /// Simplification tolerance for foliage, in sprite pixels at level 0 (scaled by the level's step).
+        /// </summary>
+        public static float FoliageTolerancePx = 1.5f;
+
+        /// <summary>How far (sprite pixels, scaled by the level's step) foliage outlines are pushed out.</summary>
+        public static float FoliageExtrudePx = 1.5f;
+
+        public static float BorderWeight = 1f;
+
+        /// <summary>
+        /// Approximate geometric error of each level, in mesh units, for screen space selection.
+        /// Levels that reuse the previous one's geometry keep its error.
+        /// </summary>
+        public static float LevelError(int level)
+        {
+            return LevelSteps[Math.Min(level, LevelSteps.Length - 1)] * PixelSize;
+        }
+
+        public static RCLevelMesh[] Build(in RCSpriteInput input, List<Vector3> boundPts, int levels)
+        {
+            var result = new RCLevelMesh[levels];
+            for (int l = 0; l < levels; l++)
+            {
+                result[l] = BuildLevel(input, LevelSteps[l], (l == 0) ? boundPts : null, l);
+            }
+            return result;
+        }
+
+        private static RCLevelMesh BuildLevel(in RCSpriteInput input, int step, List<Vector3> boundPts, int level)
+        {
+            var config = input.Config;
+            var w = input.Width;
+            var h = input.Height;
+            var depthB = input.Depth;
+            var sprMat = input.SprMat;
+            var inv = Matrix.Invert(sprMat);
+            var pos = input.Pos;
+
+            var tl = Vector3.Transform(new Vector3(pos, 0), sprMat);
+            var tr = Vector3.Transform(new Vector3(pos + new Vector2(w, 0), 0), sprMat);
+            var bl = Vector3.Transform(new Vector3(pos + new Vector2(0, h), 0), sprMat);
+            var tlFront = Vector3.Transform(new Vector3(pos, 110.851251f), sprMat);
+
+            var xInc = (tr - tl) / w;
+            var yInc = (bl - tl) / h;
+            var dFactor = (tlFront - tl) / input.DepthFactor;
+
+            if (input.Flip)
+            {
+                tl = tr;
+                xInc *= -1;
+            }
+
+            var pxLen = xInc.Length();
+            var dLen = dFactor.Length() / 255f; // mesh units per depth step
+            bool foliage = config.Flags.HasFlag(DGRPRCFlags.IncreaseDensity);
+
+            if (boundPts != null) AddBoundPoints(input, tl, xInc, yInc, dFactor, boundPts);
+
+            List<Vector3> verts;
+            List<int> indices;
+            if (foliage)
+            {
+                BuildCells(input, step, tl, xInc, yInc, dFactor, dLen, out verts, out indices);
+                // simplification may move the outline in by up to its tolerance: start that far out
+                Extrude(indices, verts, pxLen * FoliageExtrudePx * step);
+            }
+            else
+            {
+                BuildGrid(input, step, tl, xInc, yInc, dFactor, out verts, out indices, out var dict, out int gw);
+                bool fixes = ApplyEdgeFixes(input, verts, dict, gw, step);
+                if (!fixes && step > 1)
+                {
+                    // the coarse grid's outline sits up to half a cell inside the fine one's: give it back
+                    Extrude(indices, verts, pxLen * (step - 1) * 0.5f);
+                }
+            }
+
+            List<Vector3> outVerts = verts;
+            List<int> outIndices = indices;
+
+            if (config.Simplify)
+            {
+                var vertices = new MSVertex[verts.Count];
+                for (int i = 0; i < verts.Count; i++) vertices[i] = new MSVertex() { p = verts[i] };
+                var triangles = new MSTriangle[indices.Count / 3];
+                for (int t = 0, ind = 0; t < indices.Count; t += 3)
+                {
+                    triangles[ind++] = new MSTriangle() { v = new MSTriangleIndices(indices[t], indices[t + 1], indices[t + 2]) };
+                }
+
+                var simple = new Simplify(triangles, vertices);
+                if (foliage)
+                {
+                    // Error bound rather than a fixed ratio: noisy 8 bit depth flattens out, while the
+                    // outline (extruded, so it has room) and real depth structure stay put.
+                    var tol = FoliageTolerancePx * step * pxLen;
+                    simple.BorderWeight = BorderWeight;
+                    simple.simplify_mesh(0, agressiveness: 3.5, iterations: 150, maxError: tol * tol * 6);
+                }
+                else
+                {
+                    // the long standing setting for everything else (same look as before at level 0)
+                    simple.simplify_mesh(triangles.Length / 100, agressiveness: 3.5, iterations: 125);
+                }
+
+                outVerts = new List<Vector3>(simple.vertices.Length);
+                foreach (var v in simple.vertices) outVerts.Add(v.p);
+                outIndices = new List<int>(simple.triangles.Length * 3);
+                foreach (var t in simple.triangles)
+                {
+                    outIndices.Add(t.v.i0);
+                    outIndices.Add(t.v.i1);
+                    outIndices.Add(t.v.i2);
+                }
+            }
+
+            // texture coordinates: project back into the sprite
+            var result = new List<DGRP3DVert>(outVerts.Count);
+            foreach (var p in outVerts)
+            {
+                var iv = Vector3.Transform(p, inv);
+                var u = (iv.X - pos.X) / w;
+                if (input.Flip) u = 1 - u;
+                result.Add(new DGRP3DVert(p, Vector3.Zero, new Vector2(u, (iv.Y - pos.Y) / h)));
+            }
+            DGRP3DVert.GenerateNormals(!input.Flip, result, outIndices);
+
+            if (config.Flags.HasFlag(DGRPRCFlags.BackfaceAdjust) && input.IsBack)
+            {
+                for (int j = 0; j < result.Count; j++)
+                {
+                    var vert = result[j];
+                    vert.Position.Z += 0.01f;
+                    result[j] = vert;
+                }
+            }
+
+            return new RCLevelMesh() { Verts = result, Indices = outIndices };
+        }
+
+        /// <summary>
+        /// Median depth (0-255, 255 = empty) of the opaque pixels in a cell, or 255 if there are none.
+        /// A cell across a depth edge takes the layer most of it shows, rather than a surface between the
+        /// two that exists in neither.
+        /// </summary>
+        private static byte CellDepth(byte[] depthB, int w, int h, int x0, int y0, int step, Span<byte> scratch)
+        {
+            int count = 0;
+            int x1 = Math.Min(w, x0 + step), y1 = Math.Min(h, y0 + step);
+            for (int y = y0; y < y1; y++)
+            {
+                int row = y * w;
+                for (int x = x0; x < x1; x++)
+                {
+                    var b = depthB[row + x];
+                    if (b < 255) scratch[count++] = b; // d < 0.999
+                }
+            }
+            if (count == 0) return 255;
+            if (count == 1) return scratch[0];
+            var c = scratch.Slice(0, count);
+            c.Sort();
+            return c[count / 2];
+        }
+
+        /// <summary>The leftmost and rightmost opaque pixel of each row, for the mesh bounds.</summary>
+        private static void AddBoundPoints(in RCSpriteInput input, Vector3 tl, Vector3 xInc, Vector3 yInc, Vector3 dFactor, List<Vector3> boundPts)
+        {
+            var w = input.Width;
+            var depthB = input.Depth;
+            for (int y = 0; y < input.Height; y++)
+            {
+                int row = y * w;
+                int first = -1, last = -1;
+                for (int x = 0; x < w; x++)
+                {
+                    if (depthB[row + x] < 255)
+                    {
+                        if (first < 0) first = x;
+                        last = x;
+                    }
+                }
+                if (first < 0) continue;
+                boundPts.Add(tl + xInc * first + yInc * y + (1f - depthB[row + first] / 255f) * dFactor);
+                boundPts.Add(tl + xInc * last + yInc * y + (1f - depthB[row + last] / 255f) * dFactor);
+            }
+        }
+
+        /// <summary>
+        /// The reconstruction for solid objects: a vertex per cell (per pixel at step 1), joined to its
+        /// neighbours unless they are too far apart in 3D. The limit grows with the step, so a coarse
+        /// grid still spans the steep sides that a fine one does.
+        /// </summary>
+        private static void BuildGrid(in RCSpriteInput input, int step, Vector3 tl, Vector3 xInc, Vector3 yInc, Vector3 dFactor,
+            out List<Vector3> verts, out List<int> indices, out Dictionary<int, int> dict, out int gw)
+        {
+            var w = input.Width;
+            var h = input.Height;
+            gw = (w + step - 1) / step;
+            int gh = (h + step - 1) / step;
+            dict = new Dictionary<int, int>();
+            verts = new List<Vector3>();
+            Span<byte> scratch = stackalloc byte[step * step];
+
+            for (int gy = 0; gy < gh; gy++)
+            {
+                for (int gx = 0; gx < gw; gx++)
+                {
+                    int x0 = gx * step, y0 = gy * step;
+                    var db = CellDepth(input.Depth, w, h, x0, y0, step, scratch);
+                    if (db == 255) continue;
+                    // sample point: the cell centre (the pixel itself at step 1)
+                    float sx = x0 + (Math.Min(w, x0 + step) - x0 - 1) * 0.5f;
+                    float sy = y0 + (Math.Min(h, y0 + step) - y0 - 1) * 0.5f;
+                    dict.Add(gy * gw + gx, verts.Count);
+                    verts.Add(tl + xInc * sx + yInc * sy + (1f - db / 255f) * dFactor);
+                }
+            }
+
+            var maxAllowedSq = (MaxAllowed * step) * (MaxAllowed * step);
+            indices = Triangulate(dict, verts, gw, gh, maxAllowedSq);
+        }
+
+        /// <summary>
+        /// The reconstruction for foliage: every covered cell becomes a quad over exactly its pixels, at
+        /// its median depth. Quads share a corner only with neighbours at a similar depth (the same
+        /// depth-edge limit at every level), so leaf layers stay separate - no texture-smeared curtains
+        /// hung between them - and a coarse level still covers every pixel the sprite shows.
+        /// </summary>
+        private static void BuildCells(in RCSpriteInput input, int step, Vector3 tl, Vector3 xInc, Vector3 yInc, Vector3 dFactor,
+            float dLen, out List<Vector3> verts, out List<int> indices)
+        {
+            var w = input.Width;
+            var h = input.Height;
+            int gw = (w + step - 1) / step;
+            int gh = (h + step - 1) / step;
+            var cellDepth = new byte[gw * gh];
+            Span<byte> scratch = stackalloc byte[step * step];
+            for (int gy = 0; gy < gh; gy++)
+                for (int gx = 0; gx < gw; gx++)
+                    cellDepth[gy * gw + gx] = CellDepth(input.Depth, w, h, gx * step, gy * step, step, scratch);
+
+            var pxLen = xInc.Length();
+            // the long standing 3D limit between neighbouring pixels, less their in-plane diagonal
+            var maxJump = MathF.Sqrt(MaxAllowed * MaxAllowed - 2 * pxLen * pxLen) / dLen; // in depth steps
+
+            // vertex of each cell corner: corner k (0 tl, 1 tr, 2 br, 3 bl) of cell c at cellCorner[c * 4 + k]
+            var cellCorner = new int[gw * gh * 4];
+            verts = new List<Vector3>();
+            Span<int> cells = stackalloc int[4];
+            Span<int> corners = stackalloc int[4];
+            Span<int> cluster = stackalloc int[4];
+
+            for (int cy = 0; cy <= gh; cy++)
+            {
+                for (int cx = 0; cx <= gw; cx++)
+                {
+                    // the up to four cells around this corner, and which of their corners it is
+                    int n = 0;
+                    void add(int x, int y, int k, Span<int> cells, Span<int> corners)
+                    {
+                        if (x < 0 || y < 0 || x >= gw || y >= gh) return;
+                        var c = y * gw + x;
+                        if (cellDepth[c] == 255) return;
+                        cells[n] = c;
+                        corners[n++] = k;
+                    }
+                    add(cx - 1, cy - 1, 2, cells, corners);
+                    add(cx, cy - 1, 3, cells, corners);
+                    add(cx, cy, 0, cells, corners);
+                    add(cx - 1, cy, 1, cells, corners);
+                    if (n == 0) continue;
+
+                    // cluster by depth: sort, then split where the next is too far from the cluster's first
+                    for (int i = 1; i < n; i++)
+                    {
+                        for (int j = i; j > 0 && cellDepth[cells[j]] < cellDepth[cells[j - 1]]; j--)
+                        {
+                            (cells[j], cells[j - 1]) = (cells[j - 1], cells[j]);
+                            (corners[j], corners[j - 1]) = (corners[j - 1], corners[j]);
+                        }
+                    }
+                    var px = Math.Min(w, cx * step);
+                    var py = Math.Min(h, cy * step);
+                    int start = 0;
+                    while (start < n)
+                    {
+                        int end = start + 1;
+                        float sum = cellDepth[cells[start]];
+                        while (end < n && cellDepth[cells[end]] - cellDepth[cells[start]] <= maxJump)
+                        {
+                            sum += cellDepth[cells[end]];
+                            end++;
+                        }
+                        float d = (sum / (end - start)) / 255f;
+                        int vi = verts.Count;
+                        verts.Add(tl + xInc * px + yInc * py + (1f - d) * dFactor);
+                        for (int i = start; i < end; i++) cellCorner[cells[i] * 4 + corners[i]] = vi;
+                        start = end;
+                    }
+                }
+            }
+
+            indices = new List<int>();
+            for (int c = 0; c < cellDepth.Length; c++)
+            {
+                if (cellDepth[c] == 255) continue;
+                int v0 = cellCorner[c * 4], v1 = cellCorner[c * 4 + 1], v2 = cellCorner[c * 4 + 2], v3 = cellCorner[c * 4 + 3];
+                // split along the diagonal with the smaller depth change
+                if (Vector3.DistanceSquared(verts[v0], verts[v2]) <= Vector3.DistanceSquared(verts[v1], verts[v3]))
+                {
+                    indices.Add(v0); indices.Add(v1); indices.Add(v2);
+                    indices.Add(v0); indices.Add(v2); indices.Add(v3);
+                }
+                else
+                {
+                    indices.Add(v0); indices.Add(v1); indices.Add(v3);
+                    indices.Add(v1); indices.Add(v2); indices.Add(v3);
+                }
+            }
+        }
+
+        private static List<int> Triangulate(Dictionary<int, int> dict, List<Vector3> verts, int w, int h, float maxAllowedSq)
+        {
+            var indices = new List<int>();
+            Span<int> quad = stackalloc int[4];
+            bool near(int a, int b) => Vector3.DistanceSquared(verts[a], verts[b]) <= maxAllowedSq;
+            for (int y = 0; y < h - 1; y++)
+            {
+                for (int x = 0; x < w - 1; x++)
+                {
+                    int total = 0;
+                    quad[0] = Get(dict, x + y * w, ref total);
+                    quad[1] = Get(dict, x + 1 + y * w, ref total);
+                    quad[2] = Get(dict, x + 1 + (y + 1) * w, ref total);
+                    quad[3] = Get(dict, x + (y + 1) * w, ref total);
+
+                    if (total == 4)
+                    {
+                        if (!near(quad[0], quad[2]) || !near(quad[1], quad[3])) continue;
+
+                        indices.Add(quad[0]);
+                        indices.Add(quad[1]);
+                        indices.Add(quad[2]);
+
+                        indices.Add(quad[0]);
+                        indices.Add(quad[2]);
+                        indices.Add(quad[3]);
+                    }
+                    else if (total == 3)
+                    {
+                        //clockwise anyways. we can only make one
+                        int last = -1;
+                        int first = -1;
+                        bool exit = false;
+                        foreach (var v in quad)
+                        {
+                            if (v >= 0)
+                            {
+                                if (last >= 0 && !near(last, v))
+                                {
+                                    exit = true;
+                                    break;
+                                }
+                                last = v;
+                                if (first < 0) first = last;
+                            }
+                        }
+
+                        if (!exit && !near(last, first)) exit = true;
+                        if (exit) continue;
+
+                        foreach (var v in quad)
+                        {
+                            if (v >= 0) indices.Add(v);
+                        }
+                    }
+                }
+            }
+            return indices;
+        }
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        private static int Get(Dictionary<int, int> dict, int pt, ref int count)
+        {
+            if (dict.TryGetValue(pt, out int result))
+            {
+                count++;
+                return result;
+            }
+            return -1;
+        }
+
+        /// <summary>
+        /// The per-IFF fixes that stretch counters, fences and tiles to the tile edge. True if any applied.
+        /// </summary>
+        private static bool ApplyEdgeFixes(in RCSpriteInput input, List<Vector3> verts, Dictionary<int, int> dict, int w, int step)
+        {
+            var flags = input.Config.Flags;
+            var index = input.GraphicIndex;
+            var rotation = input.Rotation;
+
+            if (flags.HasFlag(DGRPRCFlags.CounterFixBasic) || (flags.HasFlag(DGRPRCFlags.CounterFix) && index == 0))
+            {
+                ExtrapolateEdges(verts, dict, rotation, w, step, true, false, true, false, false);
+                return true;
+            }
+            else if (flags.HasFlag(DGRPRCFlags.CounterFix) && index == 1)
+            {
+                ExtrapolateEdges(verts, dict, rotation, w, step, true, false, false, true, false);
+                return true;
+            }
+            else if (flags.HasFlag(DGRPRCFlags.TileFix) || flags.HasFlag(DGRPRCFlags.ObjectFenceFix))
+            {
+                ExtrapolateEdges(verts, dict, rotation, w, step, true, true, true, true, flags.HasFlag(DGRPRCFlags.ObjectFenceFix));
+                return true;
+            }
+            else if (flags.HasFlag(DGRPRCFlags.ObjectFence6Graphic))
+            {
+                bool xp = false, yp = false, xn = false, yn = false;
+                switch (index)
+                {
+                    case 1: xn = true; break;
+                    case 2: xn = true; xp = true; break;
+                    case 3: xp = true; yp = true; break;
+                    case 4: xp = true; xn = true; yp = true; break;
+                    case 5: xp = true; xn = true; yp = true; yn = true; break;
+                }
+                ExtrapolateEdges(verts, dict, rotation, w, step, xp, yp, xn, yn, true);
+                return true;
+            }
+            return false;
+        }
+
+        private static void ExtrapolateEdges(List<Vector3> verts, Dictionary<int, int> dict, uint rotation, int w, int step,
+            bool xp, bool yp, bool xn, bool yn, bool noEdge)
+        {
+            //axis extrapolation: vertices beyond the clipping range (-0.4 to 0.4) take the depth of the
+            //closest border vertex in image space, and are clipped to the tile edge.
+            var clip = 0.4;
+            var bWidth = 0.02 * step;
+            var pxScale = step / 71.55f;
+
+            for (int axis = 0; axis < 2; axis++)
+            {
+                bool pos = (axis == 0) ? xp : yp;
+                bool neg = (axis == 0) ? xn : yn;
+                if (!pos && !neg) continue;
+
+                var border1 = new List<(Vector2, Vector3)>();
+                var invalid1 = new List<KeyValuePair<int, int>>();
+                var border2 = new List<(Vector2, Vector3)>();
+                var invalid2 = new List<KeyValuePair<int, int>>();
+
+                foreach (var vert in dict)
+                {
+                    var vpos = verts[vert.Value];
+                    var c = (axis == 0) ? vpos.X : vpos.Z;
+                    var dist = Math.Abs(c);
+                    if (dist > clip)
+                    {
+                        if (c > 0) invalid1.Add(vert);
+                        else invalid2.Add(vert);
+                    }
+                    else if (dist > (clip - bWidth))
+                    {
+                        var item = (new Vector2(vert.Key % w, vert.Key / w), vpos);
+                        if (c > 0) border1.Add(item);
+                        else border2.Add(item);
+                    }
+                }
+
+                var edge = 0.499f + 0.001f * ((axis == 0) ? (rotation % 2) : (rotation / 2));
+
+                void fix(List<(Vector2, Vector3)> border, List<KeyValuePair<int, int>> invalid, float sign)
+                {
+                    foreach (var vert in invalid)
+                    {
+                        var pos2d = new Vector2(vert.Key % w, vert.Key / w);
+                        var vpos = verts[vert.Value];
+                        (Vector2, Vector3) closest = default;
+                        float best = float.MaxValue;
+                        foreach (var b in border)
+                        {
+                            var d = Vector2.DistanceSquared(b.Item1, pos2d);
+                            if (d < best) { best = d; closest = b; }
+                        }
+
+                        var off = MathF.Sqrt(best) * pxScale * sign;
+                        if (axis == 0)
+                        {
+                            vpos.X = closest.Item2.X + off;
+                            if (noEdge || Math.Abs(vpos.X) <= 0.5f)
+                            {
+                                vpos.Y = closest.Item2.Y;
+                                vpos.Z = closest.Item2.Z;
+                            }
+                            if (Math.Abs(vpos.X) > 0.5f) vpos.X = edge * sign;
+                        }
+                        else
+                        {
+                            vpos.Z = closest.Item2.Z + off;
+                            if (noEdge || Math.Abs(vpos.Z) <= 0.5f)
+                            {
+                                vpos.Y = closest.Item2.Y;
+                                vpos.X = closest.Item2.X;
+                            }
+                            if (Math.Abs(vpos.Z) > 0.5f) vpos.Z = edge * sign;
+                        }
+                        verts[vert.Value] = vpos;
+                    }
+                }
+
+                if (border1.Count > 0 && pos) fix(border1, invalid1, 1);
+                if (border2.Count > 0 && neg) fix(border2, invalid2, -1);
+            }
+        }
+
+        private static ulong EdgeID(int i1, int i2)
+        {
+            return (((ulong)Math.Min((uint)i1, (uint)i2)) << 32) | ((ulong)Math.Max((uint)i1, (uint)i2));
+        }
+
+        /// <summary>
+        /// Pushes each outline vertex outwards (away from its interior neighbours) by dist.
+        /// </summary>
+        public static void Extrude(List<int> indices, List<Vector3> vertices, float dist)
+        {
+            if (dist <= 0) return;
+            var edgeCount = new Dictionary<ulong, int>();
+            var inds = CollectionsMarshal.AsSpan(indices);
+
+            void addEdge(int i1, int i2)
+            {
+                ulong id = EdgeID(i1, i2);
+                edgeCount.TryGetValue(id, out int count);
+                edgeCount[id] = count + 1;
+            }
+
+            for (int i = 0; i < inds.Length; i += 3)
+            {
+                addEdge(inds[i], inds[i + 1]);
+                addEdge(inds[i + 1], inds[i + 2]);
+                addEdge(inds[i + 2], inds[i]);
+            }
+
+            var borderVertices = new Dictionary<int, (int, Vector3)>();
+            foreach (var pair in edgeCount)
+            {
+                if (pair.Value == 1)
+                {
+                    var id = pair.Key;
+                    borderVertices[(int)id] = default;
+                    borderVertices[(int)(id >> 32)] = default;
+                }
+            }
+
+            var verts = CollectionsMarshal.AsSpan(vertices);
+            static void offsetBorder(ref (int, Vector3) accumulator, int iFrom, int iTo, Span<Vector3> verts)
+            {
+                var dir = verts[iTo] - verts[iFrom];
+                dir.Normalize();
+                if (!float.IsNaN(dir.X))
+                {
+                    accumulator.Item1++;
+                    accumulator.Item2 += dir;
+                }
+            }
+
+            for (int i = 0; i < inds.Length; i += 3)
+            {
+                int i0 = inds[i], i1 = inds[i + 1], i2 = inds[i + 2];
+
+                bool border0 = borderVertices.TryGetValue(i0, out var accumulator0);
+                bool border1 = borderVertices.TryGetValue(i1, out var accumulator1);
+                bool border2 = borderVertices.TryGetValue(i2, out var accumulator2);
+
+                if (border0)
+                {
+                    if (!border1) offsetBorder(ref accumulator0, i1, i0, verts);
+                    if (!border2) offsetBorder(ref accumulator0, i2, i0, verts);
+                    borderVertices[i0] = accumulator0;
+                }
+                if (border1)
+                {
+                    if (!border0) offsetBorder(ref accumulator1, i0, i1, verts);
+                    if (!border2) offsetBorder(ref accumulator1, i2, i1, verts);
+                    borderVertices[i1] = accumulator1;
+                }
+                if (border2)
+                {
+                    if (!border1) offsetBorder(ref accumulator2, i1, i2, verts);
+                    if (!border0) offsetBorder(ref accumulator2, i0, i2, verts);
+                    borderVertices[i2] = accumulator2;
+                }
+            }
+
+            foreach (var pair in borderVertices)
+            {
+                var accumulator = pair.Value;
+                if (accumulator.Item1 > 0)
+                {
+                    var dir = accumulator.Item2;
+                    dir.Normalize();
+                    if (!float.IsNaN(dir.X)) verts[pair.Key] += dir * dist;
+                }
+            }
+        }
+    }
+}

@@ -18,8 +18,16 @@ namespace FSO.Files.RC
         //1: initial 3d format
         //2: normals
         //3: depth mask (for sinks, fireplaces)
-        public static int CURRENT_VERSION = 3;
-        public static int CURRENT_RECONSTRUCT = 22; // above any prior fork value so stale caches regenerate
+        //4: levels of detail (per geometry) and their error bounds (per mesh)
+        public static int CURRENT_VERSION = 4;
+        // 23: multi-resolution reconstruction with levels of detail, error bounded foliage simplification
+        public static int CURRENT_RECONSTRUCT = 23; // above any prior fork value so stale caches regenerate
+
+        /// <summary>
+        /// Where reconstructions are cached. Version 4 files (with levels of detail) get their own folder:
+        /// builds before them would take a newer ReconstructVersion as current and misread the layout.
+        /// </summary>
+        public static string CacheFolder = "MeshCache4/";
 
         public static DGRPRCParams DefaultParams = new DGRPRCParams();
         public static Dictionary<string, DGRPRCParams> ParamsByIff = new Dictionary<string, DGRPRCParams>()
@@ -97,7 +105,7 @@ namespace FSO.Files.RC
         /// <summary>
         /// Disabling mesh simplification for these trees costs too much for the benefit.
         /// </summary>
-        public string[] TreeExclusions =
+        public static string[] TreeExclusions =
         [
             "Poplar",
             "Cypress",
@@ -179,6 +187,16 @@ namespace FSO.Files.RC
         public BoundingBox? Bounds;
 
         /// <summary>
+        /// Geometric error of each level of detail, in mesh units (see RCSpriteMesher.LevelError).
+        /// Null or a single entry: no levels beyond 0.
+        /// </summary>
+        public float[] LodError;
+        public int LodCount => LodError?.Length ?? 1;
+
+        /// <summary>Levels of detail generated for meshes that come without them.</summary>
+        public static int AuthoredLodLevels = 3;
+
+        /// <summary>
         /// True if any geometry group retained collision triangles. When false (e.g. bounds-only stubs),
         /// picking should fall back to the AABB rather than treating every ray as a miss.
         /// </summary>
@@ -213,7 +231,6 @@ namespace FSO.Files.RC
         //for internal use
         private int TotalSprites;
         private int CompletedCount;
-        private float MaxAllowedSq = 0.065f * 0.065f;
         public List<Vector3> BoundPts = new List<Vector3>();
 
         private List<List<DGRP3DGeometry>> UnloadedGeoms;
@@ -416,7 +433,43 @@ namespace FSO.Files.RC
                     var y2 = io.ReadFloat();
                     var z2 = io.ReadFloat();
                     Bounds = new BoundingBox(new Vector3(x, y, z), new Vector3(x2, y2, z2));
+
+                    if (Version > 3)
+                    {
+                        var lodCount = io.ReadInt32();
+                        if (lodCount > 1)
+                        {
+                            LodError = new float[lodCount];
+                            for (int i = 0; i < lodCount; i++) LodError[i] = io.ReadFloat();
+                        }
+                    }
                 }
+            }
+
+            if (LodError == null) GenerateAuthoredLods();
+        }
+
+        /// <summary>
+        /// Levels of detail for a mesh that was loaded without any (an authored mesh, or one saved by an
+        /// older version), by simplifying each geometry to the same error bounds the reconstruction uses.
+        /// Runs wherever the mesh data was read (the asset streaming task, normally).
+        /// </summary>
+        private void GenerateAuthoredLods()
+        {
+            if (UnloadedGeoms == null || AuthoredLodLevels < 2) return;
+            try
+            {
+                foreach (var group in UnloadedGeoms)
+                    foreach (var geom in group) geom.GenerateLods(AuthoredLodLevels, RCSpriteMesher.LevelError);
+                LodError = new float[AuthoredLodLevels];
+                for (int i = 0; i < LodError.Length; i++) LodError[i] = RCSpriteMesher.LevelError(i);
+            }
+            catch
+            {
+                // a mesh that doesn't simplify still draws at level 0
+                foreach (var group in UnloadedGeoms)
+                    foreach (var geom in group) { geom.LodVerts = null; geom.LodIndices = null; }
+                LodError = null;
             }
         }
 
@@ -446,194 +499,6 @@ namespace FSO.Files.RC
 
         public string SaveDirectory;
 
-        private static void ExtrapolateEdges(List<VertexPositionTexture> verts, Dictionary<int, int> dict, uint rotation, int w, bool xp, bool yp, bool xn, bool yn, bool noEdge)
-        {
-            //axis extrapolation
-            //clip: -0.4 to 0.4
-
-            //identify vertices very close to clipping range(border)
-            //! for each vertex outwith clipping range
-            //- idendify closest border pixel bp in image space
-            //- result.zy = bp.zy
-            //- result.x = (resultIMAGE.x - bpIMAGE.x) / 64;
-            //- clip x to -0.5, 0.5f.
-
-            var clip = 0.4;
-            var bWidth = 0.02;
-            var border1 = new List<Tuple<Vector2, Vector3>>();
-            var invalid1 = new List<KeyValuePair<int, int>>();
-            var border2 = new List<Tuple<Vector2, Vector3>>();
-            var invalid2 = new List<KeyValuePair<int, int>>();
-
-            if (xp || xn)
-            {
-                foreach (var vert in dict)
-                {
-                    var vpos = verts[vert.Value].Position;
-                    var dist = Math.Abs(vpos.X);
-                    if (dist > clip)
-                    {
-                        if (vpos.X > 0)
-                            invalid1.Add(vert);
-                        else
-                            invalid2.Add(vert);
-                    }
-                    else if (dist > (clip - bWidth))
-                    {
-                        if (vpos.X > 0)
-                            border1.Add(new Tuple<Vector2, Vector3>(new Vector2(vert.Key % w, vert.Key / w), vpos));
-                        else
-                            border2.Add(new Tuple<Vector2, Vector3>(new Vector2(vert.Key % w, vert.Key / w), vpos));
-                    }
-                }
-
-                var edge = 0.499f + 0.001f * (rotation % 2);
-
-                if (border1.Count > 0 && xp)
-                {
-                    foreach (var vert in invalid1)
-                    {
-                        var vstr = verts[vert.Value];
-                        var pos2d = new Vector2(vert.Key % w, vert.Key / w);
-                        var vpos = vstr.Position;
-                        var closest = border1.OrderBy(x => Vector2.DistanceSquared(x.Item1, pos2d)).First();
-
-                        var dist = Vector2.Distance(closest.Item1, pos2d);
-
-                        vpos.X = closest.Item2.X + Vector2.Distance(closest.Item1, pos2d) / 71.55f;
-
-                        if (noEdge || vpos.X <= 0.5f)
-                        {
-                            vpos.Y = closest.Item2.Y;
-                            vpos.Z = closest.Item2.Z;
-                        }
-
-                        if (vpos.X > 0.5f)
-                        {
-                            vpos.X = edge;
-                        }
-
-                        vstr.Position = vpos;
-                        verts[vert.Value] = vstr;
-                    }
-                }
-
-                if (border2.Count > 0 && xn)
-                {
-                    foreach (var vert in invalid2)
-                    {
-                        var vstr = verts[vert.Value];
-                        var pos2d = new Vector2(vert.Key % w, vert.Key / w);
-                        var vpos = vstr.Position;
-                        var closest = border2.OrderBy(x => Vector2.DistanceSquared(x.Item1, pos2d)).First();
-
-                        vpos.X = closest.Item2.X - Vector2.Distance(closest.Item1, pos2d) / 71.55f;
-
-                        if (noEdge || vpos.X >= -0.5f)
-                        {
-                            vpos.Y = closest.Item2.Y;
-                            vpos.Z = closest.Item2.Z;
-                        }
-
-                        if (vpos.X < -0.5f)
-                        {
-                            vpos.X = -edge;
-                        }
-
-                        vstr.Position = vpos;
-                        verts[vert.Value] = vstr;
-                    }
-                }
-
-                if (yp || yn)
-                {
-                    border1.Clear();
-                    invalid1.Clear();
-                    border2.Clear();
-                    invalid2.Clear();
-                }
-            }
-
-            if (yp || yn)
-            {
-                foreach (var vert in dict)
-                {
-                    var vpos = verts[vert.Value].Position;
-                    var dist = Math.Abs(vpos.Z);
-                    if (dist > clip)
-                    {
-                        if (vpos.Z > 0)
-                            invalid1.Add(vert);
-                        else
-                            invalid2.Add(vert);
-                    }
-                    else if (dist > (clip - bWidth))
-                    {
-                        if (vpos.Z > 0)
-                            border1.Add(new Tuple<Vector2, Vector3>(new Vector2(vert.Key % w, vert.Key / w), vpos));
-                        else
-                            border2.Add(new Tuple<Vector2, Vector3>(new Vector2(vert.Key % w, vert.Key / w), vpos));
-                    }
-                }
-
-                var edge = 0.499f + 0.001f * (rotation / 2);
-
-                if (border1.Count > 0 && yp)
-                {
-                    foreach (var vert in invalid1)
-                    {
-                        var vstr = verts[vert.Value];
-                        var pos2d = new Vector2(vert.Key % w, vert.Key / w);
-                        var vpos = vstr.Position;
-                        var closest = border1.OrderBy(x => Vector2.DistanceSquared(x.Item1, pos2d)).First();
-
-                        vpos.Z = closest.Item2.Z + Vector2.Distance(closest.Item1, pos2d) / 71.55f;
-
-                        if (noEdge || vpos.Z <= 0.5f)
-                        {
-                            vpos.Y = closest.Item2.Y;
-                            vpos.X = closest.Item2.X;
-                        }
-
-                        if (vpos.Z > 0.5f)
-                        {
-                            vpos.Z = edge;
-                        }
-
-                        vstr.Position = vpos;
-                        verts[vert.Value] = vstr;
-                    }
-                }
-
-                if (border2.Count > 0 && yn)
-                {
-                    foreach (var vert in invalid2)
-                    {
-                        var vstr = verts[vert.Value];
-                        var pos2d = new Vector2(vert.Key % w, vert.Key / w);
-                        var vpos = vstr.Position;
-                        var closest = border2.OrderBy(x => Vector2.DistanceSquared(x.Item1, pos2d)).First();
-
-                        vpos.Z = closest.Item2.Z - Vector2.Distance(closest.Item1, pos2d) / 71.55f;
-
-                        if (noEdge || vpos.Z >= -0.5f)
-                        {
-                            vpos.Y = closest.Item2.Y;
-                            vpos.X = closest.Item2.X;
-                        }
-
-                        if (vpos.Z < -0.5f)
-                        {
-                            vpos.Z = -edge;
-                        }
-
-                        vstr.Position = vpos;
-                        verts[vert.Value] = vstr;
-                    }
-                }
-            }
-        }
-
         public DGRP3DMesh(DGRP dgrp, OBJD obj, GraphicsDevice gd)
         {
             Geoms = new List<Dictionary<Texture2D, DGRP3DGeometry>>();
@@ -641,122 +506,12 @@ namespace FSO.Files.RC
             GenerateMesh(dgrp, obj, gd);
         }
 
-        [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        private ulong EdgeID(int i1, int i2)
+        /// <summary>
+        /// The reconstruction settings for a DGRP: an FSOR chunk in the object, the per-IFF table, or
+        /// the defaults; trees get foliage treatment.
+        /// </summary>
+        public static DGRPRCParams GetConfig(DGRP dgrp, OBJD obj)
         {
-            return (((ulong)Math.Min((uint)i1, (uint)i2)) << 32) | ((ulong)Math.Max((uint)i1, (uint)i2));
-        }
-
-        private void Extrude(List<int> indices, List<VertexPositionTexture> vertices, float dist)
-        {
-            Dictionary<ulong, int> edgeCount = [];
-
-            var inds = CollectionsMarshal.AsSpan(indices);
-            var verts = CollectionsMarshal.AsSpan(vertices);
-
-            [MethodImpl(MethodImplOptions.AggressiveInlining)]
-            void addEdge(int i1, int i2)
-            {
-                ulong id = EdgeID(i1, i2);
-
-                if (!edgeCount.TryGetValue(id, out int count))
-                {
-                    edgeCount[id] = 1;
-                }
-                else
-                {
-                    edgeCount[id] += count;
-                }
-            }
-
-            for (int i = 0; i < inds.Length; i += 3)
-            {
-                addEdge(inds[i], inds[i + 1]);
-                addEdge(inds[i + 1], inds[i + 2]);
-                addEdge(inds[i + 2], inds[i]);
-            }
-
-            Dictionary<int, (int, Vector3)> borderVertices = [];
-
-            foreach (var pair in edgeCount)
-            {
-                if (pair.Value == 1)
-                {
-                    var id = pair.Key;
-                    borderVertices[(int)id] = default;
-                    borderVertices[(int)(id >> 32)] = default;
-                }
-            }
-
-            [MethodImpl(MethodImplOptions.AggressiveInlining)]
-            static void offsetBorder(ref (int, Vector3) accumulator, int iFrom, int iTo, Span<VertexPositionTexture> verts)
-            {
-                var vFrom = verts[iFrom].Position;
-                var vTo = verts[iTo].Position;
-
-                var dir = vTo - vFrom;
-                dir.Normalize();
-
-                if (!float.IsNaN(dir.X))
-                {
-                    accumulator.Item1++;
-                    accumulator.Item2 += dir;
-                }
-            }
-
-            for (int i = 0; i < inds.Length; i += 3)
-            {
-                int i0 = inds[i];
-                int i1 = inds[i + 1];
-                int i2 = inds[i + 2];
-
-                bool border0 = borderVertices.TryGetValue(i0, out var accumulator0);
-                bool border1 = borderVertices.TryGetValue(i1, out var accumulator1);
-                bool border2 = borderVertices.TryGetValue(i2, out var accumulator2);
-
-                if (border0)
-                {
-                    if (!border1) offsetBorder(ref accumulator0, i1, i0, verts);
-                    if (!border2) offsetBorder(ref accumulator0, i2, i0, verts);
-                    borderVertices[i0] = accumulator0;
-                }
-
-                if (border1)
-                {
-                    if (!border0) offsetBorder(ref accumulator1, i0, i1, verts);
-                    if (!border2) offsetBorder(ref accumulator1, i2, i1, verts);
-                    borderVertices[i1] = accumulator1;
-                }
-
-                if (border2)
-                {
-                    if (!border1) offsetBorder(ref accumulator2, i1, i2, verts);
-                    if (!border0) offsetBorder(ref accumulator2, i0, i2, verts);
-                    borderVertices[i2] = accumulator2;
-                }
-            }
-
-            foreach (var pair in borderVertices)
-            {
-                var index = pair.Key;
-                var accumulator = pair.Value;
-
-                if (accumulator.Item1 > 0)
-                {
-                    var dir = accumulator.Item2;
-                    dir.Normalize();
-                    verts[index].Position += dir * dist;
-                }
-            }
-        }
-
-        private void GenerateMesh(DGRP dgrp, OBJD obj, GraphicsDevice gd)
-        {
-            var saveDirectory = Path.Combine(FSOEnvironment.UserDir, "MeshCache/");
-            ReconstructVersion = CURRENT_RECONSTRUCT;
-            SaveDirectory = saveDirectory;
-            if (dgrp == null) return;
-            Name = obj.ChunkParent.Filename.Replace('.', '_') + "_" + dgrp.ChunkID;
             var lower = obj.ChunkParent.Filename.ToLowerInvariant();
             var config = obj.ChunkParent.List<FSOR>()?.FirstOrDefault()?.Params;
             if (config == null)
@@ -765,43 +520,86 @@ namespace FSO.Files.RC
             }
             if (!config.InRange(dgrp.ChunkID)) config = DefaultParams;
 
-            if (obj.ChunkParent.Filename.Contains("tree", StringComparison.InvariantCultureIgnoreCase) && !TreeExclusions.Any(x => obj.ChunkLabel.Contains(x)))
+            // Foliage: the outline is extruded (no cracks between leaves at different depths) and the
+            // mesh simplified to an error bound that keeps leaf structure. The excluded trees are solid
+            // shapes that the regular simplification has always handled well.
+            if (IsTreeFile(lower) && !TreeExclusions.Any(x => obj.ChunkLabel.Contains(x)))
             {
                 config = new DGRPRCParams(config);
                 config.Flags |= DGRPRCFlags.IncreaseDensity;
             }
+            return config;
+        }
+
+        /// <summary>
+        /// Tree object files (trees.iff, trees3.iff, christmastree.iff...). Not street lamps.
+        /// </summary>
+        public static bool IsTreeFile(string lowerFilename)
+        {
+            return lowerFilename.Replace("street", "").Contains("tree");
+        }
+
+        /// <summary>
+        /// Everything the mesher needs for one sprite of a DGRP image (rotation), apart from its depth.
+        /// </summary>
+        public static RCSpriteInput MakeSpriteInput(DGRPRCParams config, DGRP dgrp, OBJD obj, uint rotation, DGRPSprite sprite, int w, int h)
+        {
+            var zOff = (config.BlenderTweak) ? -57.5f : -55f;
+
+            var mat = Matrix.CreateTranslation(new Vector3(-72, -344, zOff));
+            mat *= Matrix.CreateScale((1f / (128)) * 1.43f);//1.4142135623730f);
+            mat *= Matrix.CreateScale(1, -1, 1);
+
+            mat *= Matrix.CreateRotationX((float)Math.PI / -6);
+            mat *= Matrix.CreateRotationY(((float)Math.PI / 4) * (1 + rotation * 2));
+
+            var sprMat = mat * Matrix.CreateTranslation(new Vector3(sprite.ObjectOffset.X, sprite.ObjectOffset.Z, sprite.ObjectOffset.Y) * new Vector3(1f / 16f, 1f / 5f, 1f / 16f));
+
+            return new RCSpriteInput()
+            {
+                Width = w,
+                Height = h,
+                SprMat = sprMat,
+                Pos = sprite.SpriteOffset + new Vector2(72, 348 - h),
+                Flip = sprite.Flip,
+                Config = config,
+                GraphicIndex = dgrp.ChunkID - obj.BaseGraphicID,
+                Rotation = rotation,
+                DepthFactor = (config.BlenderTweak) ? 0.40f : 0.39f,
+                IsBack = (rotation == 0 || rotation == 3),
+            };
+        }
+
+        /// <summary>True if this rotation of the DGRP is reconstructed at all.</summary>
+        public static bool UseRotation(DGRPRCParams config, OBJD obj, uint rotation)
+        {
+            if (config.DoorFix)
+            {
+                if ((obj.SubIndex & 0xFF) == 1) return (rotation + 1) % 4 <= 1;
+                else return (rotation + 1) % 4 >= 2;
+            }
+            return config.Rotations[rotation];
+        }
+
+        private void GenerateMesh(DGRP dgrp, OBJD obj, GraphicsDevice gd)
+        {
+            var saveDirectory = Path.Combine(FSOEnvironment.UserDir, DGRP3DMesh.CacheFolder);
+            ReconstructVersion = CURRENT_RECONSTRUCT;
+            SaveDirectory = saveDirectory;
+            if (dgrp == null) return;
+            Name = obj.ChunkParent.Filename.Replace('.', '_') + "_" + dgrp.ChunkID;
+            var config = GetConfig(dgrp, obj);
 
             bool disableFlip = config.Flags.HasFlag(DGRPRCFlags.DisableFlip);
+            var levels = RCSpriteMesher.LevelSteps.Length;
+            LodError = new float[levels];
+            for (int l = 0; l < levels; l++) LodError[l] = RCSpriteMesher.LevelError(l);
 
             int totalSpr = 0;
             for (uint rotation = 0; rotation < 4; rotation++)
             {
-                if (config.DoorFix)
-                {
-                    if ((obj.SubIndex & 0xFF) == 1)
-                    {
-                        if ((rotation + 1) % 4 > 1) continue;
-                    }
-                    else
-                    {
-                        if ((rotation + 1) % 4 < 2) continue;
-                    }
-                }
-
-                else if (!config.Rotations[rotation]) continue;
+                if (!UseRotation(config, obj, rotation)) continue;
                 var img = dgrp.GetImage(1, 3, rotation);
-
-                var zOff = (config.BlenderTweak) ? -57.5f : -55f;
-
-                var mat = Matrix.CreateTranslation(new Vector3(-72, -344, zOff));
-                mat *= Matrix.CreateScale((1f / (128)) * 1.43f);//1.4142135623730f);
-                mat *= Matrix.CreateScale(1, -1, 1);
-
-                mat *= Matrix.CreateRotationX((float)Math.PI / -6);
-                mat *= Matrix.CreateRotationY(((float)Math.PI / 4) * (1 + rotation * 2));
-
-                var factor = (config.BlenderTweak) ? 0.40f : 0.39f;
-                bool isBack = (rotation == 0 || rotation == 3);
 
                 int curSpr = 0;
                 foreach (var sprite in img.Sprites)
@@ -811,8 +609,6 @@ namespace FSO.Files.RC
                         continue;
                     }
 
-                    var sprMat = mat * Matrix.CreateTranslation(new Vector3(sprite.ObjectOffset.X, sprite.ObjectOffset.Z, sprite.ObjectOffset.Y) * new Vector3(1f / 16f, 1f / 5f, 1f / 16f));
-                    var inv = Matrix.Invert(sprMat);
                     var tex = sprite.GetTexture(gd);
 
                     if (tex == null)
@@ -839,265 +635,15 @@ namespace FSO.Files.RC
 
                     if (depthB == null) continue;
 
-                    var useDequantize = false;
-                    float[] depth = null;
-                    int iterations = 125;
-                    int triDivisor = 100;
-                    float aggressiveness = 3.5f;
-                    if (useDequantize)
-                    {
-                        var dtex = new Texture2D(gd, ((TextureInfo)tex.Tag).Size.X, ((TextureInfo)tex.Tag).Size.Y, false, SurfaceFormat.Color);
-                        dtex.SetData(depthB.Select(x => new Color(x, x, x, x)).ToArray());
-                        depth = DepthTreatment.DequantizeDepth(gd, dtex);
-                        dtex.Dispose();
-
-                        iterations = 500;
-                        aggressiveness = 2.5f;
-                        MaxAllowedSq = 0.05f * 0.05f;
-                    }
-                    else if (depthB != null)
-                    {
-                        iterations = 125;
-                        aggressiveness = 3.5f;
-                    }
+                    var size = ((TextureInfo)tex.Tag).Size;
+                    var input = MakeSpriteInput(config, dgrp, obj, rotation, sprite, size.X, size.Y);
+                    input.Depth = depthB;
 
                     QueueWork(() =>
                     {
-                        if (depth == null && depthB != null)
-                        {
-                            depth = depthB.Select(x => x / 255f).ToArray();
-                        }
-
                         var boundPts = new List<Vector3>();
-                        //begin async part
-                        var w = ((TextureInfo)tex.Tag).Size.X;
-                        var h = ((TextureInfo)tex.Tag).Size.Y;
-
-                        var pos = sprite.SpriteOffset + new Vector2(72, 348 - h);
-                        var tl = Vector3.Transform(new Vector3(pos, 0), sprMat);
-                        var tr = Vector3.Transform(new Vector3(pos + new Vector2(w, 0), 0), sprMat);
-                        var bl = Vector3.Transform(new Vector3(pos + new Vector2(0, h), 0), sprMat);
-                        var tlFront = Vector3.Transform(new Vector3(pos, 110.851251f), sprMat);
-
-                        var xInc = (tr - tl) / w;
-                        var yInc = (bl - tl) / h;
-                        var dFactor = (tlFront - tl) / (factor);
-
-                        if (sprite.Flip)
-                        {
-                            tl = tr;
-                            xInc *= -1;
-                        }
-
-                        var dict = new Dictionary<int, int>();
-                        var verts = new List<VertexPositionTexture>();
-                        var indices = new List<int>();
-
-                        var lastPt = new Vector3();
-                        var i = 0;
-                        var verti = 0;
-                        for (int y = 0; y < h; y++)
-                        {
-                            if (y > 0) boundPts.Add(lastPt);
-                            bool first = true;
-                            var vpos = tl;
-                            for (int x = 0; x < w; x++)
-                            {
-                                var d = depth[i++];
-                                if (d < 0.999f)
-                                {
-                                    lastPt = vpos + (1f - d) * dFactor;
-                                    if (first) { boundPts.Add(lastPt); first = false; }
-                                    var vert = new VertexPositionTexture(lastPt, new Vector2((float)x / w, (float)y / h));
-                                    verts.Add(vert);
-                                    dict.Add(y * w + x, verti++);
-                                }
-                                vpos += xInc;
-                            }
-                            tl += yInc;
-                        }
-
-                        for (int y = 0; y < h - 1; y++)
-                        {
-                            for (int x = 0; x < w - 1; x++)
-                            {
-                                //try make a triangle or two
-                                int total = 0;
-                                Span<int?> quad = [
-                                    QuickTryGet(dict, x+y*w, ref total),
-                                    QuickTryGet(dict, x+1+y*w, ref total),
-                                    QuickTryGet(dict, x+1+(y+1)*w, ref total),
-                                    QuickTryGet(dict, x+(y+1)*w, ref total)
-                                ];
-
-                                if (total == 4)
-                                {
-                                    var d1 = Vector3.DistanceSquared(verts[quad[0].Value].Position, verts[quad[2].Value].Position);
-                                    var d2 = Vector3.DistanceSquared(verts[quad[1].Value].Position, verts[quad[3].Value].Position);
-
-                                    if (d1 > MaxAllowedSq || d2 > MaxAllowedSq) continue;
-
-                                    indices.Add(quad[0].Value);
-                                    indices.Add(quad[1].Value);
-                                    indices.Add(quad[2].Value);
-
-                                    indices.Add(quad[0].Value);
-                                    indices.Add(quad[2].Value);
-                                    indices.Add(quad[3].Value);
-                                }
-                                else if (total == 3)
-                                {
-                                    //clockwise anyways. we can only make one
-                                    int? last = null;
-                                    int? first = null;
-                                    bool exit = false;
-                                    foreach (var v in quad)
-                                    {
-                                        if (v != null)
-                                        {
-                                            if (last != null && Vector3.DistanceSquared(verts[last.Value].Position, verts[v.Value].Position) > MaxAllowedSq)
-                                            {
-                                                exit = true;
-                                                break;
-                                            }
-                                            last = v.Value;
-                                            if (first == null) first = last;
-                                        }
-                                    }
-
-                                    if (!exit && Vector3.DistanceSquared(verts[last.Value].Position, verts[first.Value].Position) > MaxAllowedSq) exit = true;
-                                    if (exit) continue;
-
-                                    foreach (var v in quad)
-                                    {
-                                        if (v != null) indices.Add(v.Value);
-                                    }
-                                }
-                            }
-                        }
-
-                        if (config.Flags.HasFlag(DGRPRCFlags.IncreaseDensity))
-                        {
-                            Extrude(indices, verts, xInc.Length() * 2f);
-                        }
-
-                        int index = dgrp.ChunkID - obj.BaseGraphicID;
-
-                        bool mergeVertices = false;
-
-                        if (config.Flags.HasFlag(DGRPRCFlags.CounterFixBasic) || (config.Flags.HasFlag(DGRPRCFlags.CounterFix) && index == 0))
-                        {
-                            ExtrapolateEdges(verts, dict, rotation, w, true, false, true, false, false);
-                            mergeVertices = true;
-                        }
-                        else if (config.Flags.HasFlag(DGRPRCFlags.CounterFix) && index == 1)
-                        {
-                            ExtrapolateEdges(verts, dict, rotation, w, true, false, false, true, false);
-                            mergeVertices = true;
-                        }
-                        else if (config.Flags.HasFlag(DGRPRCFlags.TileFix) || config.Flags.HasFlag(DGRPRCFlags.ObjectFenceFix))
-                        {
-                            ExtrapolateEdges(verts, dict, rotation, w, true, true, true, true, config.Flags.HasFlag(DGRPRCFlags.ObjectFenceFix));
-                            mergeVertices = true;
-                        }
-                        else if (config.Flags.HasFlag(DGRPRCFlags.ObjectFence6Graphic))
-                        {
-                            mergeVertices = true;
-
-                            bool xp = false;
-                            bool yp = false;
-                            bool xn = false;
-                            bool yn = false;
-
-                            switch (index)
-                            {
-                                case 1:
-                                    xn = true;
-                                    break;
-                                case 2:
-                                    xn = true;
-                                    xp = true;
-                                    break;
-                                case 3:
-                                    xp = true;
-                                    yp = true;
-                                    break;
-                                case 4:
-                                    xp = true;
-                                    xn = true;
-                                    yp = true;
-                                    break;
-                                case 5:
-                                    xp = true;
-                                    xn = true;
-                                    yp = true;
-                                    yn = true;
-                                    break;
-                            }
-
-                            ExtrapolateEdges(verts, dict, rotation, w, xp, yp, xn, yn, true);
-                        }
-
+                        var meshes = RCSpriteMesher.Build(input, boundPts, levels);
                         lock (BoundPts) BoundPts.AddRange(boundPts);
-                        var useSimplification = config.Simplify && !config.Flags.HasFlag(DGRPRCFlags.IncreaseDensity);
-
-                        if (useSimplification)
-                        {
-                            if (mergeVertices)
-                            {
-                                //MergeVertices(verts, indices);
-                            }
-
-                            var vertices = verts.Select(x => new MSVertex() { p = x.Position, t = x.TextureCoordinate }).ToArray();
-                            var triangles = new MSTriangle[indices.Count / 3];
-                            int ind = 0;
-                            for (int t = 0; t < indices.Count; t += 3)
-                            {
-                                var i1 = indices[t];
-                                var i2 = indices[t + 1];
-                                var i3 = indices[t + 2];
-
-                                triangles[ind++] = (new MSTriangle()
-                                {
-                                    v = new MSTriangleIndices(i1, i2, i3)
-                                });
-                            }
-
-                            var simple = new Simplify(triangles, vertices, ind);
-
-                            simple.simplify_mesh(triangles.Length / triDivisor, agressiveness: aggressiveness, iterations: iterations);
-
-                            verts = simple.vertices.Select(x =>
-                            {
-                                var iv = Vector3.Transform(x.p, inv);
-                                //DGRP3DVert
-                                return new VertexPositionTexture(x.p,
-                                    new Vector2(
-                                        (sprite.Flip) ? (1 - ((iv.X - pos.X + 0.5f) / w)) : ((iv.X - pos.X + 0.5f) / w),
-                                        (iv.Y - pos.Y + 0.5f) / h));
-                            }
-                                ).ToList();
-                            indices.Clear();
-                            foreach (var t in simple.triangles)
-                            {
-                                indices.Add(t.v.i0);
-                                indices.Add(t.v.i1);
-                                indices.Add(t.v.i2);
-                            }
-                        }
-
-                        var verts2 = verts.Select(v => new DGRP3DVert(v.Position, Vector3.Zero, v.TextureCoordinate)).ToList();
-                        DGRP3DVert.GenerateNormals(!sprite.Flip, verts2, indices);
-
-                        if (config.Flags.HasFlag(DGRPRCFlags.BackfaceAdjust) && isBack)
-                        {
-                            for (int j = 0; j < verts2.Count; j++)
-                            {
-                                var vert = verts2[j];
-                                vert.Position.Z += 0.01f;
-                                verts2[j] = vert;
-                            }
-                        }
 
                         AssetStreaming.InStreamUpdate(() =>
                         {
@@ -1105,11 +651,23 @@ namespace FSO.Files.RC
                             {
                                 geom.SVerts = new List<DGRP3DVert>();
                                 geom.SIndices = new List<int>();
+                                geom.LodVerts = new List<List<DGRP3DVert>>();
+                                geom.LodIndices = new List<List<int>>();
+                                for (int l = 1; l < levels; l++)
+                                {
+                                    geom.LodVerts.Add(new List<DGRP3DVert>());
+                                    geom.LodIndices.Add(new List<int>());
+                                }
                             }
 
-                            var bID = geom.SVerts.Count;
-                            foreach (var id in indices) geom.SIndices.Add(id + bID);
-                            geom.SVerts.AddRange(verts2);
+                            for (int l = 0; l < levels; l++)
+                            {
+                                var verts = (l == 0) ? geom.SVerts : geom.LodVerts[l - 1];
+                                var inds = (l == 0) ? geom.SIndices : geom.LodIndices[l - 1];
+                                var bID = verts.Count;
+                                foreach (var id in meshes[l].Indices) inds.Add(id + bID);
+                                verts.AddRange(meshes[l].Verts);
+                            }
 
                             lock (this)
                             {
@@ -1234,6 +792,11 @@ namespace FSO.Files.RC
                 io.WriteFloat(b.Max.X);
                 io.WriteFloat(b.Max.Y);
                 io.WriteFloat(b.Max.Z);
+
+                // version 4
+                var lodCount = LodError?.Length ?? 0;
+                io.WriteInt32(lodCount);
+                for (int i = 0; i < lodCount; i++) io.WriteFloat(LodError[i]);
             }
         }
 
@@ -1311,16 +874,6 @@ namespace FSO.Files.RC
         }
 
 
-        private int? QuickTryGet(Dictionary<int, int> dict, int pt, ref int count)
-        {
-            int result;
-            if (dict.TryGetValue(pt, out result))
-            {
-                count++;
-                return result;
-            }
-            return null;
-        }
     }
 
     public enum DGRP3DMaskType

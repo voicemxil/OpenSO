@@ -774,6 +774,8 @@ namespace FSO.LotView
             State._2D.Begin(this.State.Camera2D);
             Blueprint.Changes.PreDraw(device, State);
             Static?.PreDraw(device, State);
+            // one level of detail choice per object per frame, shared by the prepass and colour pass
+            FSO.LotView.Utils.MeshLod.BeginFrame(State);
 
             if (UseBackbuffer && Visible)
             {

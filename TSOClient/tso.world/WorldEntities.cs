@@ -250,11 +250,12 @@ namespace FSO.LotView
             _2d.EndImmediate();
         }
 
-        // GPU instancing: batch identical objects (same DGRP mesh + sprite flags + level) into single
-        // instanced draws (see DGRPRenderer.DrawInstanced, ObjectComponent.CanInstance). Grouping only
-        // reorders instances of the same mesh+state relative to each other; everything else draws as before.
+        // GPU instancing: batch identical objects (same DGRP mesh + sprite flags + floor + level of detail)
+        // into single instanced draws (see DGRPRenderer.DrawInstanced, ObjectComponent.CanInstance).
+        // Grouping only reorders instances of the same mesh+state relative to each other; everything else
+        // draws as before.
 
-        private const int InstanceBatchMinSize = 4;
+        private const int InstanceBatchMinSize = 2;
 
         private readonly struct InstanceKey : IEquatable<InstanceKey>
         {
@@ -262,23 +263,34 @@ namespace FSO.LotView
             public readonly ulong Flags;
             public readonly ulong Flags2;
             public readonly sbyte Level;
+            public readonly int Lod;
 
-            public InstanceKey(DGRP3DMesh mesh, ulong flags, ulong flags2, sbyte level)
+            public InstanceKey(DGRP3DMesh mesh, ulong flags, ulong flags2, sbyte level, int lod)
             {
                 Mesh = mesh;
                 Flags = flags;
                 Flags2 = flags2;
                 Level = level;
+                Lod = lod;
             }
 
             public bool Equals(InstanceKey other) =>
-                Mesh == other.Mesh && Flags == other.Flags && Flags2 == other.Flags2 && Level == other.Level;
+                Mesh == other.Mesh && Flags == other.Flags && Flags2 == other.Flags2 && Level == other.Level && Lod == other.Lod;
             public override bool Equals(object obj) => obj is InstanceKey k && Equals(k);
-            public override int GetHashCode() => HashCode.Combine(Mesh, Flags, Flags2, Level);
+            public override int GetHashCode() => HashCode.Combine(Mesh, Flags, Flags2, Level, Lod);
         }
 
+        // Per-batch scratch, reused across calls and frames (the batch runs per subworld per pass, so a
+        // fresh dictionary + lists + arrays each time was steady garbage). Not reentrant: a nested
+        // DrawObjectsBatched (none today) would need its own.
         private static Matrix[] _InstWorldScratch = new Matrix[0];
         private static Matrix[] _InstPrevWorldScratch = new Matrix[0];
+        private static readonly Dictionary<InstanceKey, int> _GroupIndex = new Dictionary<InstanceKey, int>();
+        private static readonly List<List<int>> _GroupMembers = new List<List<int>>();
+        private static readonly List<InstanceKey> _GroupKeys = new List<InstanceKey>();
+        private static int[] _ObjGroup = new int[0];
+        private static int[] _GroupOffset = new int[0];
+        private static bool _BatchActive;
 
         // Reused across frames for the dynamic/static object draw lists, instead of LINQ .ToList()'ing a
         // brand new List<> (+ backing array) every single frame - Clear() keeps the backing array so
@@ -294,56 +306,89 @@ namespace FSO.LotView
             // case a future reentrant draw (e.g. a subworld/portal) nests another DrawObjectsBatched call.
             var prevHint = DGRPRenderer.VelocityHint;
             DGRPRenderer.VelocityHint = useVelocity;
+            bool ownsScratch = false;
             try
             {
                 // Instancing requires true 3D depth-sorted geometry - ObjectComponent.CanInstance() always
-                // returns false in 2D mode, so the grouping pass below would just burn allocations for
-                // nothing. Skip it entirely and go straight to the per-object path.
-                if (!WorldConfig.Current.ObjectInstancing || objs.Count < InstanceBatchMinSize || state.CameraMode == CameraRenderMode._2D)
+                // returns false in 2D mode, so the grouping pass below would just burn time for nothing.
+                // Skip it entirely and go straight to the per-object path.
+                if (_BatchActive || !WorldConfig.Current.ObjectInstancing || objs.Count < InstanceBatchMinSize || state.CameraMode == CameraRenderMode._2D)
                 {
                     for (int i = 0; i < objs.Count; i++) objs[i].Draw(gd, state);
                     return;
                 }
+                _BatchActive = ownsScratch = true;
 
-                var keys = new InstanceKey?[objs.Count];
-                Dictionary<InstanceKey, List<int>> groups = null;
+                // group: _ObjGroup[i] = group index, or -1 for objects that draw alone
+                if (_ObjGroup.Length < objs.Count) _ObjGroup = new int[objs.Count * 2];
+                _GroupIndex.Clear();
+                _GroupKeys.Clear();
+                int groupCount = 0;
                 for (int i = 0; i < objs.Count; i++)
                 {
+                    _ObjGroup[i] = -1;
                     var obj = objs[i];
                     if (!obj.CanInstance(state)) continue;
                     var mesh = obj.EnsureMesh3D();
                     if (mesh == null) continue;
 
-                    var key = new InstanceKey(mesh, obj.DynamicSpriteFlags, obj.DynamicSpriteFlags2, obj.Level);
-                    keys[i] = key;
-
-                    groups ??= new Dictionary<InstanceKey, List<int>>();
-                    if (!groups.TryGetValue(key, out var idxList))
+                    // the same level the object's own Draw would pick (and the other pass did/will pick)
+                    var key = new InstanceKey(mesh, obj.DynamicSpriteFlags, obj.DynamicSpriteFlags2, obj.Level, obj.GetLod(state));
+                    if (!_GroupIndex.TryGetValue(key, out var g))
                     {
-                        idxList = new List<int>();
-                        groups[key] = idxList;
+                        g = groupCount++;
+                        _GroupIndex[key] = g;
+                        _GroupKeys.Add(key);
+                        if (_GroupMembers.Count <= g) _GroupMembers.Add(new List<int>());
+                        _GroupMembers[g].Clear();
                     }
-                    idxList.Add(i);
+                    _GroupMembers[g].Add(i);
+                    _ObjGroup[i] = g;
                 }
 
-                if (groups == null)
+                // instance data for every group that will be instanced, uploaded in one go
+                if (_GroupOffset.Length < groupCount) _GroupOffset = new int[groupCount * 2];
+                int total = 0;
+                for (int g = 0; g < groupCount; g++)
                 {
-                    for (int i = 0; i < objs.Count; i++) objs[i].Draw(gd, state);
-                    return;
+                    var members = _GroupMembers[g];
+                    if (members.Count < InstanceBatchMinSize) { _GroupOffset[g] = -1; continue; }
+                    _GroupOffset[g] = total;
+                    total += members.Count;
+                }
+                if (total > 0)
+                {
+                    if (_InstWorldScratch.Length < total)
+                    {
+                        _InstWorldScratch = new Matrix[total * 2];
+                        _InstPrevWorldScratch = new Matrix[total * 2];
+                    }
+                    for (int g = 0; g < groupCount; g++)
+                    {
+                        int off = _GroupOffset[g];
+                        if (off < 0) continue;
+                        var members = _GroupMembers[g];
+                        for (int n = 0; n < members.Count; n++)
+                        {
+                            objs[members[n]].PrepareInstancedDraw(out var world, out var prevWorld);
+                            _InstWorldScratch[off + n] = world;
+                            _InstPrevWorldScratch[off + n] = prevWorld;
+                        }
+                    }
+                    DGRPRenderer.UploadInstances(gd, _InstWorldScratch, useVelocity ? _InstPrevWorldScratch : null, total);
                 }
 
-                var flushed = new bool[objs.Count];
+                // draw in the original order: an instanced group goes where its first member was
                 for (int i = 0; i < objs.Count; i++)
                 {
-                    if (flushed[i]) continue;
-
-                    List<int> idxList = null;
-                    if (keys[i].HasValue) groups.TryGetValue(keys[i].Value, out idxList);
-
-                    if (idxList != null && idxList.Count >= InstanceBatchMinSize)
+                    int g = _ObjGroup[i];
+                    if (g >= 0 && _GroupOffset[g] >= 0)
                     {
-                        FlushInstanceGroup(state, objs, idxList, useVelocity);
-                        foreach (var j in idxList) flushed[j] = true;
+                        var members = _GroupMembers[g];
+                        if (members[0] != i) continue; // drawn with its group
+                        var key = _GroupKeys[g];
+                        DGRPRenderer.DrawInstanced(state, key.Mesh, key.Flags, key.Flags2, key.Level, key.Lod,
+                            useVelocity, _GroupOffset[g], members.Count);
                     }
                     else
                     {
@@ -353,39 +398,9 @@ namespace FSO.LotView
             }
             finally
             {
+                if (ownsScratch) _BatchActive = false;
                 DGRPRenderer.VelocityHint = prevHint;
             }
-        }
-
-        private static void FlushInstanceGroup(WorldState state, IList<ObjectComponent> objs, List<int> idxList, bool useVelocity)
-        {
-            int count = idxList.Count;
-            if (_InstWorldScratch.Length < count)
-            {
-                _InstWorldScratch = new Matrix[count];
-                _InstPrevWorldScratch = new Matrix[count];
-            }
-
-            DGRP3DMesh mesh = null;
-            ulong flags = 0, flags2 = 0;
-            sbyte level = 0;
-            for (int n = 0; n < count; n++)
-            {
-                var obj = objs[idxList[n]];
-                obj.PrepareInstancedDraw(out var world, out var prevWorld);
-                _InstWorldScratch[n] = world;
-                _InstPrevWorldScratch[n] = prevWorld;
-                if (n == 0)
-                {
-                    mesh = obj.EnsureMesh3D();
-                    flags = obj.DynamicSpriteFlags;
-                    flags2 = obj.DynamicSpriteFlags2;
-                    level = obj.Level;
-                }
-            }
-
-            DGRPRenderer.DrawInstanced(state, mesh, flags, flags2, level,
-                _InstWorldScratch, useVelocity ? _InstPrevWorldScratch : null, count);
         }
     }
 }

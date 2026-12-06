@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
@@ -141,6 +141,27 @@ namespace FSO.Common.Utils
             _frameEvents.Add(what);
         }
 
+        private static readonly long[] LodDraws = new long[8];
+        private static readonly long[] LodTris = new long[8];
+        private static long _instancedDraws, _instancedObjects;
+
+        /// <summary>Count objects (instances) drawn at a level of detail, and their triangles (level 1 and up).</summary>
+        public static void Lod(int level, int instances, long tris)
+        {
+            if (Level < 1) return;
+            level = Math.Clamp(level, 0, LodDraws.Length - 1);
+            LodDraws[level] += instances;
+            LodTris[level] += tris;
+        }
+
+        /// <summary>Count one instanced draw group of <paramref name="instances"/> objects.</summary>
+        public static void Instanced(int instances)
+        {
+            if (Level < 1) return;
+            _instancedDraws++;
+            _instancedObjects += instances;
+        }
+
         /// <summary>Call once per frame after everything has been drawn.</summary>
         public static void EndFrame(GraphicsDevice gd)
         {
@@ -209,6 +230,22 @@ namespace FSO.Common.Utils
                     sb.Append(' ').Append(top[i].Key).Append('=').Append(top[i].Value / _frames / 1000)
                       .Append('x').Append(MeshDrawCount[top[i].Key] / _frames);
                 MeshTriCount.Clear(); MeshDrawCount.Clear();
+            }
+            long lodTotal = 0;
+            foreach (var d in LodDraws) lodTotal += d;
+            if (lodTotal > 0)
+            {
+                sb.Append("\n[gfx-lod] objects (ktris) per level:");
+                for (int i = 0; i < LodDraws.Length; i++)
+                {
+                    if (LodDraws[i] == 0) continue;
+                    sb.Append(" L").Append(i).Append(' ').Append(LodDraws[i] / _frames)
+                      .Append(" (").Append(LodTris[i] / _frames / 1000).Append(')');
+                    LodDraws[i] = 0; LodTris[i] = 0;
+                }
+                sb.Append(" | instanced groups ").Append(_instancedDraws / _frames)
+                  .Append(" covering ").Append(_instancedObjects / _frames).Append(" objects");
+                _instancedDraws = _instancedObjects = 0;
             }
             Console.WriteLine(sb.ToString());
             Console.Out.Flush();

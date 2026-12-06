@@ -20,7 +20,7 @@ namespace FSO.Content
             var repldir = Path.Combine(FSOEnvironment.ContentDir, "MeshReplace/");
             var userrepl = Path.Combine(FSOEnvironment.UserDir, "MeshReplace/");
             if (Directory.Exists(userrepl)) repldir = userrepl;
-            var dir = Path.Combine(FSOEnvironment.UserDir, "MeshCache/");
+            var dir = Path.Combine(FSOEnvironment.UserDir, DGRP3DMesh.CacheFolder);
             try
             {
                 Directory.CreateDirectory(dir);
@@ -43,7 +43,7 @@ namespace FSO.Content
         {
             DGRP3DMesh result = null;
             var repldir = Path.Combine(FSOEnvironment.ContentDir, "MeshReplace/");
-            var dir = Path.Combine(FSOEnvironment.UserDir, "MeshCache/");
+            var dir = Path.Combine(FSOEnvironment.UserDir, DGRP3DMesh.CacheFolder);
             if (!Cache.TryGetValue(dgrp, out result))
             {
                 // Does it exist in the loaded remesh packs?

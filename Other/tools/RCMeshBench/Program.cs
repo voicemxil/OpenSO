@@ -1,0 +1,263 @@
+using FSO.Files.FAR1;
+using FSO.Files.Formats.IFF;
+using FSO.Files.Formats.IFF.Chunks;
+using FSO.Files.RC;
+using FSO.Files.Utils;
+using Microsoft.Xna.Framework;
+using Microsoft.Xna.Framework.Graphics;
+using System.Diagnostics;
+using System.IO.Compression;
+
+// Offline bench for RCSpriteMesher. See RCMeshBench.csproj for usage.
+
+if (args.Length < 2)
+{
+    Console.WriteLine("usage: RCMeshBench <objectdata/objects dir> <name e.g. trees3> [out dir] [old MeshCache dir] [dgrp id filter]");
+    return;
+}
+
+var objDir = args[0];
+var name = args[1].ToLowerInvariant();
+var outDir = args.Length > 2 && args[2] != "" ? args[2] : null;
+var oldCache = args.Length > 3 ? args[3] : null;
+var filter = args.Length > 4 ? args[4] : null;
+if (outDir != null) Directory.CreateDirectory(outDir);
+
+// optional tuning overrides
+if (Environment.GetEnvironmentVariable("RC_TOL") is string tolS) RCSpriteMesher.FoliageTolerancePx = float.Parse(tolS);
+if (Environment.GetEnvironmentVariable("RC_EXTRUDE") is string exS) RCSpriteMesher.FoliageExtrudePx = float.Parse(exS);
+if (Environment.GetEnvironmentVariable("RC_BORDER") is string bwS) RCSpriteMesher.BorderWeight = float.Parse(bwS);
+
+byte[] FindInFars(string pattern, string file)
+{
+    foreach (var far in Directory.GetFiles(objDir, pattern))
+    {
+        var arc = new FAR1Archive(far, true);
+        foreach (var e in arc.GetAllFarEntries())
+        {
+            if (string.Equals(e.Filename, file, StringComparison.OrdinalIgnoreCase)) return arc.GetEntry(e);
+        }
+    }
+    return null;
+}
+
+IffFile LoadIff(byte[] data, string filename)
+{
+    var iff = new IffFile();
+    iff.Read(new MemoryStream(data));
+    iff.Filename = filename;
+    return iff;
+}
+
+var iff = LoadIff(FindInFars("objiff.far", name + ".iff") ?? throw new Exception("no iff"), name + ".iff");
+var spf = LoadIff(FindInFars("objspf*.far", name + ".spf") ?? throw new Exception("no spf"), name + ".spf");
+
+int levels = RCSpriteMesher.LevelSteps.Length;
+long[] totalLevel = new long[levels];
+long totalOld = 0;
+var sw = new Stopwatch();
+var done = new HashSet<ushort>();
+
+foreach (var obj in iff.List<OBJD>())
+{
+    for (int g = 0; g < obj.NumGraphics; g++)
+    {
+        var id = (ushort)(obj.BaseGraphicID + g);
+        if (done.Contains(id)) continue;
+        var dgrp = spf.Get<DGRP>(id);
+        if (dgrp == null) continue;
+        if (filter != null && !filter.Split(',').Contains(id.ToString())) continue;
+        done.Add(id);
+
+        var config = DGRP3DMesh.GetConfig(dgrp, obj);
+        var parts = new List<(RCLevelMesh[] meshes, SPR2Frame frame)>();
+        sw.Restart();
+        for (uint rotation = 0; rotation < 4; rotation++)
+        {
+            if (!DGRP3DMesh.UseRotation(config, obj, rotation)) continue;
+            var img = dgrp.GetImage(1, 3, rotation);
+            if (img == null) continue;
+            foreach (var sprite in img.Sprites)
+            {
+                if (config.Flags.HasFlag(DGRPRCFlags.DisableFlip) && sprite.Flip) continue;
+                var frame = Frame(sprite);
+                if (frame == null || frame.ZBufferData == null) continue;
+                var input = DGRP3DMesh.MakeSpriteInput(config, dgrp, obj, rotation, sprite, frame.Width, frame.Height);
+                input.Depth = frame.ZBufferData;
+                var meshes = RCSpriteMesher.Build(input, new List<Vector3>(), levels);
+                parts.Add((meshes, frame));
+            }
+        }
+        var ms = sw.Elapsed.TotalMilliseconds;
+
+        var tris = new long[levels];
+        for (int l = 0; l < levels; l++) foreach (var p in parts) tris[l] += p.meshes[l].TriangleCount;
+        for (int l = 0; l < levels; l++) totalLevel[l] += tris[l];
+
+        string oldInfo = "";
+        List<(DGRP3DVert[] v, int[] i, SPR2Frame frame)> oldParts = null;
+        if (oldCache != null)
+        {
+            var path = Path.Combine(oldCache, name + "_iff_" + id + ".fsom");
+            if (File.Exists(path))
+            {
+                oldParts = ReadOld(path, dgrp);
+                long ot = oldParts.Sum(x => (long)x.i.Length / 3);
+                totalOld += ot;
+                oldInfo = " old " + ot;
+            }
+        }
+
+        Console.WriteLine($"{name}_iff_{id} [{obj.ChunkLabel}] flags={config.Flags} sprites={parts.Count} tris {string.Join(" / ", tris)}{oldInfo}  ({ms:0} ms)");
+
+        if (outDir != null)
+        {
+            var bounds = Bounds(parts.SelectMany(p => p.meshes[0].Verts).Select(v => v.Position));
+            Console.WriteLine($"  bounds L0 {bounds.Min} {bounds.Max}" + (oldParts != null ? $" old {Bounds(oldParts.SelectMany(p => p.v).Select(v => v.Position))}" : ""));
+            foreach (var (yaw, tag) in new[] { (float.Parse(Environment.GetEnvironmentVariable("RC_YAW") ?? "0"), "iso"), (float.Parse(Environment.GetEnvironmentVariable("RC_YAW") ?? "0") + 0.4f, "turn") })
+            {
+                var view = Matrix.CreateRotationY(MathF.PI / 4 + yaw) * Matrix.CreateRotationX(MathF.PI / 6);
+                for (int l = 0; l < levels; l++)
+                {
+                    Render(parts.Select(p => (p.meshes[l].Verts.ToArray(), p.meshes[l].Indices.ToArray(), p.frame)).ToList(),
+                        view, bounds, Path.Combine(outDir, $"{name}_{id}_{tag}_L{l}"));
+                }
+                if (oldParts != null) Render(oldParts, view, bounds, Path.Combine(outDir, $"{name}_{id}_{tag}_old"));
+            }
+        }
+    }
+}
+
+Console.WriteLine($"TOTAL tris per level {string.Join(" / ", totalLevel)}" + (oldCache != null ? $" old {totalOld}" : ""));
+
+SPR2Frame Frame(DGRPSprite sprite)
+{
+    var spr2 = spf.Get<SPR2>((ushort)sprite.SpriteID);
+    if (spr2 == null || sprite.SpriteFrameIndex >= spr2.Frames.Length) return null;
+    var frame = spr2.Frames[sprite.SpriteFrameIndex];
+    frame.DecodeIfRequired(true);
+    frame.DecodeIfRequired(false);
+    return frame;
+}
+
+List<(DGRP3DVert[] v, int[] i, SPR2Frame frame)> ReadOld(string path, DGRP dgrp)
+{
+    var result = new List<(DGRP3DVert[], int[], SPR2Frame)>();
+    using var src = File.OpenRead(path);
+    using var gz = new GZipStream(src, CompressionMode.Decompress);
+    using var io = IoBuffer.FromStream(gz, ByteOrder.LITTLE_ENDIAN);
+    io.ReadCString(4);
+    var version = io.ReadInt32();
+    io.ReadInt32();
+    io.ReadPascalString();
+    var geomCount = io.ReadInt32();
+    for (int g = 0; g < geomCount; g++)
+    {
+        var sub = io.ReadInt32();
+        for (int s = 0; s < sub; s++)
+        {
+            var spr = io.ReadUInt16();
+            var dir = io.ReadUInt16();
+            var vc = io.ReadInt32();
+            var verts = new DGRP3DVert[vc];
+            for (int i = 0; i < vc; i++)
+            {
+                var p = new Vector3(io.ReadFloat(), io.ReadFloat(), io.ReadFloat());
+                var t = new Vector2(io.ReadFloat(), io.ReadFloat());
+                var n = new Vector3(io.ReadFloat(), io.ReadFloat(), io.ReadFloat());
+                verts[i] = new DGRP3DVert(p, n, t);
+            }
+            var ic = io.ReadInt32();
+            var inds = new int[ic];
+            for (int i = 0; i < ic; i++) inds[i] = io.ReadInt32();
+            if (version > 3)
+            {
+                var lc = io.ReadInt32();
+                for (int l = 0; l < lc; l++)
+                {
+                    io.ReadBytes(io.ReadInt32() * 32);
+                    io.ReadBytes(io.ReadInt32() * 4);
+                }
+            }
+            var frame = Frame(dgrp.GetImage(1, 3, dir).Sprites[spr]);
+            result.Add((verts, inds, frame));
+        }
+    }
+    return result;
+}
+
+static BoundingBox Bounds(IEnumerable<Vector3> pts)
+{
+    var list = pts.ToList();
+    return list.Count == 0 ? new BoundingBox() : BoundingBox.CreateFromPoints(list);
+}
+
+static void Render(List<(DGRP3DVert[] v, int[] i, SPR2Frame frame)> parts, Matrix view, BoundingBox fit, string path)
+{
+    int size = int.Parse(Environment.GetEnvironmentVariable("RC_SIZE") ?? "360");
+    var corners = fit.GetCorners().Select(c => Vector3.Transform(c, view)).ToArray();
+    float minX = corners.Min(c => c.X), maxX = corners.Max(c => c.X);
+    float minY = corners.Min(c => c.Y), maxY = corners.Max(c => c.Y);
+    float scale = (size - 20) / Math.Max(maxX - minX, maxY - minY);
+    float cx = (minX + maxX) / 2, cy = (minY + maxY) / 2;
+
+    var color = new byte[size * size * 3];
+    var depth = new float[size * size];
+    Array.Fill(depth, float.MinValue);
+    for (int i = 0; i < color.Length; i++) color[i] = 90;
+    var light = Vector3.Normalize(new Vector3(-0.4f, 0.8f, 0.45f));
+
+    foreach (var (verts, inds, frame) in parts)
+    {
+        if (frame == null || frame.PixelData == null) continue;
+        var sv = verts.Select(v =>
+        {
+            var p = Vector3.Transform(v.Position, view);
+            return new Vector3((p.X - cx) * scale + size / 2, (cy - p.Y) * scale + size / 2, p.Z);
+        }).ToArray();
+        for (int t = 0; t + 2 < inds.Length; t += 3)
+        {
+            int a = inds[t], b = inds[t + 1], c = inds[t + 2];
+            var p0 = sv[a]; var p1 = sv[b]; var p2 = sv[c];
+            float area = (p1.X - p0.X) * (p2.Y - p0.Y) - (p2.X - p0.X) * (p1.Y - p0.Y);
+            if (Math.Abs(area) < 1e-6f) continue;
+            int x0 = Math.Max(0, (int)MathF.Floor(Math.Min(p0.X, Math.Min(p1.X, p2.X))));
+            int x1 = Math.Min(size - 1, (int)MathF.Ceiling(Math.Max(p0.X, Math.Max(p1.X, p2.X))));
+            int y0 = Math.Max(0, (int)MathF.Floor(Math.Min(p0.Y, Math.Min(p1.Y, p2.Y))));
+            int y1 = Math.Min(size - 1, (int)MathF.Ceiling(Math.Max(p0.Y, Math.Max(p1.Y, p2.Y))));
+            var n = Vector3.Normalize(Vector3.TransformNormal(verts[a].Normal + verts[b].Normal + verts[c].Normal, Matrix.Identity));
+            float shade = 0.6f + 0.4f * Math.Abs(Vector3.Dot(float.IsNaN(n.X) ? Vector3.Up : n, light));
+            for (int y = y0; y <= y1; y++)
+            {
+                for (int x = x0; x <= x1; x++)
+                {
+                    float px = x + 0.5f, py = y + 0.5f;
+                    float w0 = ((p1.X - px) * (p2.Y - py) - (p2.X - px) * (p1.Y - py)) / area;
+                    float w1 = ((p2.X - px) * (p0.Y - py) - (p0.X - px) * (p2.Y - py)) / area;
+                    float w2 = 1 - w0 - w1;
+                    if (w0 < 0 || w1 < 0 || w2 < 0) continue;
+                    float z = w0 * p0.Z + w1 * p1.Z + w2 * p2.Z;
+                    int idx = y * size + x;
+                    if (z <= depth[idx]) continue;
+                    var uv = verts[a].TextureCoordinate * w0 + verts[b].TextureCoordinate * w1 + verts[c].TextureCoordinate * w2;
+                    int tx = (int)(uv.X * frame.Width), ty = (int)(uv.Y * frame.Height);
+                    if (tx < 0 || ty < 0 || tx >= frame.Width || ty >= frame.Height) continue;
+                    var texel = frame.PixelData[ty * frame.Width + tx];
+                    if (texel.A < 3) continue;
+                    depth[idx] = z;
+                    color[idx * 3] = (byte)(texel.R * shade);
+                    color[idx * 3 + 1] = (byte)(texel.G * shade);
+                    color[idx * 3 + 2] = (byte)(texel.B * shade);
+                }
+            }
+        }
+    }
+
+    var ppm = path + ".ppm";
+    using (var f = File.Create(ppm))
+    {
+        var header = System.Text.Encoding.ASCII.GetBytes($"P6\n{size} {size}\n255\n");
+        f.Write(header);
+        f.Write(color);
+    }
+}
