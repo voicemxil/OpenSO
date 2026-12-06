@@ -1275,7 +1275,7 @@ namespace FSO.LotView
             // which is now upscale-general (native 1:1 is its degenerate case — see TAA.fx).
             PPXDepthEngine.TAAUEnabled = taaOn && cfg.Upscaler == 1;
             // Vista V3 replaces the Cosmic resolve wherever the platform can run it (D3D11 compute on
-            // Windows DirectX); same slots, jitter and velocity, with its own history (External).
+            // DirectX, GL fragment shaders elsewhere); same slots, jitter and velocity, with its own history (External).
             bool vista = taaOn && FSO.Common.Rendering.VistaUpscaler.Supported(gd);
             PPXDepthEngine.TAAHistory.External = vista;
             // mip bias under TAA. The -2 spec floor assumes anisotropic sampling, which the SM4 object
