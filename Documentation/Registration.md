@@ -12,17 +12,21 @@ It is highly recommended to set up an SMTP server for the game server to send em
 
 All registration related requests come through the `RegistrationController` and `PasswordController` in `FSO.Server.Api.Core`, with `application/x-www-form-urlencoded` format for `POST` data and JSON response.
 
+Every endpoint answers HTTP 200. Failures are a JSON body `{ "error": ..., "error_description": ... }` (listed below as `error`, `error_description`); successes are `{ "status": "success" }` or the user model.
+
 Here's a list of endpoints:
 
 - Registration
+  - `GET userapi/registration/info`: Unauthenticated discovery of the registration mode, so clients can adapt before the user types anything.
+    - Responds `{ "smtp_enabled": bool, "key_required": bool }`. The registration key itself is never returned. See [registration-modes.md](./registration-modes.md).
   - `POST userapi/registration`: Account registration without email verification
     - Expects `username`, `email`, `password`, `key` in a form body.
     - `key` should be the same as `regkey` in the API config, if present. Use this to gate access to the server API for registration if you want to put another service in front of it (the key should only be known by your backend service and the FSO server - might misbehave with the timeout right now though).
     - Only works if API config `SmtpEnabled` is false or not present.
     - Errors:
-      - `registration_failed`, `missing_registration_token`: SMTP is enabled, so this endpoint cannot be used.
+      - `registration_failed`, `missing_confirmation_token`: SMTP is enabled, so this endpoint cannot be used.
       - `bad_request`, `user_short`/`user_long`/`user_invalid`/`pass_required`/`email_invalid`: Invalid registration form.
-      - `key_wrong`: `regkey` is in config and was not provided as part of the request.
+      - `key_wrong` (no `error_description`): `regkey` is in config and was not provided as part of the request.
       - `registration_failed`, `ip_banned`: User is IP banned, cannot register new accounts.
       - `registration_failed`, `registrations_too_frequent`: User is registering too frequently.
       - `registration_failed`, `user_exists`: A user already exists with this username, or some unspecified error happened when inserting it into the database.
@@ -36,19 +40,21 @@ Here's a list of endpoints:
       - `registration_failed`, `missing_fields`: `confirmation_url` or `email` are missing.
       - `registration_failed`, `email_invalid`: `email` is not a valid email.
       - `registration_failed`, `email_taken`: `email` is already registered under another account.
-      - `registration_failed`, `confirmation_pending`: A confirmation is already pending for this email.
-      - `{ status: 'success' }`: Everything worked.
-      - `{ status: 'email_failed' }`: Everything worked, but the actual confirmation email couldn't be sent.
+      - `registration_failed`, `resend_cooldown`: A confirmation is already pending for this email and was sent less than 60 seconds ago. Past the cooldown, a new request replaces the pending code with a fresh one.
+      - `registration_failed`, `email_rate_limited`: Too many send attempts for this email in the last hour (5 per hour); nothing was sent.
+      - `registration_failed`, `email_send_failed`: The email couldn't be sent (SMTP failure). The pending confirmation is discarded, so the request can be retried immediately.
+      - `{ status: 'success' }`: Everything worked, the email was sent.
   - `POST userapi/registration/confirm`: Account registration confirmation from email verification
-    - Expects `username`, `password`, `key`, `token` in a form body.
+    - Expects `username`, `email`, `password`, `key`, `token` in a form body.
     - Uses the email associated with the token to register the user account.
-    - `token` must be the user's email confirmation token. It's only removed after success.
+    - `token` must be the user's email confirmation token. It's only removed after success. `email` must be the address the token was issued for.
     - `key` should be the same as `regkey` in the API config, if present. Use this to gate access to the server API for registration if you want to put another service in front of it (the key should only be known by your backend service and the FSO server).
     - Will send an email to the user confirming the account creation. This is created from `MailRegistrationOK.html`.
     - Errors:
-      - `registration_failed`, `invalid_token`: Couldn't find the email for the given token.
+      - `registration_failed`, `invalid_token`: The token is unknown, or the submitted `email` doesn't match the one it was issued for (both look identical on purpose). After 5 wrong-email attempts against one token, the token is deleted and a new one must be requested.
+      - `registration_failed`, `too_many_attempts`: This IP submitted too many wrong tokens recently (8 per 10 minutes).
       - `bad_request`, `user_short`/`user_long`/`user_invalid`/`pass_required`/`email_invalid`: Invalid registration form.
-      - `key_wrong`: `regkey` is in config and was not provided as part of the request.
+      - `key_wrong` (no `error_description`): `regkey` is in config and was not provided as part of the request.
       - `registration_failed`, `ip_banned`: User is IP banned, cannot register new accounts.
       - `registration_failed`, `registrations_too_frequent`: User is registering too frequently.
       - `registration_failed`, `user_exists`: A user already exists with this username, or some unspecified error happened when inserting it into the database.
@@ -69,12 +75,13 @@ Here's a list of endpoints:
     - The `confirmation_url` should be a page that lets the user submit new password for the user with the supplied token. If `%token%` is present in the URL, it will be replaced with the real token in the email. Use this to create a URL with the token as a query, for example: `https://freeso.org/password_reset/confirm?token=%token%`.
     - Will send an email to the requested address with a confirmation link. This is created from `MailPasswordReset.html`.
     - Errors:
-      - `password_reset_failed`, `smtp_disabled`: SMTP is disabled, so this endpoint cannot be used.
+      - `registration_failed`, `smtp_disabled`: SMTP is disabled, so this endpoint cannot be used.
       - `password_reset_failed`, `missing_fields`: `confirmation_url` or `email` are missing.
       - `password_reset_failed`, `email_invalid`: The given `email` is either invalid or is not used by any user.
-      - `password_reset_failed`, `confirmation_pending`: The user with the given email already has a password reset email that hasn't expired.
-      - `{ status: 'success' }`: Everything worked.
-      - `{ status: 'email_failed' }`: Everything worked, but the actual confirmation email couldn't be sent.
+      - `registration_failed`, `confirmation_pending`: The user with the given email already has a password reset email that hasn't expired.
+      - `password_reset_failed`, `email_rate_limited`: Too many send attempts for this email in the last hour; nothing was sent.
+      - `password_reset_failed`, `email_send_failed`: The email couldn't be sent (SMTP failure).
+      - `{ status: 'success' }`: Everything worked, the email was sent.
   - `POST userapi/password/confirm`: Password reset from email verification
     - Expects `token`, `new_password` in a form body.
     - `token` must be the user's email confirmation token. It's only removed after success.

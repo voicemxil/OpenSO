@@ -253,8 +253,6 @@ namespace FSO.SimAntics
             }
         }
 
-        private int GameTickRate => FSOEnvironment.RefreshRate;
-        private int GameTickNum = 0;
         private System.Diagnostics.Stopwatch _SimClock; // real-time clock for wall-clock sim pacing (see Update)
         private double _SimFrameAccum;                   // accumulated 30Hz sim-frames pending a Tick
         public int SpeedMultiplier = 1;
@@ -262,11 +260,6 @@ namespace FSO.SimAntics
         private int LastFrameSpeed = 1;
         private float Fraction;
         public VMEntity GlobalBlockingDialog;
-
-        public void ResetTickAlign()
-        {
-            GameTickNum = GameTickRate-1;
-        }
 
         public void Update()
         {
