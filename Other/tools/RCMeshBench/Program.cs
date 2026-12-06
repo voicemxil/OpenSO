@@ -123,6 +123,9 @@ foreach (var obj in iff.List<OBJD>())
                     using var c = File.Create(Path.Combine(dd, $"{name}_{id}_r{rotation}_s{sprite.SpriteID}.ppm"));
                     c.Write(System.Text.Encoding.ASCII.GetBytes($"P6\n{frame.Width} {frame.Height}\n255\n"));
                     foreach (var px in frame.PixelData) { c.WriteByte(px.R); c.WriteByte(px.G); c.WriteByte(px.B); }
+                    using var a = File.Create(Path.Combine(dd, $"{name}_{id}_r{rotation}_s{sprite.SpriteID}_a.pgm"));
+                    a.Write(System.Text.Encoding.ASCII.GetBytes($"P5\n{frame.Width} {frame.Height}\n255\n"));
+                    foreach (var px in frame.PixelData) a.WriteByte(px.A);
                 }
                 var input = DGRP3DMesh.MakeSpriteInput(config, dgrp, obj, rotation, sprite, frame.Width, frame.Height);
                 input.Depth = frame.ZBufferData;
@@ -234,6 +237,8 @@ static BoundingBox Bounds(IEnumerable<Vector3> pts)
     return list.Count == 0 ? new BoundingBox() : BoundingBox.CreateFromPoints(list);
 }
 
+// RC_BG=green shows holes against a colour no object uses
+
 static byte[] Render(List<(DGRP3DVert[] v, int[] i, SPR2Frame frame)> parts, Matrix view, BoundingBox fit, string path)
 {
     int size = int.Parse(Environment.GetEnvironmentVariable("RC_SIZE") ?? "360");
@@ -295,7 +300,7 @@ static byte[] Render(List<(DGRP3DVert[] v, int[] i, SPR2Frame frame)> parts, Mat
         }
     }
 
-    for (int i = 0; i < depth.Length; i++) if (depth[i] == float.MinValue) { color[i * 3] = 90; color[i * 3 + 1] = 90; color[i * 3 + 2] = 91; }
+    for (int i = 0; i < depth.Length; i++) if (depth[i] == float.MinValue) { bool g = Environment.GetEnvironmentVariable("RC_BG") == "green"; color[i * 3] = (byte)(g ? 0 : 90); color[i * 3 + 1] = (byte)(g ? 255 : 90); color[i * 3 + 2] = (byte)(g ? 0 : 91); }
     if (path == null) return color;
     var ppm = path + ".ppm";
     using (var f = File.Create(ppm))
