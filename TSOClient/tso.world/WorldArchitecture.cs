@@ -63,7 +63,7 @@ namespace FSO.LotView
             Blueprint = blueprint;
         }
 
-        public void DrawSub(GraphicsDevice gd, WorldState state, Vector2 pxOffset)
+        public void DrawSub(GraphicsDevice gd, WorldState state, Vector2 pxOffset, bool arch = true, bool objects = true)
         {
             state.PrepareCulling(pxOffset);
             var subs = Blueprint.SubWorlds.Where(sub => sub.DoDraw(state)).ToList();
@@ -72,13 +72,20 @@ namespace FSO.LotView
                 sub.SubDraw(gd, state, (pxOffsetSub) =>
                 {
                     var tp = FSO.Common.Utils.PPXDepthEngine.InPrepass ? "pp-" : "";
-                    FSO.Common.Utils.GfxStats.Tris(gd, tp + "arch-other");
-                    sub.Architecture.StaticDraw(gd, state, pxOffsetSub);
-                    FSO.Common.Utils.GfxStats.Tris(gd, tp + "sub-terrain");
-                    sub.Architecture.DrawDynamic(gd, state, true);
-                    FSO.Common.Utils.GfxStats.Tris(gd, tp + "sub-walls");
-                    sub.Entities.StaticDraw(gd, state, pxOffsetSub);
-                    FSO.Common.Utils.GfxStats.Tris(gd, tp + "sub-objects");
+                    if (arch)
+                    {
+                        FSO.Common.Utils.GfxStats.Tris(gd, tp + "arch-other");
+                        sub.Architecture.StaticDraw(gd, state, pxOffsetSub);
+                        FSO.Common.Utils.GfxStats.Tris(gd, tp + "sub-terrain");
+                        sub.Architecture.DrawDynamic(gd, state, true);
+                        FSO.Common.Utils.GfxStats.Tris(gd, tp + "sub-walls");
+                    }
+                    if (objects)
+                    {
+                        if (!arch) FSO.Common.Utils.GfxStats.Tris(gd, tp + "arch-other");
+                        sub.Entities.StaticDraw(gd, state, pxOffsetSub);
+                        FSO.Common.Utils.GfxStats.Tris(gd, tp + "sub-objects");
+                    }
                 });
             }
             state.PrepareCulling(pxOffset);
@@ -119,11 +126,17 @@ namespace FSO.LotView
             var tp = FSO.Common.Utils.PPXDepthEngine.InPrepass ? "pp-" : "";
             if (changes.DrawImmediate)
             {
-                DrawSub(gd, state, pxOffset);
+                // OpenSO: neighbouring lots' ground and walls first, their objects after this lot's ground.
+                // Objects blend their soft edges over whatever is already drawn and write depth there, so a
+                // neighbour's tree drawn before this lot's terrain blended over the sky and then hid the
+                // terrain and grass behind its edges (sky fringes, bare ground in the gaps).
+                DrawSub(gd, state, pxOffset, arch: true, objects: false);
                 FSO.Common.Utils.GfxStats.Tris(gd, tp + "arch-sub");
                 DrawFloorBuf(gd, state);
                 FSO.Common.Utils.GfxStats.Tris(gd, tp + "arch-terrain");
                 DrawWallBuf(gd, state, pxOffset);
+                DrawSub(gd, state, pxOffset, arch: false, objects: true);
+                FSO.Common.Utils.GfxStats.Tris(gd, tp + "sub-objects-late");
                 
                 //foreach (var sub in Blueprint.SubWorlds) sub.SubDraw(gd, state, (pxOffsetSub) => { sub.Architecture.StaticDraw(gd, state, pxOffsetSub); });
             }

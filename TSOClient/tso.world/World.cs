@@ -1530,6 +1530,7 @@ namespace FSO.LotView
                 {
                     State.AmbientLight?.Dispose();
                     State.AmbientLight = null;
+                    State.DisposeLightingSpares();
                     Light?.Dispose();
                     Light = new LMapBatch(gd, 16);
                     if (Blueprint != null)
@@ -1743,6 +1744,7 @@ namespace FSO.LotView
             base.Dispose();
             State.AmbientLight?.Dispose();
             State.OutsidePx.Dispose();
+            State.DisposeLightingSpares();
             Light?.Dispose();
             Platform?.Dispose();
             State.Rooms.Dispose();

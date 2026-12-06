@@ -38,6 +38,9 @@ namespace FSO.Client
         public TSOGame() : base()
         {
             GameFacade.Game = this;
+            // OpenSO: a game wants short pauses over peak throughput. SustainedLowLatency keeps full (gen 2)
+            // collections in the background, so they no longer stop the game threads mid-frame.
+            System.Runtime.GCSettings.LatencyMode = System.Runtime.GCLatencyMode.SustainedLowLatency;
             //if (GameFacade.DirectX) TimedReferenceController.SetMode(CacheType.PERMANENT);
             Content.RootDirectory = FSOEnvironment.GFXContentDir;
             Graphics.SynchronizeWithVerticalRetrace = GlobalSettings.Default.VSync;

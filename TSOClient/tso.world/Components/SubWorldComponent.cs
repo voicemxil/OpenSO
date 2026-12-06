@@ -408,6 +408,7 @@ namespace FSO.LotView.Components
                 {
                     State.AmbientLight?.Dispose();
                     State.AmbientLight = null;
+                    State.DisposeLightingSpares();
                     Light?.Dispose();
                     Light = new LMapBatch(gd, 6);
                     if (Blueprint != null)
