@@ -133,7 +133,8 @@ VSOut VS(VSIn input)
 
 // ------------------------------------------------------------------------------------------------ helpers
 
-// Inputs are screen uv (y down) and view-space depth; output is view-space position (x right, y down, z forward).
+// Inputs are screen uv (y down) and view-space depth; output is view-space position (x right, y up, z forward),
+// the reference's convention (NDCToViewMul.y is negative).
 float3 XeGTAO_ComputeViewspacePosition(float2 screenPos, float viewspaceDepth)
 {
     float3 ret;

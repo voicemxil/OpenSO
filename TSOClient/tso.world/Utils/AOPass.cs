@@ -108,7 +108,8 @@ namespace FSO.LotView.Utils
             int w = ao.Width, h = ao.Height;
             var atlasBase = PPXDepthEngine.AODepthBase;
 
-            // View-space x/z and y/z (x right, y down, z forward) as affine functions of the screen uv, from the
+            // View-space x/z and y/z (x right, y UP, z forward, as in the reference: its slice maths pairs a screen
+            // step of (cos, -sin) with the view direction (cos, sin)) as affine functions of the screen uv, from the
             // inverse projection, so any FOV, aspect, zoom or off-centre projection is handled.
             var add = ViewRatio(0f, 0f);
             var mul = new Vector2(ViewRatio(1f, 0f).X - add.X, ViewRatio(0f, 1f).Y - add.Y);
@@ -212,7 +213,7 @@ namespace FSO.LotView.Utils
             ApplyDraw(gd, effect, "Composite", verts);
         }
 
-        // view-space (x/z, y/z) with y down and z forward, at screen uv (u, v)
+        // view-space (x/z, y/z) with y up and z forward, at screen uv (u, v)
         private static Vector2 ViewRatio(float u, float v)
         {
             var ndc = new Vector4(2f * u - 1f, 1f - 2f * v, 0f, 1f);
@@ -220,7 +221,7 @@ namespace FSO.LotView.Utils
             if (Math.Abs(q.W) > 1e-8f) q /= q.W;
             float depth = -q.Z; // right-handed view space looks down -z
             if (Math.Abs(depth) < 1e-8f) depth = 1e-8f;
-            return new Vector2(q.X / depth, -q.Y / depth);
+            return new Vector2(q.X / depth, q.Y / depth);
         }
 
         /// <summary>
