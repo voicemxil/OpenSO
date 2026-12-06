@@ -171,10 +171,6 @@ namespace FSO.LotView.Components
                 if (needsFinal)
                 {
                     TryLoadSkyColor(GD, FinalSkyCol);
-                    using (var file = File.OpenRead(Path.Combine(FSOEnvironment.ContentDir, FinalSkyCol)))
-                    {
-                        GradTex = ImageLoader.FromStream(GD, file);
-                    }
                 }
                 else
                 {
