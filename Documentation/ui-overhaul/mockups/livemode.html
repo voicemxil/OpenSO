@@ -1,0 +1,301 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>OpenSO Live mode: layout concept</title>
+<link href="https://fonts.googleapis.com/css2?family=Rubik:wght@400;500;600&family=Space+Grotesk:wght@700&display=swap" rel="stylesheet">
+<style>
+@font-face{font-family:SimDialogue;src:url(../../../TSOClient/tso.content/ContentSrc/Fonts/SimDialogueReBold.ttf)}
+*{box-sizing:border-box}
+body{margin:0;background:#0d0f13;color:#e8eaee;font:14px/1.5 Rubik,system-ui,sans-serif}
+.page{max-width:1240px;margin:0 auto;padding:32px 28px 80px}
+h1{font-size:26px;font-weight:500;margin:0 0 6px}
+h2{font-size:20px;font-weight:500;margin:34px 0 6px}
+p.lead{color:#a3abb6;max-width:900px;margin:0 0 16px}
+ul.notes{color:#a3abb6;max-width:900px;margin:0 0 16px;padding-left:20px}
+ul.notes li{margin:3px 0}
+ul.notes b{color:#e8eaee;font-weight:500}
+.ctl{display:flex;gap:12px;flex-wrap:wrap;margin:0 0 14px}
+.seg{display:inline-flex;background:#1b1f27;border-radius:20px;padding:3px}
+.seg span{padding:4px 14px;border-radius:16px;font-size:12px;cursor:pointer;color:#a3abb6;user-select:none}
+.seg span.on{background:#34C6E3;color:#04263C}
+/* ---- Modern slate tokens (Documentation/ui-overhaul README, decision 11) ---- */
+.screen{--panel:#42618C;--tray:#354F75;--field:#2C4366;--raised:#50719C;--raised-top:#5B7EAA;--track:#22344F;--ring:#22344F;--well:rgba(16,28,48,.28);
+ --ink:#F6F4E8;--mute:#C3CEE0;--title:#EAE899;--accent:#05A3D8;--accent-top:#1BB1E2;--accent-ink:#04263C;--accent-text:#7DD6F5;
+ --second:#145FA9;--second-top:#2370BC;--bad:#FF8B74;--good:#7BE06A;
+ --bg0:#2A4267;--bg1:#1C2E4C;--bg2:#121E33;
+ --lit:inset 0 1px 0 rgba(200,225,255,.30),inset 0 -2px 0 rgba(12,22,40,.30),0 0 0 2px var(--ring);
+ --fieldlit:inset 0 2px 4px rgba(8,15,32,.45)}
+.screen.dark{--panel:#27395A;--tray:#1B2944;--field:#16213A;--raised:#34507A;--raised-top:#3E5D89;--track:#121B2E;--ring:#101A2C;--well:rgba(4,8,18,.40);
+ --mute:#A9B7CF;--second:#12549A;--second-top:#1D62AA;
+ --bg0:#1B2A45;--bg1:#121C31;--bg2:#0B1222;
+ --lit:inset 0 1px 0 rgba(160,190,240,.20),inset 0 -2px 0 rgba(4,8,18,.35),0 0 0 2px var(--ring);--fieldlit:inset 0 2px 4px rgba(2,6,16,.55)}
+
+
+/* buttons: raised slate face in a well, crisp tinted top rim (decision 11) */
+.btn,.ib{position:relative;border:none;border-radius:10px;display:inline-flex;align-items:center;justify-content:center;font:500 13px Rubik,sans-serif;cursor:pointer;
+ color:var(--title);background:linear-gradient(var(--raised-top),var(--raised) 70%);--hl:rgba(176,200,232,.60);
+ box-shadow:0 0 0 2px var(--well),inset 0 0 0 1px rgba(255,255,255,.06),0 2px 4px rgba(6,12,26,.22)}
+.btn:after,.ib:after{content:"";position:absolute;inset:0;border-radius:inherit;border-top:1.5px solid var(--hl);
+ -webkit-mask-image:linear-gradient(#000 0,#000 30%,transparent 60%);mask-image:linear-gradient(#000 0,#000 30%,transparent 60%);pointer-events:none}
+.btn{height:32px;padding:0 20px}
+.btn.p{color:var(--accent-ink);background:linear-gradient(var(--accent-top),var(--accent) 70%);--hl:rgba(110,212,240,.85)}
+.btn.p.off{opacity:.5;cursor:default}
+.ib{width:34px;height:34px;padding:0;font-size:15px}
+.ib.sm{width:28px;height:28px;font-size:13px}
+.ib.on{background:linear-gradient(var(--accent-top),var(--accent) 70%);color:var(--accent-ink);--hl:rgba(110,212,240,.85)}
+
+
+svg.i{width:17px;height:17px;stroke:currentColor;fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.ib.sm svg.i{width:14px;height:14px}
+.ib{color:var(--mute)}
+.ib .badge{position:absolute;right:-4px;top:-4px;min-width:16px;height:16px;border-radius:8px;background:var(--bad);color:#2a0d06;font-size:10.5px;font-weight:600;display:grid;place-items:center;padding:0 4px;box-shadow:0 0 0 2px var(--ring)}
+
+/* the game window */
+.fit{width:100%;overflow:hidden;border-radius:14px}
+.screen{position:relative;width:var(--W);height:var(--H);transform-origin:0 0;overflow:hidden;font-size:13px;color:var(--ink);
+ background:#1d2a1d url(lot.jpg) center/cover}
+.win{position:absolute;border-radius:14px;background:var(--panel);box-shadow:var(--lit),0 10px 26px rgba(0,0,0,.40)}
+.mute{color:var(--mute)} .gold{color:var(--title)} .b{font-weight:500}
+.sm{font-size:11.5px}
+
+/* top left: clock and action queue */
+.clock{left:12px;top:12px;height:34px;padding:0 14px;display:flex;align-items:center;gap:8px;border-radius:17px}
+.clock b{font-weight:500;font-size:14px}
+.queue{position:absolute;left:12px;top:54px;display:flex;gap:6px}
+.q{position:relative;width:42px;height:42px;border-radius:12px;background:var(--tray);box-shadow:var(--lit);display:grid;place-items:center}
+.q i{width:30px;height:30px;border-radius:8px;display:block}
+.q.now{box-shadow:inset 0 0 0 2px var(--accent-text),var(--lit)}
+.q .x{position:absolute;right:-5px;top:-5px;width:16px;height:16px;border-radius:50%;background:var(--panel);box-shadow:0 0 0 1.5px var(--ring);color:var(--mute);font-size:10px;display:grid;place-items:center;opacity:0;transition:opacity .12s}
+.q:hover .x{opacity:1}
+.qtip{position:absolute;left:12px;top:102px;padding:4px 10px;border-radius:9px;background:var(--track);color:var(--ink);font-size:12px;box-shadow:0 0 0 2px var(--ring)}
+
+/* top centre: lot */
+.lot{top:12px;left:50%;transform:translateX(-50%);height:34px;padding:0 6px 0 14px;display:flex;align-items:center;gap:10px;border-radius:17px;white-space:nowrap}
+.chip{display:inline-flex;align-items:center;gap:5px;height:24px;padding:0 9px;border-radius:12px;background:var(--track);box-shadow:var(--fieldlit);font-size:12px;color:var(--mute)}
+.chip svg.i{width:13px;height:13px}
+
+/* top right: navigation */
+.nav{position:absolute;right:12px;top:12px;display:flex;gap:8px;padding:6px;border-radius:14px}
+
+/* chat (as built) */
+.chat{left:12px;width:var(--chatW);bottom:calc(var(--dockH) + 22px);height:var(--chatH);padding:8px 10px 10px;display:flex;flex-direction:column}
+.chat .title{display:flex;align-items:center;height:22px;color:var(--title);font-weight:500;font-size:12.5px}
+.chat .title .sp{flex:1}
+.ctabs{display:flex;gap:3px;margin:4px 0 0 10px}
+.ctabs span{height:20px;padding:0 10px;border-radius:7px 7px 0 0;background:var(--tray);color:var(--mute);font-size:11.5px;display:flex;align-items:center;cursor:pointer}
+.ctabs span.on{background:linear-gradient(var(--accent-top),var(--accent));color:var(--accent-ink);font-weight:500}
+.log{flex:1;min-height:0;border-radius:9px;background:rgba(27,41,68,.78);box-shadow:var(--fieldlit);padding:6px 9px;font:13px/1.45 SimDialogue,Rubik,sans-serif;overflow:hidden;display:flex;flex-direction:column;justify-content:flex-end}
+.log b{color:var(--title);font-weight:normal}
+.log .sys{color:var(--accent-text)}
+.entry{display:flex;gap:6px;margin-top:7px}
+.field{flex:1;height:28px;border-radius:8px;background:var(--field);box-shadow:var(--fieldlit),0 0 0 1px rgba(10,18,34,.45);padding:0 9px;display:flex;align-items:center;color:var(--mute);font-size:12.5px}
+.entry .btn{height:28px;width:60px;padding:0;font-size:12.5px}
+
+/* the dock: sim, needs, on this lot */
+.dock{left:12px;bottom:12px;height:var(--dockH);width:var(--dockW);display:flex;padding:10px;gap:10px}
+.who{width:190px;flex:0 0 auto;display:flex;flex-direction:column;gap:8px}
+.modes{display:flex;padding:3px;border-radius:10px;background:var(--track);box-shadow:var(--fieldlit)}
+.modes span{flex:1;text-align:center;height:24px;line-height:24px;border-radius:7px;color:var(--mute);font-weight:500;font-size:12px;cursor:pointer;user-select:none}
+.modes span.on{color:var(--accent-ink);background:linear-gradient(var(--accent-top),var(--accent) 70%);box-shadow:0 1px 3px rgba(6,12,26,.35)}
+.me{flex:1;display:flex;gap:10px;align-items:center;border-radius:10px;background:var(--tray);box-shadow:inset 0 2px 4px rgba(6,12,26,.35);padding:8px}
+.face{width:58px;height:58px;border-radius:50%;flex:0 0 auto;background:radial-gradient(circle at 50% 38%,#e0b48c 0 30%,transparent 31%),radial-gradient(ellipse at 50% 112%,#3E6FA8 0 46%,transparent 47%),linear-gradient(var(--field),var(--tray));box-shadow:0 0 0 2px var(--accent),0 0 0 4px var(--ring)}
+.me .n{font-weight:500;font-size:13.5px;line-height:1.2}
+.me .m{color:var(--title);font-size:12.5px}
+.mood{display:flex;align-items:center;gap:5px;font-size:11px;color:var(--mute);margin-top:2px}
+.mood i{width:8px;height:8px;border-radius:50%;background:var(--good);box-shadow:0 0 6px var(--good)}
+.sec{flex:1;min-width:0;display:flex;flex-direction:column;border-radius:10px;background:var(--tray);box-shadow:inset 0 2px 4px rgba(6,12,26,.35);padding:7px 10px 8px}
+.sec .h{display:flex;align-items:center;justify-content:space-between;color:var(--mute);font-size:11.5px;height:18px;margin-bottom:4px}
+.sec .h b{color:var(--ink);font-weight:500}
+.needs{display:grid;grid-template-columns:1fr 1fr;gap:5px 14px;flex:1;align-content:space-between}
+.need{display:grid;grid-template-columns:54px 1fr;align-items:center;gap:6px;font-size:11.5px;color:var(--mute)}
+.bar{position:relative;height:8px;border-radius:4px;background:var(--track);box-shadow:var(--fieldlit)}
+.bar:before{content:"";position:absolute;left:50%;top:1px;bottom:1px;width:1px;background:rgba(195,206,224,.30)}
+.bar i{position:absolute;top:0;bottom:0;border-radius:4px}
+.bar i.p{left:50%;background:linear-gradient(90deg,#4fb84f,var(--good))}
+.bar i.n{right:50%;background:linear-gradient(270deg,#e0663e,var(--bad))}
+.bar i.n.warn{background:linear-gradient(270deg,#e0a13e,#ffc874)}
+.need.low{color:var(--bad)}
+.lotppl{display:grid;grid-template-columns:repeat(auto-fill,32px);gap:6px;flex:1;align-content:start;justify-content:start}
+.hd{position:relative;width:32px;height:32px;border-radius:50%;cursor:pointer;box-shadow:0 0 0 2px var(--ring)}
+.hd:hover,.hd.sel{box-shadow:0 0 0 2px var(--accent-text)}
+.hd .pip{position:absolute;right:-3px;bottom:-3px;width:14px;height:14px;border-radius:50%;background:var(--panel);box-shadow:0 0 0 1.5px var(--ring);display:grid;place-items:center;font-size:8.5px;color:var(--title);font-weight:600}
+.hover{font-size:11.5px;color:var(--mute);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.hover span{color:var(--accent-text)}
+.v{display:flex;align-items:center;gap:6px;height:26px;border-radius:7px;padding:0 4px;font-size:12px;white-space:nowrap;overflow:hidden;cursor:pointer}
+.v:hover{background:rgba(125,214,245,.10)}
+.v .av{width:22px;height:22px;border-radius:50%;flex:0 0 auto;box-shadow:0 0 0 1.5px var(--ring)}
+.v .r{margin-left:auto;font-size:10.5px;color:var(--accent-text)}
+.pager{display:flex;align-items:center;gap:4px}
+.pager .ib{width:18px;height:18px;border-radius:6px}
+.pager .ib svg.i{width:11px;height:11px}
+
+/* camera */
+.cam{right:12px;bottom:12px;padding:8px;display:grid;grid-template-columns:repeat(3,30px);gap:6px;justify-content:center}
+.cam .ib{width:30px;height:30px;border-radius:9px}
+.cam .ib svg.i{width:15px;height:15px}
+.cam .lbl{grid-column:span 3;text-align:center;font-size:10.5px;color:var(--mute);line-height:1;padding-top:1px}
+
+/* plug-in docked above the dock */
+.plug{left:calc(12px + var(--dockW) - 330px);bottom:calc(var(--dockH) + 22px);width:330px;height:150px;padding:8px 10px 10px;display:none;flex-direction:column}
+.plug.on{display:flex}
+.plug .title{display:flex;align-items:center;gap:8px;height:22px;color:var(--title);font-weight:500;font-size:12.5px}
+.plug .title .sp{flex:1}
+.plug .body{flex:1;display:flex;gap:8px;margin-top:6px}
+.slotx{flex:1;border-radius:9px;background:var(--tray);box-shadow:inset 0 2px 4px rgba(6,12,26,.35);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;font-size:11.5px;color:var(--mute)}
+.slotx i{width:34px;height:34px;border-radius:50%;background:radial-gradient(circle at 40% 35%,#f4d27a,#c9782f)}
+.plug .foot{display:flex;gap:8px;margin-top:8px}
+.plug .foot .btn{height:26px;flex:1;padding:0;font-size:12px}
+
+.annot{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:12px;margin-top:14px}
+.annot div{background:#151922;border:1px solid rgba(255,255,255,.06);border-radius:10px;padding:10px 12px;font-size:13px;color:#a3abb6}
+.annot b{display:block;color:#e8eaee;font-weight:500;margin-bottom:2px}
+</style>
+</head>
+<body><div class="page">
+<svg width="0" height="0" style="position:absolute"><defs>
+<symbol id="i-mail" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 7l9 6 9-6"/></symbol>
+<symbol id="i-star" viewBox="0 0 24 24"><path d="M12 3l2.7 5.6 6.1.8-4.5 4.3 1.1 6.1L12 16.9 6.6 19.8l1.1-6.1L3.2 9.4l6.1-.8z"/></symbol>
+<symbol id="i-people" viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.2"/><path d="M3 20c0-3.3 2.7-6 6-6s6 2.7 6 6"/><circle cx="17" cy="9" r="2.5"/><path d="M16 14.2c2.8.2 5 2.6 5 5.8"/></symbol>
+<symbol id="i-map" viewBox="0 0 24 24"><path d="M9 4L3 6v14l6-2 6 2 6-2V4l-6 2z"/><path d="M9 4v14M15 6v14"/></symbol>
+<symbol id="i-gear" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M19 5l-2 2M7 17l-2 2"/></symbol>
+<symbol id="i-help" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.7.3-1 .9-1 1.7"/><path d="M12 17h.01"/></symbol>
+<symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+<symbol id="i-minus" viewBox="0 0 24 24"><path d="M5 12h14"/></symbol>
+<symbol id="i-rotl" viewBox="0 0 24 24"><path d="M4 12a8 8 0 1 0 3-6.2"/><path d="M4 4v5h5"/></symbol>
+<symbol id="i-rotr" viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-3-6.2"/><path d="M20 4v5h-5"/></symbol>
+<symbol id="i-up" viewBox="0 0 24 24"><path d="M6 14l6-6 6 6"/></symbol>
+<symbol id="i-down" viewBox="0 0 24 24"><path d="M6 10l6 6 6-6"/></symbol>
+<symbol id="i-left" viewBox="0 0 24 24"><path d="M14 6l-6 6 6 6"/></symbol>
+<symbol id="i-right" viewBox="0 0 24 24"><path d="M10 6l6 6-6 6"/></symbol>
+<symbol id="i-wall" viewBox="0 0 24 24"><path d="M3 20V9l9-5 9 5v11"/><path d="M3 14h18"/></symbol>
+<symbol id="i-cube" viewBox="0 0 24 24"><path d="M12 3l8 4.5v9L12 21l-8-4.5v-9z"/><path d="M4 7.5l8 4.5 8-4.5M12 12v9"/></symbol>
+<symbol id="i-hand" viewBox="0 0 24 24"><path d="M8 13V5.5a1.5 1.5 0 0 1 3 0V12"/><path d="M11 11V4.5a1.5 1.5 0 0 1 3 0V12"/><path d="M14 11.5V6a1.5 1.5 0 0 1 3 0v7c0 4-2.5 7-6 7-2.5 0-4-1.2-5.2-3.2L4 13.5a1.5 1.5 0 0 1 2.6-1.5L8 14"/></symbol>
+<symbol id="i-drop" viewBox="0 0 24 24"><path d="M14 4l6 6M15 9l-8 8-3 1 1-3 8-8"/><path d="M13 5l6 6"/></symbol>
+<symbol id="i-hammer" viewBox="0 0 24 24"><path d="M14 4l6 6-3 3-6-6z"/><path d="M12 9L4 17l3 3 8-8"/></symbol>
+<symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6"/><path d="M20 20l-4.5-4.5"/></symbol>
+<symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></symbol>
+<symbol id="i-send" viewBox="0 0 24 24"><path d="M4 12l16-8-6 16-3-6z"/></symbol>
+<symbol id="i-lock" viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></symbol>
+<symbol id="i-min" viewBox="0 0 24 24"><path d="M6 17h12"/></symbol>
+<symbol id="i-trash" viewBox="0 0 24 24"><path d="M4 7h16M10 7V4h4v3M6 7l1 13h10l1-13"/></symbol>
+<symbol id="i-pin" viewBox="0 0 24 24"><path d="M12 21s-6-6-6-11a6 6 0 0 1 12 0c0 5-6 11-6 11z"/><circle cx="12" cy="10" r="2.2"/></symbol>
+<symbol id="i-home" viewBox="0 0 24 24"><path d="M4 11l8-7 8 7v9H4z"/><path d="M10 20v-6h4v6"/></symbol>
+<symbol id="i-edit" viewBox="0 0 24 24"><path d="M4 20l4-1 11-11-3-3L5 16z"/></symbol>
+<symbol id="i-web" viewBox="0 0 24 24"><circle cx="12" cy="5" r="2.2"/><circle cx="5" cy="18" r="2.2"/><circle cx="19" cy="18" r="2.2"/><path d="M11 7l-5 9M13 7l5 9M7.2 18h9.6"/></symbol>
+</defs></svg>
+
+<h1>Live mode and the control panel: layout concept</h1>
+<p class="lead">Stage 1 and 2 of the in-lot shell on the Modern slate theme: the old round control panel and the Live mode panel become a few compact windows anchored to the screen edges, using the same kit as Settings, chat, Create a Sim and Select a Sim. It follows the layout agreed in the Phase 0 mock-ups, redrawn in the slate style. Portraits, names and numbers are placeholders.</p>
+
+<div class="ctl">
+ <span class="seg" id="sizeseg"><span class="on" data-s="1024x768">1024 × 768 (smallest)</span><span data-s="1440x900">1440 × 900</span><span data-s="1920x1080">1920 × 1080</span></span>
+ <span class="seg" id="themeseg"><span class="on" data-d="1">Dark</span><span data-d="0">Light</span></span>
+ <span class="seg" id="plugseg"><span class="on" data-p="0">No plug-in</span><span data-p="1">Pizza plug-in open</span></span>
+</div>
+
+<div class="fit" id="fit"><div class="screen dark" id="scr">
+
+ <div class="win clock"><b>9:15 am</b><span class="mute sm">Tuesday</span></div>
+ <div class="queue">
+  <div class="q now"><i style="background:linear-gradient(135deg,#8a6b4a,#c9a06c)"></i><span class="x">✕</span></div>
+  <div class="q"><i style="background:linear-gradient(135deg,#4a7a8a,#7ab7c9)"></i><span class="x">✕</span></div>
+  <div class="q"><i style="background:linear-gradient(135deg,#6a5a8a,#a08ac9)"></i><span class="x">✕</span></div>
+ </div>
+ <div class="qtip">Throw away trash</div>
+
+ <div class="win lot"><span class="b">empty_lot_fso</span><span class="mute sm">Residence</span><span class="chip"><svg class="i"><use href="#i-people"/></svg>6</span></div>
+
+ <div class="win nav">
+  <span class="ib" title="Inbox"><svg class="i"><use href="#i-mail"/></svg><span class="badge">2</span></span>
+  <span class="ib" title="People: friends, bookmarks, ignored"><svg class="i"><use href="#i-star"/></svg></span>
+  <span class="ib" title="Friendship web"><svg class="i"><use href="#i-web"/></svg></span>
+  <span class="ib" title="City map"><svg class="i"><use href="#i-map"/></svg></span>
+  <span class="ib" title="Help"><svg class="i"><use href="#i-help"/></svg></span>
+  <span class="ib" title="Settings (F5)"><svg class="i"><use href="#i-gear"/></svg></span>
+ </div>
+
+ <div class="win chat">
+  <div class="title">Chat<span class="sp"></span><span class="ib sm" title="Close"><svg class="i"><use href="#i-x"/></svg></span></div>
+  <div class="ctabs"><span class="on">Chat</span><span>Roommates</span><span>Admins</span></div>
+  <div class="log">
+   <div class="sys">Dana has entered the property.</div>
+   <div><b>Tori Sim:</b> welcome to the new place!</div>
+   <div><b>Dana:</b> it's very... empty</div>
+   <div><b>Tori Sim:</b> that's what Buy mode is for</div>
+  </div>
+  <div class="entry"><div class="field">Say something…</div><span class="btn p">Send</span></div>
+ </div>
+
+ <div class="win plug" id="plug">
+  <div class="title">Pizza maker<span class="mute sm" style="font-weight:400">· 0:42 left</span><span class="sp"></span><span class="ib sm" title="Help"><svg class="i"><use href="#i-help"/></svg></span><span class="ib sm" title="Close"><svg class="i"><use href="#i-x"/></svg></span></div>
+  <div class="body"><div class="slotx"><i></i>Dough</div><div class="slotx"><i style="background:radial-gradient(circle at 40% 35%,#e0574a,#9a2a22)"></i>Sauce</div><div class="slotx"><i style="background:radial-gradient(circle at 40% 35%,#fff2b8,#d9b84a)"></i>Cheese</div></div>
+  <div class="foot"><span class="btn">Pass</span><span class="btn p">Bake</span></div>
+ </div>
+
+ <div class="win dock">
+  <div class="who">
+   <div class="modes" id="modes"><span class="on">Live</span><span>Buy</span><span>Build</span><span>House</span></div>
+   <div class="me"><div class="face"></div><div><div class="n">Tori Sim</div><div class="m">§1,000,000</div><div class="mood"><i></i>Good mood</div></div></div>
+  </div>
+  <div class="sec" style="flex:1.45">
+   <div class="h"><b>Needs</b><span>F1</span></div>
+   <div class="needs" id="needs"></div>
+  </div>
+  <div class="sec lotsec">
+   <div class="h"><span id="hov" class="hover"><b>On this lot</b> · 6</span><span class="pager"><span class="ib"><svg class="i"><use href="#i-left"/></svg></span>1 / 1<span class="ib"><svg class="i"><use href="#i-right"/></svg></span></span></div>
+   <div class="lotppl" id="ppl"></div>
+  </div>
+ </div>
+
+ <div class="win cam">
+  <span class="ib" title="Rotate left"><svg class="i"><use href="#i-rotl"/></svg></span><span class="ib" title="Zoom in"><svg class="i"><use href="#i-plus"/></svg></span><span class="ib" title="Rotate right"><svg class="i"><use href="#i-rotr"/></svg></span>
+  <span class="ib" title="Floor up"><svg class="i"><use href="#i-up"/></svg></span><span class="ib" title="Zoom out"><svg class="i"><use href="#i-minus"/></svg></span><span class="ib" title="Walls: down, cutaway, up, roof"><svg class="i"><use href="#i-wall"/></svg></span>
+  <span class="ib" title="Floor down"><svg class="i"><use href="#i-down"/></svg></span><span class="ib on" title="2D / 3D (F12)"><svg class="i"><use href="#i-cube"/></svg></span><span class="ib" title="Direct control (F10)"><svg class="i"><use href="#i-hand"/></svg></span>
+  <span class="lbl">Floor 1 · Cutaway</span>
+ </div>
+</div></div>
+
+<div class="annot">
+ <div><b>One dock along the bottom</b>Mode tabs, your Sim, the eight needs and the Sims on the lot sit side by side in one window, so needs and visitors are both always visible. The old Live panel made you flip between them. Visitors are heads, as in the original grid, with a small badge for owner (★), roommate (R) and builder (B); hover one and the header shows their name and role.</div>
+ <div><b>Needs read like the original</b>Each bar fills out from the centre line: green to the right when the need is met, amber then coral to the left as it drops, as the game's motives run from −100 to +100. Low needs turn their label coral.</div>
+ <div><b>You at a glance</b>Portrait ring, name, simoleons and a one-word mood. Clicking it opens your Sim panel (Bio, Skills, Jobs, Relationships), a later stage.</div>
+ <div><b>Camera in one cluster</b>Rotate, zoom, floors, walls, 2D/3D and direct control in a small 3 × 3 grid at the bottom right, with the floor and wall mode written underneath.</div>
+ <div><b>Clock and action queue top left</b>The current action has a cyan ring; hovering an action shows its name and a ✕ to cancel it.</div>
+ <div><b>Navigation top right</b>Inbox (with unread count), People, friendship web, city map, help and settings, as small icon buttons. The lot's name and head count sit top centre.</div>
+ <div><b>Chat as built</b>The modern chat window, with its hanging channel tabs, sits above the dock on the left. It can still be dragged free.</div>
+ <div><b>Object plug-ins dock above</b>A plug-in (here the pizza maker) opens above the right end of the dock, so needs stay visible, and can be dragged elsewhere.</div>
+</div>
+
+<h2>Stages</h2>
+<ul class="notes">
+ <li><b>Stage 1, control panel:</b> mode tabs, camera cluster, clock, money, navigation buttons and the lot pill. These replace the round panel in both lot view and city view.</li>
+ <li><b>Stage 2, Live mode:</b> the Sim card, needs and On this lot, plus docking object plug-ins above the dock.</li>
+ <li><b>Later:</b> the city view panel, the Buy and Build catalogues, House mode and the Sim panel reuse the same dock and pieces.</li>
+</ul>
+
+</div>
+<script>
+const $=s=>document.querySelector(s),$$=s=>[...document.querySelectorAll(s)];
+const needs=[['Hunger',62],['Comfort',35],['Hygiene',-28],['Bladder',48],['Energy',-71],['Fun',22],['Social',80],['Room',-12]];
+$('#needs').innerHTML=needs.map(([n,v])=>{const w=Math.abs(v)/2,cls=v>=0?'p':(v<-50?'n':'n warn');
+ return `<div class="need${v<-50?' low':''}"><span>${n}</span><span class="bar"><i class="${cls}" style="width:${w}%"></i></span></div>`}).join('');
+const ppl=[['Dana','Owner','#c98a5a','★'],['Mort','Builder','#6a8ac9','B'],['Bella','Roommate','#c96a8a','R'],['Biscuit','Pet','#b9a06a',''],['Bob Newbie','New player','#7ac96a',''],['Kim','','#8a6ac9','']];
+$('#ppl').innerHTML=ppl.map(([n,r,c,pip],i)=>`<div class="hd" data-i="${i}" style="background:radial-gradient(circle at 50% 42%,${c} 0 34%,transparent 35%),radial-gradient(ellipse at 50% 110%,${c}99 0 45%,transparent 46%),var(--field)">${pip?`<span class="pip">${pip}</span>`:''}</div>`).join('');
+$$('#ppl .hd').forEach(h=>{h.onmouseenter=()=>{const [n,r]=ppl[h.dataset.i];$('#hov').innerHTML='<b>'+n+'</b>'+(r?` <span>· ${r}</span>`:'');$$('#ppl .hd').forEach(x=>x.classList.toggle('sel',x===h))};
+ h.onmouseleave=()=>{$('#hov').innerHTML='<b>On this lot</b> · 6';h.classList.remove('sel')}});
+$$('#modes span').forEach(t=>t.onclick=()=>$$('#modes span').forEach(x=>x.classList.toggle('on',x===t)));
+function size(s){const [w,h]=s.split('x').map(Number),scr=$('#scr');
+ const dockW=Math.min(w-12-118-24, w>=1400?880:760), dockH=w>=1400?132:124;
+ scr.style.setProperty('--W',w+'px');scr.style.setProperty('--H',h+'px');
+ scr.style.setProperty('--dockW',dockW+'px');scr.style.setProperty('--dockH',dockH+'px');
+ scr.style.setProperty('--chatW',(w>=1400?340:300)+'px');scr.style.setProperty('--chatH',(h>=900?250:200)+'px');
+ const k=Math.min(1,$('#fit').clientWidth/w);scr.style.transform=`scale(${k})`;$('#fit').style.height=(h*k)+'px';}
+let cur='1024x768';
+$$('#sizeseg span').forEach(s=>s.onclick=()=>{cur=s.dataset.s;$$('#sizeseg span').forEach(x=>x.classList.toggle('on',x===s));size(cur)});
+$$('#themeseg span').forEach(s=>s.onclick=()=>{$('#scr').classList.toggle('dark',s.dataset.d==='1');$$('#themeseg span').forEach(x=>x.classList.toggle('on',x===s))});
+$$('#plugseg span').forEach(s=>s.onclick=()=>{$('#plug').classList.toggle('on',s.dataset.p==='1');$$('#plugseg span').forEach(x=>x.classList.toggle('on',x===s))});
+addEventListener('resize',()=>size(cur));
+size(cur);
+</script>
+</body></html>
