@@ -1,59 +1,45 @@
 # Post Processing Systems
 
 A post processing pipeline was created to test the ablity to add new shaders and rendering improvements.
-It features an optional velocity and depth buffer that is enabled only when needed. The effects created for the experiment include TAA and TAA Lite with temporal upsampling, Ambient Occlusion (not ready-needs redone), Bloom, Motion Blur, and FSR1/RCAS upscaling.
+It features an optional velocity and depth buffer that is enabled only when needed. The effects include
+temporal anti-aliasing and upscaling (Vista V3), Ambient Occlusion (not ready-needs redone), Bloom, Motion Blur,
+FXAA/SMAA, and FSR1/RCAS upscaling.
 
-# Temporal AA
-OpenSO offers a custom **temporal anti-aliasing (TAA)** implementation named Cosmic TAA: instead of smoothing each
-frame on its own, the renderer nudges the camera by a fraction of a pixel every frame and blends
-the last several frames together. Edges stop looking jagged, thin details stop shimmering, and it costs far less than
-rendering at a higher resolution. The same machinery also powers **TAA upscaling (TAAU)**: the game
-can render at a lower resolution and reconstruct a sharp native-resolution image, with a mild
-auto-sharpen pass applied on top to compensate for the softness blending introduces.
+# Temporal AA: Vista V3
+Temporal anti-aliasing nudges the camera by a fraction of a pixel every frame and blends the last
+several frames together, so edges stop looking jagged and thin details stop shimmering. The same pass
+is the **temporal upscaler**: the game can render below the output resolution (the Quality setting)
+and reconstruct a sharp output-resolution image. Vista V3 is the only temporal resolve, with two backends:
 
-There are two quality tiers, selectable in graphics settings:
-
-| Tier | What it is |
+| Backend | Where |
 |---|---|
-| **Full** | The complete algorithm — best image quality. |
-| **Lite** | A cheaper version for slower GPUs — fewer texture reads per pixel, slightly rawer image. |
+| D3D11 compute (`FSO.Windows/Rendering/Vista/VistaD3D11.cs`, `vista3.hlsl`) | Windows, DirectX |
+| OpenGL fragment shaders (`tso.common/Rendering/VistaGL.cs`, `Vista/vista3.glsl`) | macOS, Linux, Windows `-gl` |
+
+Each platform launcher registers its backend in `VistaUpscaler.CreateBackend`; iOS and Android register
+none. Where Vista can't run (no backend, a device that lacks what it needs, a runtime failure reported
+through `VistaUpscaler.MarkFailed`, or `OPENSO_VISTA=off`) there is no temporal AA at all: no jitter,
+no temporal mip bias, the render scale goes back to the output resolution, and FXAA runs in its place.
+The graphics dialog hides the Vista V3 option there.
 
 ## How the code is organized
 
-Blending previous frames is only safe if the renderer is careful about *which* frames it blends —
-stale history shows up as ghosting and smearing. Two small classes own that problem:
-
 | File | Role |
 |---|---|
-| `tso.common/Utils/TemporalFrameContract.cs` | Gathers everything the TAA shader needs for one frame (images, motion data, jitter, settings) into a single validated bundle. New shader inputs are added here, never read ad-hoc. |
-| `tso.common/Utils/TemporalHistoryState.cs` | Remembers the blended history between frames and knows when it must be thrown away — quality-tier switches, resolution or upscale changes, moving between a lot and the city, skipped frames. Every reset is deliberate and logged, which is what keeps mode switches ghost-free. |
-| `tso.world/Utils/TAAResolve.cs` | Drives the shader each frame: builds the contract, uploads tuning values, runs the resolve. |
-| `tso.world/Utils/TAATuning.cs` | The single source of truth for every tunable value. |
-| `tso.content/ContentSrc/Effects/TAA.fx` | The shader itself (both tiers). |
+| `tso.world/World.cs` | `ChangeAAMode` (lot) and `ConfigureCityAA` (3D city) configure the shared `PPXDepthEngine` from `WorldConfig`. `TaaCapable` is the one test (TAA on and Vista available) every temporal gate uses. `PreDraw` jitters the projection (cycled Halton, `R2Jitter.SampleHalton`) only while the resolve is wired and ready. |
+| `tso.client/Rendering/City/Terrain.cs` | The same jitter for the 3D city view. |
+| `tso.common/Utils/PPXDepthEngine.cs` | The post chain (`DrawBackbuffer`): scale-resolve or temporal upscale, temporal AA, motion blur, post-AA, AO, bloom, sharpen, then the spatial upscale when the output is below the window. |
+| `tso.world/Utils/VistaResolve.cs` | Runs as `PPXDepthEngine.TAAFunc`: hands the color and velocity targets and the jitter to the backend. Passes the frame through un-resolved while the backend's shaders are still compiling. |
+| `tso.common/Utils/TemporalHistoryState.cs` | Bookkeeping for Vista's history (which lives in the backend): camera cuts, lot/city switches and frames presented without a resolve make the next resolve reset it. |
+| `tso.common/Rendering/VistaSettings.cs` | Vista's tuning values. `OPENSO_VISTA="Name=value;..."` overrides them at startup and `OPENSO_VISTA_FILE` names a file that is re-read while the game runs. |
 
-## Tuning
-
-All tuning constants live in `TAATuning.cs` and are uploaded to the shader automatically each
-frame. At startup the game audits the loaded shader and reports any uniform that is missing or
-whose baked-in default drifted from `TAATuning.cs`, so the two can't silently disagree. Adding a
-tunable is a two-file change: a static float in `TAATuning.cs` plus a matching uniform in `TAA.fx`.
-
-Note: shader binaries (`.xnb`) are automatically compiled **only in CI** (Windows job,
-`.github/scripts/compile-shaders.sh`). After editing `TAA.fx`, the committed binary is stale until
-CI rebuilds it — the runtime binding audit will flag exactly this state.
-
+The velocity buffer is drawn by a single-sampled prepass of the 3D lot (`PPXDepthEngine.BeginPrepass`),
+or as an extra render target in the city. Temporal AA turns hardware MSAA off, because a multisampled
+velocity buffer averages motion at silhouettes.
 
 # Motion Blur
 
 Motion blur has two modes. **Camera** blur is a work in progress simple 2D effect derived from camera movement and
-has nothing to do with the temporal systems. **Per-pixel** blur shares the temporal plumbing: it reads the
-same per-frame motion-vector ("velocity") buffer that TAA uses to track where each pixel moved.
-The engine renders that buffer whenever either effect asks for it, so the two can run together or
-independently — TAA never depends on the motion-blur effect itself.
-
-## Experimenting
-
-[`TSOClient/FSO.TAALab`](../TSOClient/FSO.TAALab/README.md) is an **experimental, Windows-only**
-harness for playing with TAA tuning against a synthetic scene, including an automatic tuner. It is
-a sandbox, not a production reference: changes to the real renderer are validated in the game
-itself.
+has nothing to do with the temporal systems. **Per-pixel** blur reads the same per-frame motion-vector
+("velocity") buffer that temporal AA uses to track where each pixel moved. The engine renders that buffer
+whenever either effect asks for it, so the two can run together or independently.

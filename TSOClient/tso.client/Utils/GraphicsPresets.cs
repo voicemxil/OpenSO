@@ -32,7 +32,7 @@ namespace FSO.Client.Utils
             public float Output;         // output resolution, fraction of the window
             public float Temporal;       // temporal AA input / output ratio (temporal presets only)
             public bool DynamicResolution;
-            public int AA;               // AA_FXAA / AA_SMAA / AA_TEMPORAL (Vista V3 where available, else Cosmic TAA)
+            public int AA;               // AA_FXAA / AA_SMAA / AA_TEMPORAL (Vista V3; FXAA where Vista can't run)
             public int Spatial;          // spatial upscaler, output -> window: 0 = FSR 1, 2 = sharp bilinear
             public float Sharpen;        // RCAS amount; 0 = off (temporal tiers get the resolve's own sharpening)
             public int Shadows;
@@ -131,8 +131,6 @@ namespace FSO.Client.Utils
             s.MSAALevel = 0;
             s.PostAA = v.AA == AA_SMAA ? 3 : (v.AA == AA_FXAA ? 1 : 0);
             s.TAA = v.AA == AA_TEMPORAL;
-            s.TAALite = false;
-            if (!s.TAA) s.TAADebug = false;
             s.Upscaler = v.Spatial;
             s.SharpenAmount = v.Sharpen;
             s.Sharpen = v.Sharpen > 0f ? 1 : 0;

@@ -8,7 +8,7 @@ namespace FSO.Common.Rendering
     /// changes, plus any OPENSO_VISTA overrides. For tuning without a rebuild:
     ///   OPENSO_VISTA="ChangeStrength=1.5;ClipTrustK=1.0"
     /// Names are the fields below (the Vista3Constants setting fields). Unknown names are ignored.
-    /// OPENSO_VISTA=off turns Vista off (Cosmic TAA instead).
+    /// OPENSO_VISTA=off turns Vista off: no temporal AA at all (a debug switch).
     /// </summary>
     public sealed class VistaSettings
     {
@@ -32,7 +32,7 @@ namespace FSO.Common.Rendering
         // the last edge trace sooner.
         public float StillCap = 0.75f;
 
-        /// <summary>OPENSO_VISTA=off: never use Vista (Cosmic TAA instead), e.g. to compare the two.</summary>
+        /// <summary>OPENSO_VISTA=off: never use Vista, so there is no temporal AA (temporal AA requests fall back to FXAA).</summary>
         public static readonly bool Off = string.Equals(Environment.GetEnvironmentVariable("OPENSO_VISTA")?.Trim(), "off", StringComparison.OrdinalIgnoreCase);
 
         /// <summary>Defaults plus the OPENSO_VISTA overrides, read now.</summary>

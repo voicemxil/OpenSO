@@ -147,48 +147,10 @@ namespace FSO.Client.UI.Screens
                     settings.LightingMode = 0;
                     settings.SurroundingLotMode = 0;
                     settings.CityShadows = false;
-                    settings.AntiAlias = 0;
-                    settings.MSAALevel = 0;
-                    settings.SuperSampling = 1;
-                    settings.OutputScale = 1f;
-                    settings.TemporalScale = 1f;
-                    settings.SyncRenderScale();
-                    settings.PostAA = 0;
-                    settings.Sharpen = 0;
+                    settings.ResetAA();
                     settings.Save();
 
-                    LotView.WorldConfig.Current = new LotView.WorldConfig()
-                    {
-                        LightingMode = settings.LightingMode,
-                        SmoothZoom = settings.SmoothZoom,
-                        SurroundingLots = settings.SurroundingLotMode,
-                        AA = settings.AntiAlias,
-                        MSAA = settings.MSAALevel,
-                        SuperSampling = settings.SuperSampling,
-                        RenderScale = settings.GetInputScale(),
-                        OutputScale = settings.GetTemporalOutputScale(),
-                        PostAA = settings.PostAA,
-                        TAA = settings.TAA,
-                        TAALite = settings.TAALite,
-                        MotionBlur = settings.MotionBlur,
-                        MotionBlurAmount = settings.MotionBlurAmount,
-                        Bloom = settings.Bloom,
-                        BloomThreshold = settings.BloomThreshold,
-                        BloomIntensity = settings.BloomIntensity,
-                        AO = settings.AO,
-                        AORadius = settings.AORadius,
-                        AOIntensity = settings.AOIntensity,
-                        VelocityDebug = settings.VelocityDebug,
-                        VelocityDebugDepth = settings.VelocityDebugDepth,
-                        TAADebug = settings.TAADebug,
-                        Upscaler = settings.Upscaler,
-                        Sharpen = settings.Sharpen,
-                        SharpenAmount = settings.SharpenAmount,
-                        Weather = settings.Weather,
-                        Directional = settings.DirectionalLight3D,
-                        Complex = settings.ComplexShaders,
-                        EnableTransitions = settings.EnableTransitions
-                    };
+                    LotView.WorldConfig.Current = settings.ToWorldConfig();
                 });
             }
             GameThread.NextUpdate(x =>

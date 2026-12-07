@@ -16,11 +16,8 @@ namespace FSO.Common.Utils
         // motion blur tile intermediates (McGuire 2012), at velocity-res / MB_TILE_SIZE
         private static RenderTarget2D MBTileMax, MBNeighborMax;
         public const int MB_TILE_SIZE = 20;
-        // TAA history/meta ping-pong + explicit layout/invalidation state (see TemporalHistoryState).
-        // The Get*/Swap/EnableHistoryTargets members below are thin forwards kept for existing callers.
+        // temporal resolve history bookkeeping: layout/invalidation state (see TemporalHistoryState)
         public static readonly TemporalHistoryState TAAHistory = new TemporalHistoryState();
-        // true when history is HalfVector4; TAAResolve keys DepthRejectParams off this for the RGBA8 fallback
-        public static bool HistoryIsFP16 => TAAHistory.IsFP16;
         private static SpriteBatch SB;
         public static float SSAA = 1f; //render scale: >1 supersample (downsample resolve), <1 upscale, 1 native
         /// <summary>
@@ -383,8 +380,7 @@ namespace FSO.Common.Utils
                 return null;
             }
             if (Backbuffer == null) return null;
-            // fp16 velocity halves the biggest bandwidth cost of the TAA path (its .b depth quantization
-            // is covered by TAAResolve's disocclusion dead-zone). SSAO needs better: its estimator and
+            // fp16 velocity halves the biggest bandwidth cost of the TAA path. SSAO needs better: its estimator and
             // packed blur key read .b as a true linear depth buffer, so AO upgrades the target to fp32.
             // Under MSAA every sample of every bound target is stored and resolved, so the fp32 upgrade
             // is skipped there: 16 bytes per sample is too much to pay for AO depth precision.
@@ -585,43 +581,15 @@ namespace FSO.Common.Utils
             return result;
         }
 
-        // TAA history ping-pong: read "prev", write "curr"; TemporalHistoryState.Commit rotates roles
-        // when (and only when) a resolve actually produced a frame.
-        public static void EnableHistoryTargets(bool enable)
-        {
-            if (enable && GD == null) return;
-            // history/meta must match the surface TAA resolves on 1:1 - native normally and under TAAU,
-            // render-res under FSR1 (TAA runs before the EASU upscale, see TAASkipFinalBlit). Callers must
-            // set TAAUEnabled and run InitScreenTargets first.
-            int w = 1, h = 1;
-            if (enable)
-            {
-                // the temporal output size: the window, or OutputScale of it
-                var screenH = ChainSize();
-                w = screenH.X;
-                h = screenH.Y;
-                if (SSAA < OutputScale - 0.001f && !TAAUEnabled && Backbuffer != null)
-                {
-                    w = Backbuffer.Width;
-                    h = Backbuffer.Height;
-                }
-            }
-            TAAHistory.Ensure(GD, enable, w, h);
-        }
         /// <summary>Reset TAA history at the next resolve (camera cut, teleport, world switch, or any
         /// change the layout signature in TemporalHistoryState can't observe).</summary>
         public static void InvalidateTAAHistory(string reason) => TAAHistory.Invalidate(reason);
-        public static RenderTarget2D GetHistoryPrev() => TAAHistory.Prev;
         /// <summary>
-        /// The temporal resolve has the history it needs: the Cosmic ping-pong is allocated, or an
-        /// external resolve (Vista V3) keeps its own and is ready to run. Gates the projection jitter.
+        /// The temporal resolve (Vista V3, which keeps its own history) is active and ready to run.
+        /// Gates the projection jitter.
         /// </summary>
         public static bool TemporalHistoryReady => TAAHistory.External
-            ? FSO.Common.Rendering.VistaUpscaler.Ready(GD)
-            : TAAHistory.Prev != null;
-        public static RenderTarget2D GetHistoryCurr() => TAAHistory.Curr;
-        public static RenderTarget2D GetMetaPrev() => TAAHistory.MetaPrev;
-        public static RenderTarget2D GetMetaCurr() => TAAHistory.MetaCurr;
+            && FSO.Common.Rendering.VistaUpscaler.Ready(GD);
 
         private static RenderTarget2D ActiveColor;
         private static RenderTarget2D ActiveDepth;
@@ -783,20 +751,18 @@ namespace FSO.Common.Utils
         public static Action<GraphicsDevice, RenderTarget2D> MotionBlurFunc;
         // post-process resolve (FXAA/SMAA/FSR); runs even when SSAA==1. null = plain blit (no behaviour change)
         public static Action<GraphicsDevice, RenderTarget2D> PostProcessFunc;
-        // temporal AA; its own stage, before motion blur in every mode. null = off
+        // temporal AA (Vista V3); its own stage, before motion blur in every mode. null = off
         public static Action<GraphicsDevice, RenderTarget2D> TAAFunc;
-        // TAA pre-upscale (FSR1: TAA -> EASU -> RCAS). EASU needs anti-aliased input, so at scale < 1
-        // DrawBackbuffer sets TAASkipFinalBlit; the resolve skips its stretch blit and publishes the
-        // render-res result via TAAOutput for the upscaler.
+        // set by DrawBackbuffer when a later stage consumes the resolve's result: the resolve skips its
+        // blit to the bound target and publishes the result via TAAOutput instead
         public static bool TAASkipFinalBlit;
         public static RenderTarget2D TAAOutput;
-        // TAAU: the TAA resolve IS the upscaler (replaces EASU at render scale < 1). Must be set BEFORE
-        // EnableHistoryTargets so history/meta size to the native grid.
+        // TAAU: the temporal resolve IS the upscaler (replaces EASU at render scale < 1)
         public static bool TAAUEnabled;
         // negative texture LOD bias under TAA at render scale < 1 (log2(scale), clamped -2; 0 otherwise).
         // Set by World.ChangeAAMode/ConfigureCityAA; pushed by every velocity-technique param push.
         public static float TAAMipBias;
-        // true only while DrawBackbuffer invokes TAAFunc as the upscaler stage (TAAResolve binds native history)
+        // true only while DrawBackbuffer invokes TAAFunc as the upscaler stage
         public static bool TAAUpscaleMode;
         // ambient occlusion (SSAO); runs before bloom. null = off
         public static Action<GraphicsDevice, RenderTarget2D> AOFunc;
@@ -870,10 +836,8 @@ namespace FSO.Common.Utils
                 // Intermediates ping-pong between the two ResolveTargets; the last active stage targets the screen.
                 RenderTarget2D src = Backbuffer;
 
-                // upscaling + TAA: TAAU = the TAA resolve is the upscaler (runs in the nonNative slot);
-                // FSR1 (taaFirst) = TAA runs first at render-res, then EASU upscales
+                // upscaling + TAA: TAAU = the TAA resolve is the upscaler (runs in the nonNative slot)
                 bool taau = doTAA && relScale < 0.999f && TAAUEnabled;
-                bool taaFirst = doTAA && relScale < 0.999f && !taau;
 
                 // under TAAU the doTAA slot never runs (the resolve occupies the nonNative slot) - counting
                 // it would leave `remaining` above zero and the last real stage would miss the screen
@@ -890,17 +854,6 @@ namespace FSO.Common.Utils
                     PostProcessFunc(GD, src);
                     src = RenderPostTarget;
                     GfxStats.Mark("postaa");
-                }
-
-                if (taaFirst)
-                {
-                    remaining--;
-                    TAASkipFinalBlit = true;
-                    TAAOutput = null;
-                    TAAFunc(GD, src);
-                    TAASkipFinalBlit = false;
-                    if (TAAOutput != null) { src = TAAOutput; TAAOutput = null; }
-                    GfxStats.Mark("taa");
                 }
 
                 if (nonNative)
@@ -934,7 +887,7 @@ namespace FSO.Common.Utils
                 }
                 // native/supersample TAA slot: AFTER the downsample (history is native-sized, so at
                 // SSAA>1 the resolve consumes the resolved native grid), BEFORE motion blur (above)
-                if (doTAA && !taaFirst && !taau)
+                if (doTAA && !taau)
                 {
                     remaining--;
                     var dst = (remaining == 0) ? null : ((pong++ % 2 == 0) ? ResolveTarget : ResolveTarget2);

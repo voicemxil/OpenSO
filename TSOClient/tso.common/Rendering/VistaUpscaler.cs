@@ -91,7 +91,7 @@ namespace FSO.Common.Rendering
         /// <summary>Vista will resolve this frame.</summary>
         public static bool Ready(GraphicsDevice gd) => Get(gd)?.Ready == true;
 
-        /// <summary>Called by a backend that hit a fatal error: callers fall back to Cosmic TAA.</summary>
+        /// <summary>Called by a backend that hit a fatal error: temporal AA turns off (the AA config is re-applied).</summary>
         public static void MarkFailed(string reason)
         {
             Console.WriteLine("Vista V3 disabled: " + reason);

@@ -58,7 +58,6 @@ namespace FSO.LotView
         // Temporal / motion effects. TAA + per-pixel motion blur are 3D-mode-only (need a velocity buffer);
         // MotionBlur=1 is a 2D camera-derived blur during smooth zoom/pan, no velocity needed.
         public bool TAA = false;
-        public bool TAALite = false;        //with TAA on: run the lighter "Cosmic TAA Lite" resolve technique
         public int MotionBlur = 0;          //0=Off, 1=Camera (2D), 2=PerPixel (3D)
         public float MotionBlurAmount = 0.15f; // matches the GlobalSettings default ("3" on the 0-10 slider)
         public bool Bloom = false;          //threshold bright-pass bloom (post-process)
@@ -69,7 +68,6 @@ namespace FSO.LotView
         public float AOIntensity = 1.0f;    //AO multiplier in the composite (0..2)
         public bool VelocityDebug = false;  //diagnostic: visualize MRT1 velocity buffer to screen (3D only)
         public bool VelocityDebugDepth = false; //diagnostic: velocity debug shows packed DEPTH (v.b) instead of hue
-        public bool TAADebug = false;       //diagnostic: TAA meta/trust debug view (TAA dropdown "On + Debug")
         public int Upscaler = 0;            //spatial upscaler (to the window): 0 = FSR 1 (EASU), 2 = sharp bilinear. Temporal upscaling is part of TAA now.
 
         public bool Directional = true;

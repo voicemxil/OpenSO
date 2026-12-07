@@ -73,7 +73,7 @@ namespace FSO.Common.Utils
     /// Dynamic resolution: steps the 3D render scale down to hold a frame-rate target and back up when
     /// there is headroom. The result is published as PPXDepthEngine.DynamicScale, a multiplier on the
     /// user's render scale that World.ChangeAAMode / ConfigureCityAA fold into the existing render-scale
-    /// (SSAA) path - so it uses the same upscalers (FSR 1 / Cosmic TAAU) and the UI stays native.
+    /// (SSAA) path - so it uses the same upscalers (FSR 1 / Vista V3) and the UI stays native.
     ///
     /// Every step reallocates the screen targets, so changes are deliberately rare: a step down needs a
     /// sustained miss, a step up needs clear headroom or a long stable stretch, and a step up that
