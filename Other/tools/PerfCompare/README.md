@@ -49,5 +49,7 @@ Then:
   3D with 3D, then OpenSO's defaults separately as "what players get".
 - **Same settings.** Each build reads its own `Content/config.ini`. For the like-for-like runs turn OpenSO's
   additions off (Vista, ambient occlusion, shadows above upstream's level) in the graphics options first.
+- **Window in front.** OpenSO drops to 30 fps when its window loses focus, so leave the window focused for
+  the whole run. `paced fps` in the output shows whether that happened.
 - **Quiet machine.** Close other clients and anything else using the GPU, and run each configuration a few
   times.
