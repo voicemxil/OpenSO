@@ -172,7 +172,7 @@ svg.i{width:17px;height:17px;stroke:currentColor;fill:none;stroke-width:2;stroke
 
 /* the catalogue window: beside the tabs, level with them, up to the camera */
 .cat{left:182px;bottom:12px;height:123px;width:var(--catW);padding:8px;display:flex;gap:8px}
-.cats{width:206px;flex:0 0 auto;display:flex;flex-direction:column;gap:4px}
+.cats{flex:0 0 auto;display:flex}
 .cats .top{display:flex;gap:4px}
 .seg2{display:flex;padding:2px;border-radius:9px;background:var(--track);box-shadow:var(--fieldlit);flex:1}
 .seg2 span{flex:1;text-align:center;height:18px;line-height:18px;border-radius:7px;font-size:11px;color:var(--title);cursor:pointer;user-select:none}
@@ -186,6 +186,14 @@ svg.i{width:17px;height:17px;stroke:currentColor;fill:none;stroke-width:2;stroke
 .grid3 span{height:20px;line-height:20px;border-radius:7px;text-align:center;font-size:11px;color:var(--mute);cursor:pointer;user-select:none;white-space:nowrap;overflow:hidden}
 .grid3 span:hover{background:rgba(255,255,255,.07);color:var(--ink)}
 .grid3 span.on{color:var(--accent-ink);background:linear-gradient(var(--accent-top),var(--accent) 70%)}
+.picto{display:grid;grid-template-rows:repeat(2,34px);grid-auto-flow:column;grid-auto-columns:34px;gap:5px;align-content:center;padding:0 2px}
+.pb{position:relative;width:34px;height:34px;border-radius:9px;cursor:pointer;display:grid;place-items:center;
+ background:radial-gradient(circle at 50% 35%,#5d7fb8,#2c4776 75%);box-shadow:0 0 0 2px var(--well),inset 0 1px 0 rgba(200,225,255,.35),inset 0 -2px 0 rgba(8,16,34,.35)}
+.pb svg{width:20px;height:20px;stroke:#f3f0d6;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;filter:drop-shadow(0 1px 0 rgba(0,0,0,.5))}
+.pb:hover{filter:brightness(1.15)}
+.pb.on{box-shadow:0 0 0 2px var(--accent-text),0 0 10px rgba(52,198,227,.45),inset 0 1px 0 rgba(200,225,255,.35)}
+.pb.inv{background:radial-gradient(circle at 50% 35%,#b8955d,#76552c 75%)}
+.pb .c{position:absolute;right:-4px;top:-4px;min-width:15px;height:15px;border-radius:8px;background:var(--panel);box-shadow:0 0 0 1.5px var(--ring);font-size:9.5px;color:var(--title);display:grid;place-items:center;padding:0 3px}
 .items{flex:1;min-width:0;border-radius:10px;background:var(--tray);box-shadow:inset 0 2px 4px rgba(6,12,26,.35);padding:6px;display:flex;gap:6px}
 .tiles{flex:1;display:grid;grid-template-rows:repeat(2,46px);grid-auto-flow:column;grid-auto-columns:46px;gap:5px;overflow:hidden;align-content:center}
 .tile{position:relative;border-radius:8px;background:var(--field);box-shadow:inset 0 0 0 1px rgba(10,18,34,.45);cursor:pointer;display:grid;place-items:center}
@@ -249,6 +257,28 @@ svg.i{width:17px;height:17px;stroke:currentColor;fill:none;stroke-width:2;stroke
 <symbol id="i-home" viewBox="0 0 24 24"><path d="M4 11l8-7 8 7v9H4z"/><path d="M10 20v-6h4v6"/></symbol>
 <symbol id="i-edit" viewBox="0 0 24 24"><path d="M4 20l4-1 11-11-3-3L5 16z"/></symbol>
 <symbol id="i-web" viewBox="0 0 24 24"><circle cx="12" cy="5" r="2.2"/><circle cx="5" cy="18" r="2.2"/><circle cx="19" cy="18" r="2.2"/><path d="M11 7l-5 9M13 7l5 9M7.2 18h9.6"/></symbol>
+<symbol id="g-chair" viewBox="0 0 24 24"><path d="M7 3v10h10V3M6 13h12v3H6zM7 16v5M17 16v5"/></symbol>
+<symbol id="g-table" viewBox="0 0 24 24"><path d="M3 9h18M5 9v10M19 9v10M3 9l2-3h14l2 3"/></symbol>
+<symbol id="g-deco" viewBox="0 0 24 24"><path d="M12 21v-8M12 13c-4 0-6-3-6-6 3 0 6 2 6 6zM12 13c4 0 6-3 6-6-3 0-6 2-6 6z"/></symbol>
+<symbol id="g-tv" viewBox="0 0 24 24"><rect x="3" y="6" width="18" height="12" rx="2"/><path d="M9 21h6M8 3l4 3 4-3"/></symbol>
+<symbol id="g-fridge" viewBox="0 0 24 24"><rect x="6" y="2" width="12" height="20" rx="2"/><path d="M6 9h12M9 5v2M9 12v3"/></symbol>
+<symbol id="g-skill" viewBox="0 0 24 24"><path d="M4 5h7a2 2 0 0 1 2 2v13a2 2 0 0 0-2-2H4zM20 5h-7M20 5v13h-7"/></symbol>
+<symbol id="g-lamp" viewBox="0 0 24 24"><path d="M8 3h8l3 8H5zM12 11v8M8 21h8"/></symbol>
+<symbol id="g-misc" viewBox="0 0 24 24"><circle cx="6" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="18" cy="12" r="1.6"/></symbol>
+<symbol id="g-paw" viewBox="0 0 24 24"><circle cx="7" cy="9" r="1.8"/><circle cx="11" cy="6" r="1.8"/><circle cx="15" cy="6" r="1.8"/><circle cx="18" cy="10" r="1.8"/><path d="M8 17c0-3 2-5 4.5-5S17 14 17 17c0 2-2 2.5-4.5 2.5S8 19 8 17z"/></symbol>
+<symbol id="g-box" viewBox="0 0 24 24"><path d="M3 8l9-4 9 4v9l-9 4-9-4z"/><path d="M3 8l9 4 9-4M12 12v9"/></symbol>
+<symbol id="g-terrain" viewBox="0 0 24 24"><path d="M2 19l7-11 4 6 3-4 6 9z"/></symbol>
+<symbol id="g-water" viewBox="0 0 24 24"><path d="M12 3s6 7 6 11a6 6 0 0 1-12 0c0-4 6-11 6-11z"/></symbol>
+<symbol id="g-wall" viewBox="0 0 24 24"><path d="M3 5h18v14H3zM3 10h18M3 15h18M9 5v5M15 10v5M9 15v4"/></symbol>
+<symbol id="g-paper" viewBox="0 0 24 24"><rect x="5" y="3" width="11" height="18" rx="1"/><path d="M16 6h3v12h-3M8 8l5 5M8 13l5 5"/></symbol>
+<symbol id="g-floor" viewBox="0 0 24 24"><path d="M2 14l10-6 10 6-10 6z"/><path d="M7 11l10 6M17 11L7 17"/></symbol>
+<symbol id="g-roof" viewBox="0 0 24 24"><path d="M2 13l10-8 10 8M5 11v9h14v-9"/></symbol>
+<symbol id="g-stairs" viewBox="0 0 24 24"><path d="M3 20h5v-5h5v-5h5V5h3"/></symbol>
+<symbol id="g-fire" viewBox="0 0 24 24"><path d="M12 21c-4 0-6-3-6-6 0-4 4-6 4-10 3 2 3 5 3 6 1-1 2-2 2-4 2 2 3 5 3 8 0 3-2 6-6 6z"/></symbol>
+<symbol id="g-door" viewBox="0 0 24 24"><path d="M6 21V3h12v18M3 21h18"/><circle cx="15" cy="12" r="1"/></symbol>
+<symbol id="g-window" viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="1"/><path d="M12 4v16M4 12h16"/></symbol>
+<symbol id="g-plant" viewBox="0 0 24 24"><path d="M12 20V9M12 12c-3 0-5-2-5-5 3 0 5 2 5 5zM12 9c0-3 2-5 5-5 0 3-2 5-5 5zM8 20h8"/></symbol>
+<symbol id="g-hand" viewBox="0 0 24 24"><path d="M8 13V6a1.5 1.5 0 0 1 3 0v5M11 10V4.5a1.5 1.5 0 0 1 3 0V11M14 11V6.5a1.5 1.5 0 0 1 3 0V14c0 4-2.5 7-6 7-2.5 0-4-1.2-5-3l-2-4a1.5 1.5 0 0 1 2.6-1.5L8 14"/></symbol>
 </defs></svg>
 <h1>Buy and Build: layout concept</h1>
 <p class="lead">Buy and Build mode on the Modern slate theme, built like Live mode: one compact window beside the mode tabs, the same height, reaching across to the camera. The selected object's details pop up above it, where plug-ins dock, so the lot stays in view. Thumbnails, names and prices are placeholders.</p>
@@ -290,10 +320,10 @@ svg.i{width:17px;height:17px;stroke:currentColor;fill:none;stroke-width:2;stroke
 
 <div class="annot">
  <div><b>One window, in Live mode's place</b>Buy and Build open beside the tabs at the same height as the Live panel, so switching modes doesn't move anything else on screen. The lot above stays clear for placing.</div>
- <div><b>Categories as words</b>The pictogram buttons become a 3 × 3 grid of labelled categories. Buy can sort by function or by room, as the original did; Build lists its twelve tools.</div>
+ <div><b>The original pictograms</b>The category buttons keep the game's own pictogram art (drawn here as stand-ins), two rows deep in the modern frame, with an accent ring on the open one. Buy has its nine categories plus Inventory with a count of what you hold; Build has its twelve tools.</div>
  <div><b>Two rows of objects</b>Thumbnails fill the middle two rows deep and as many columns as the window allows, so a wider screen shows more per page. Items you can't afford are dimmed. Arrows page through.</div>
  <div><b>Details on demand</b>Hovering or picking an item opens its card above the catalogue's right end: name, price, needs it helps, the rooms it suits and its description. Your inventory adds Place and the sale price.</div>
- <div><b>Inventory one click away</b>The Inventory button sits by the sort switch with a count of what you're holding.</div>
+ <div><b>Inventory one click away</b>Inventory is the last pictogram in Buy, with a small count of what you're holding.</div>
  <div><b>Tools at the end</b>Eyedropper and sledgehammer in Build, and sell in Buy, as small icon buttons at the right of the window.</div>
  <div><b>Roof pitch in the card</b>Build's roof tool shows its pitch slider in the card above, since it applies to the whole lot.</div>
  <div><b>Original art inside</b>Object thumbnails, wallpaper and floor swatches are the game's own pictures; only the frame and controls change.</div>
@@ -310,9 +340,8 @@ svg.i{width:17px;height:17px;stroke:currentColor;fill:none;stroke-width:2;stroke
 <script>
 const $=s=>document.querySelector(s),$$=s=>[...document.querySelectorAll(s)];
 const ico=n=>`<svg class="i"><use href="#i-${n}"/></svg>`;
-const BUYF=['Seating','Surfaces','Appliances','Electronics','Plumbing','Decorative','Misc','Lighting','Pets'];
-const BUYR=['Living','Dining','Bedroom','Study','Kitchen','Bathroom','Outside','Misc','Pets'];
-const BUILD=['Terrain','Water','Walls','Wallpaper','Floors','Roof','Stairs','Fireplace','Doors','Windows','Plants','Move'];
+const BUY=[['Seating','chair'],['Surfaces','table'],['Decorative','deco'],['Electronics','tv'],['Appliances','fridge'],['Skill','skill'],['Lighting','lamp'],['Miscellaneous','misc'],['Pets','paw']];
+const BUILD=[['Terrain','terrain'],['Water','water'],['Walls','wall'],['Wallpaper','paper'],['Floors','floor'],['Roof','roof'],['Stairs','stairs'],['Fireplaces','fire'],['Doors','door'],['Windows','window'],['Plants','plant'],['Hand','hand']];
 const tint=['#8a6b4a','#6a8ac9','#b9a06a','#7a9a7a','#c97a6a','#9a7ac9','#6ab9b9','#c9b96a','#7a7a9a','#b98a5a','#6a9ac9','#a06ac9'];
 const names=['Werkbunnst Chair','Tub Chair','Parisienne Chair','Contempto Sofa','Recliner','Country Sofa','Park Bench','Deiter Sofa','Bar Stool','Loveseat','Beanbag','Throne','Swing Chair','Futon','Rocking Chair','Office Chair','Stool','Pew'];
 let mode='buy',sort='f',sel=0;
@@ -320,12 +349,10 @@ function tiles(n,shape){let h='';for(let i=0;i<n;i++){const c=tint[i%tint.length
  h+=`<div class="tile${i===sel?' sel':''}${dim?' dim':''}" data-i="${i}"><i style="width:${shape==='sw'?34:28}px;height:${shape==='sw'?34:24}px;background:linear-gradient(135deg,${c},#2a3550)"></i>${mode==='inv'?'<span class="n">×'+(1+i%3)+'</span>':''}</div>`}
  $('#tiles').innerHTML=h;$$('.tile').forEach(t=>t.onmouseenter=()=>{sel=+t.dataset.i;$$('.tile').forEach(x=>x.classList.toggle('sel',x===t));detail()})}
 function cats(){
- if(mode==='build'){$('#cats').innerHTML=`<div class="grid3" style="grid-template-rows:repeat(4,22px)">${BUILD.map(c=>`<span class="${c==='Roof'?'on':''}">${c}</span>`).join('')}</div>`;}
- else{const list=sort==='f'?BUYF:BUYR;
-  $('#cats').innerHTML=`<div class="top"><div class="seg2" id="sort"><span class="${sort==='f'?'on':''}" data-s="f">Function</span><span class="${sort==='r'?'on':''}" data-s="r">Room</span></div><span class="pill${mode==='inv'?' on':''}" id="inv">Inventory <b>4</b></span></div>
-  <div class="grid3">${list.map((c,i)=>`<span class="${mode!=='inv'&&i===0?'on':''}">${c}</span>`).join('')}</div>`;
-  $$('#sort span').forEach(s=>s.onclick=()=>{sort=s.dataset.s;cats()});$('#inv').onclick=()=>setMode(mode==='inv'?'buy':'inv');}
- $$('#cats .grid3 span').forEach(s=>s.onclick=()=>{$$('#cats .grid3 span').forEach(x=>x.classList.toggle('on',x===s))});
+ const pb=(c,on)=>`<span class="pb${on?' on':''}" title="${c[0]}"><svg><use href="#g-${c[1]}"/></svg></span>`;
+ if(mode==='build') $('#cats').innerHTML=`<div class="picto">${BUILD.map(c=>pb(c,c[0]==='Roof')).join('')}</div>`;
+ else $('#cats').innerHTML=`<div class="picto">${BUY.map((c,i)=>pb(c,mode!=='inv'&&i===0)).join('')}<span class="pb inv${mode==='inv'?' on':''}" id="inv" title="Inventory"><svg><use href="#g-box"/></svg><span class="c">4</span></span></div>`;
+ $$('#cats .pb').forEach(s=>s.onclick=()=>{if(s.id==='inv'){setMode(mode==='inv'?'buy':'inv');return}$$('#cats .pb').forEach(x=>x.classList.toggle('on',x===s))});
  $('#tools').innerHTML=mode==='build'?`<span class="ib" title="Eyedropper">${ico('drop')}</span><span class="ib" title="Sledgehammer">${ico('hammer')}</span>`:`<span class="ib" title="Sell (drag an object here)">${ico('trash')}</span><span class="ib" title="Eyedropper">${ico('drop')}</span>`;
 }
 function detail(){const d=$('#detail');const c=tint[sel%tint.length];
