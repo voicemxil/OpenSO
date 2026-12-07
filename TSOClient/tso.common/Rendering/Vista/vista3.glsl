@@ -324,7 +324,8 @@ void main()
             }
             nearMovingMass += bw * nearFrac * moveFrac;
 
-            if (curSpd > 1.5)
+            // OpenSO (Vista designer, moving silhouettes): far static background behind a moving character is not a speed mismatch
+            if (curSpd > 1.5 && prevZ <= zSelf + 1.5 * zTol)
             {
                 float sTol = max(0.9, 0.40 * max(curSpd, prevSpd));
                 float sm = SStep(1.35, 2.4, diffSpd / sTol);
@@ -391,6 +392,7 @@ void main()
     int nbrScrollCount = 0;
     float minHd9 = 1e9;
     float maxHd9 = -1e9;
+    vec3 minHd3 = vec3(1e9), maxHd3 = vec3(-1e9); // per channel, for hue flips at equal luma
     float lfVelTol = max(1.0, 0.35 * curSpd + 0.5 * maxScale);
 
     for (int dy = -1; dy <= 1; ++dy)
@@ -412,6 +414,8 @@ void main()
             {
                 minHd9 = min(minHd9, hd.x);
                 maxHd9 = max(maxHd9, hd.x);
+                minHd3 = min(minHd3, hd.xyz);
+                maxHd3 = max(maxHd3, hd.xyz);
                 float dzN = abs(nz - zSelf) / zTol;
                 float dvN = length(nv - vel) / lfVelTol;
                 float sameSurf = exp(-0.5 * (dzN * dzN + dvN * dvN));
@@ -643,7 +647,9 @@ void main()
     float edgeFlash = max(max(globalFlash, matchChg), layerFlash) * ChangeStrength;
     // OpenSO (Vista designer's patch for this game): all nine taps stepping the same way is a lighting change (lamp, day/night) even on
     // high-contrast texture; static texture aliasing is bipolar (minHd9 < 0 < maxHd9) and never passes.
-    float uniformStep = SStep(0.030 * lumaScale, 0.095 * lumaScale, max(0.0, max(minHd9, -maxHd9))) *
+    vec3 u3 = max(vec3(0.0), max(minHd3, -maxHd3));
+    float sameSign3 = max(u3.x, 0.85 * max(u3.y, u3.z)); // luma, or either chroma channel (grey <-> red tiles)
+    float uniformStep = SStep(0.030 * lumaScale, 0.095 * lumaScale, sameSign3) *
                         coplanarSupport * matchSpdGate * ChangeStrength;
     float lightChg = max(max(smoothLightChg, edgeFlash), uniformStep);
 
@@ -1354,15 +1360,31 @@ void main()
     vec4 ev11 = TileEvid(base + ivec2(1, 1));
     vec4 evCenter = TileEvid(cell);
     vec4 evidBil = mix(mix(ev00, ev10, f2.x), mix(ev01, ev11, f2.x), f2.y);
-    float disocc = max(evidBil.x, evCenter.x);
+    float zOwn = azCenter.w;
+    float zTolOwn = DepthTol * zOwn + 0.03;
+    // OpenSO (Vista designer, moving silhouettes): across a depth edge, take disocclusion only from cells on this pixel's own
+    // surface, so a revealed background cell does not strip the foreground edge's history (worst at 3x).
+    float disocc;
+    if ((zFar2 - zNear2) > DepthTol * zNear2 + 0.02)
+    {
+        float w00 = (1.0 - f2.x) * (1.0 - f2.y) * float(abs(z00 - zOwn) <= zTolOwn);
+        float w10 = f2.x         * (1.0 - f2.y) * float(abs(z10 - zOwn) <= zTolOwn);
+        float w01 = (1.0 - f2.x) * f2.y         * float(abs(z01 - zOwn) <= zTolOwn);
+        float w11 = f2.x         * f2.y         * float(abs(z11 - zOwn) <= zTolOwn);
+        float wSum = w00 + w10 + w01 + w11;
+        float dBil = wSum > 1e-4 ? (w00 * ev00.x + w10 * ev10.x + w01 * ev01.x + w11 * ev11.x) / wSum : evCenter.x;
+        disocc = max(dBil, evCenter.x);
+    }
+    else
+    {
+        disocc = max(evidBil.x, evCenter.x);
+    }
     float gapCorr = evidBil.y;
     float sdColor = max(sd.x, length(sd.yz) * 0.85);
     float contrastPeak = max(sdColor, max(evCenter.z, evidBil.z));
 
     float translucentRaw = Sat(max(-evidBil.w, -evCenter.w * 0.75));
     float translucent = translucentRaw * mix(0.92, 0.55, Sat((maxScale - 1.0) * 0.5));
-    float zOwn = azCenter.w;
-    float zTolOwn = DepthTol * zOwn + 0.03;
     float sm00 = (z00 <= zOwn + zTolOwn) ? max(0.0, ev00.w) : 0.0;
     float sm10 = (z10 <= zOwn + zTolOwn) ? max(0.0, ev10.w) : 0.0;
     float sm01 = (z01 <= zOwn + zTolOwn) ? max(0.0, ev01.w) : 0.0;
@@ -1586,7 +1608,8 @@ void main()
             float clipTrust = 1.0 / (1.0 + ClipTrustK * (1.0 - 0.85 * steady) * clipDist * clipDist);
 
             // OpenSO (Vista designer's patch for this game): 0.04..0.45, so rigid zoom / orbit velocity gradients keep their history
-            float shearBoost = mix(1.0, 3.6, SStep(0.35, 1.50, velShear));
+            // (moving silhouettes): no shear boost across a depth edge, where the velocity gap is two surfaces, not shear
+            float shearBoost = depthEdge2x2 ? 1.0 : mix(1.0, 2.5, SStep(0.35, 1.50, velShear));
             float stepBlur = (fracOff.x * (1.0 - fracOff.x) + fracOff.y * (1.0 - fracOff.y)) * ResampleBlur * shearBoost;
             float blur = hStat.x + stepBlur;
             float budget = BlurBudget * mix(1.0, area, steady) * mix(1.0, 14.0, motionNoise);

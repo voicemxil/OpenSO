@@ -319,7 +319,8 @@ void PrepCS(uint3 tid : SV_DispatchThreadID, uint3 gid : SV_GroupID, uint lane :
             }
             nearMovingMass += bw * nearFrac * moveFrac;
 
-            if (curSpd > 1.5)
+            // OpenSO (Vista designer, moving silhouettes): far static background behind a moving character is not a speed mismatch
+            if (curSpd > 1.5 && prevZ <= zSelf + 1.5 * zTol)
             {
                 float sTol = max(0.9, 0.40 * max(curSpd, prevSpd));
                 float sm = smoothstep(1.35, 2.4, diffSpd / sTol);
@@ -390,6 +391,7 @@ void PrepCS(uint3 tid : SV_DispatchThreadID, uint3 gid : SV_GroupID, uint lane :
     int nbrScrollCount = 0;
     float minHd9 = 1e9;
     float maxHd9 = -1e9;
+    float3 minHd3 = float3(1e9), maxHd3 = float3(-1e9); // per channel, for hue flips at equal luma
     float lfVelTol = max(1.0, 0.35 * curSpd + 0.5 * maxScale);
 
     [loop] for (int dy = -1; dy <= 1; ++dy)
@@ -412,6 +414,8 @@ void PrepCS(uint3 tid : SV_DispatchThreadID, uint3 gid : SV_GroupID, uint lane :
             {
                 minHd9 = min(minHd9, hd.x);
                 maxHd9 = max(maxHd9, hd.x);
+                minHd3 = min(minHd3, hd.xyz);
+                maxHd3 = max(maxHd3, hd.xyz);
                 float dzN = abs(nz - zSelf) / zTol;
                 float dvN = length(nv - vel) / lfVelTol;
                 float sameSurf = exp(-0.5 * (dzN * dzN + dvN * dvN));
@@ -674,7 +678,9 @@ void PrepCS(uint3 tid : SV_DispatchThreadID, uint3 gid : SV_GroupID, uint lane :
     float edgeFlash = max(max(globalFlash, matchChg), layerFlash) * ChangeStrength;
     // OpenSO (Vista designer's patch for this game): all nine taps stepping the same way is a lighting change (lamp, day/night) even on
     // high-contrast texture; static texture aliasing is bipolar (minHd9 < 0 < maxHd9) and never passes.
-    float uniformStep = smoothstep(0.030 * lumaScale, 0.095 * lumaScale, max(0.0, max(minHd9, -maxHd9))) *
+    float3 u3 = max(float3(0.0), max(minHd3, -maxHd3));
+    float sameSign3 = max(u3.x, 0.85 * max(u3.y, u3.z)); // luma, or either chroma channel (grey <-> red tiles)
+    float uniformStep = smoothstep(0.030 * lumaScale, 0.095 * lumaScale, sameSign3) *
                         coplanarSupport * matchSpdGate * ChangeStrength;
     float lightChg = max(max(smoothLightChg, edgeFlash), uniformStep);
 
@@ -1503,7 +1509,25 @@ void ResolveCS(uint3 tid : SV_DispatchThreadID, uint3 gid : SV_GroupID, uint lan
     float4 evidBil = lerp(lerp(ev00, ev10, f2.x), lerp(ev01, ev11, f2.x), f2.y);
     // Preserve 1-render-px-wide disocclusion wakes (e.g., 2 px/frame walking silhouettes
     // at 2x Perf) and sharp scroll/flash boundaries without bilinearly diluting them in half.
-    float disocc = max(evidBil.x, evCenter.x);
+    float zOwn = azCenter.w;
+    float zTolOwn = DepthTol * zOwn + 0.03;
+    // OpenSO (Vista designer, moving silhouettes): across a depth edge, take disocclusion only from cells on this pixel's own
+    // surface, so a revealed background cell does not strip the foreground edge's history (worst at 3x).
+    float disocc;
+    if ((zFar2 - zNear2) > DepthTol * zNear2 + 0.02)
+    {
+        float w00 = (1.0 - f2.x) * (1.0 - f2.y) * float(abs(z00 - zOwn) <= zTolOwn);
+        float w10 = f2.x         * (1.0 - f2.y) * float(abs(z10 - zOwn) <= zTolOwn);
+        float w01 = (1.0 - f2.x) * f2.y         * float(abs(z01 - zOwn) <= zTolOwn);
+        float w11 = f2.x         * f2.y         * float(abs(z11 - zOwn) <= zTolOwn);
+        float wSum = w00 + w10 + w01 + w11;
+        float dBil = wSum > 1e-4 ? (w00 * ev00.x + w10 * ev10.x + w01 * ev01.x + w11 * ev11.x) / wSum : evCenter.x;
+        disocc = max(dBil, evCenter.x);
+    }
+    else
+    {
+        disocc = max(evidBil.x, evCenter.x);
+    }
     float gapCorr = evidBil.y;
     float sdColor = max(sd.x, length(sd.yz) * 0.85);
     float contrastPeak = max(sdColor, max(evCenter.z, evidBil.z));
@@ -1516,8 +1540,6 @@ void ResolveCS(uint3 tid : SV_DispatchThreadID, uint3 gid : SV_GroupID, uint lan
     // At high upscale ratios (2x..3x), keep ~1-2 frames of temporal smoothing on reactive
     // particles/motes so coarse jitter doesn't make glowing orbs jump wildly every frame.
     float translucent = translucentRaw * lerp(0.92, 0.55, saturate((maxScale - 1.0) * 0.5));
-    float zOwn = azCenter.w;
-    float zTolOwn = DepthTol * zOwn + 0.03;
     float sm00 = (z00 <= zOwn + zTolOwn) ? max(0.0, ev00.w) : 0.0;
     float sm10 = (z10 <= zOwn + zTolOwn) ? max(0.0, ev10.w) : 0.0;
     float sm01 = (z01 <= zOwn + zTolOwn) ? max(0.0, ev01.w) : 0.0;
@@ -1585,7 +1607,7 @@ void ResolveCS(uint3 tid : SV_DispatchThreadID, uint3 gid : SV_GroupID, uint lan
     // -----------------------------------------------------------------------
     // 2) Separable narrow jittered splat (6 exp() ops instead of 9; 4x4 Lanczos-2
     //    is evaluated lazily in Section 4 only for fresh/immature pixels).
-    float sigmaBase = lerp(SigmaMin, max(SigmaMin, 0.40), saturate(maxScale - 1.0));
+    float sigmaBase = lerp(SigmaMin, max(SigmaMin, 0.35), saturate(maxScale - 1.0)); // OpenSO: 0.40 upstream; sharper static detail at low render scales
     float sigmaMove = max(sigmaBase, 0.32 * maxScale); // OpenSO (designer's patch): 0.24, wider for moving-edge AA
     float sigmaSplat = lerp(sigmaBase, sigmaMove, saturate(speedPx / 1.0));
     float inv2Sig2 = -0.5 / (sigmaSplat * sigmaSplat);
@@ -1782,7 +1804,8 @@ void ResolveCS(uint3 tid : SV_DispatchThreadID, uint3 gid : SV_GroupID, uint lan
             // moving character limbs) boosts stepBlur so multi-frame Catmull-Rom shear never
             // ghosts, with zero impact on stationary detail (fracOff == 0) or rigid pans!
             // OpenSO (Vista designer's patch for this game): 0.04..0.45, so rigid zoom / orbit velocity gradients keep their history
-            float shearBoost = lerp(1.0, 3.6, smoothstep(0.35, 1.50, velShear));
+            // (moving silhouettes): no shear boost across a depth edge, where the velocity gap is two surfaces, not shear
+            float shearBoost = depthEdge2x2 ? 1.0 : lerp(1.0, 2.5, smoothstep(0.35, 1.50, velShear));
             float stepBlur = (fracOff.x * (1.0 - fracOff.x) + fracOff.y * (1.0 - fracOff.y)) * ResampleBlur * shearBoost;
             float blur = hStat.x + stepBlur;
             float budget = BlurBudget * lerp(1.0, area, steady) * lerp(1.0, 14.0, motionNoise);

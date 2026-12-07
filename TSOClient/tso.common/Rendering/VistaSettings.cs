@@ -39,7 +39,7 @@ namespace FSO.Common.Rendering
         // LOCAL TUNING (OpenGL only for now): the static splat sigma reached at 2x upscale and beyond, in display
         // pixels. 0.40 is the literal in vista3.hlsl; lower is sharper at low render scales but needs more frames
         // to cover every output pixel. Bake the chosen value into both shaders and drop this when settled.
-        public float SigmaUp = 0.40f;
+        public float SigmaUp = 0.35f;
         // LOCAL TUNING (OpenGL only): 0 switches the designer's static pop-in / pop-out rule off, for A/B.
         public float PopRule = 1f;
 
