@@ -108,14 +108,24 @@ namespace FSO.Client.Utils
         }
 
         /// <summary>A preset's values on this machine: the output capped, and High's temporal mode
-        /// dropping to Quality when it is (the capped output already costs it detail).</summary>
+        /// dropping to Quality when it is (the capped output already costs it detail). On OpenGL only
+        /// Ultra keeps temporal AA; High uses SMAA there.</summary>
         private static Values Resolve(Preset preset)
         {
             var v = Table[(int)preset];
+            // Vista V3 is much dearer on OpenGL than on DirectX: SMAA in its place cut the frame cost by
+            // about a third (Apple M4), so temporal AA is opt-in there (Ultra, or the options dialog)
+            if (!FSOEnvironment.DirectX && v.AA == AA_TEMPORAL && preset != Preset.Ultra)
+            {
+                v.AA = AA_SMAA;
+                v.Temporal = NATIVE;
+            }
             if (v.Output > OutputCap + 0.001f)
             {
                 v.Output = OutputCap;
-                if (preset == Preset.High) v.Temporal = QUALITY;
+                if (v.AA == AA_TEMPORAL) { if (preset == Preset.High) v.Temporal = QUALITY; }
+                // upscaled with no temporal resolve to sharpen it
+                else if (v.Sharpen <= 0f) v.Sharpen = Table[(int)Preset.Medium].Sharpen;
             }
             return v;
         }
