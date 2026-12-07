@@ -40,6 +40,8 @@ namespace FSO.Common.Rendering
         // pixels. 0.40 is the literal in vista3.hlsl; lower is sharper at low render scales but needs more frames
         // to cover every output pixel. Bake the chosen value into both shaders and drop this when settled.
         public float SigmaUp = 0.40f;
+        // LOCAL TUNING (OpenGL only): 0 switches the designer's static pop-in / pop-out rule off, for A/B.
+        public float PopRule = 1f;
 
         /// <summary>OPENSO_VISTA=off: never use Vista (Cosmic TAA instead), e.g. to compare the two.</summary>
         public static readonly bool Off = string.Equals(Environment.GetEnvironmentVariable("OPENSO_VISTA")?.Trim(), "off", StringComparison.OrdinalIgnoreCase);

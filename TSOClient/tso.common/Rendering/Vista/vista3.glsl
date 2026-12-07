@@ -47,6 +47,7 @@ uniform float EdgeSeed;
 uniform float HullMargin; // OpenSO: motion bound clamp margin around the 3x3 hull (0.15 upstream)
 uniform float BoundSpeed; // OpenSO: speed (px/frame) at which that clamp is at full strength (0.5 upstream)
 uniform float ObsCarry;   // OpenSO: 1 on the first frame after a render-size change, see Prep
+uniform float PopRule;    // OpenSO local tuning: 0 switches the static pop-in / pop-out rule off
 uniform float SigmaUp;    // OpenSO local tuning: 0.40 literal in the HLSL (static splat sigma at >= 2x)
 uniform float StillCap;   // OpenSO: weight of the still-surface rule on partially overlapped edge pixels
 uniform float ReactiveAmount;
@@ -449,7 +450,7 @@ void main()
         float popOutTol = DepthTol * zPrevFar + 0.03;
         float popIn     = SStep(0.85 * popInTol,  1.85 * popInTol,  zPrevNear - zFar);
         float popOut    = SStep(0.85 * popOutTol, 1.85 * popOutTol, zNear - zPrevFar);
-        disocc = max(disocc, stillPop * max(popIn, popOut));
+        disocc = max(disocc, PopRule * stillPop * max(popIn, popOut));
     }
 
     vec3 yccMean = yccM1 * (1.0 / 9.0);
