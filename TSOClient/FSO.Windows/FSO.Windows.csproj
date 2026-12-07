@@ -39,6 +39,10 @@
     <EmbeddedResource Include="Icon.bmp">
       <LogicalName>Icon.bmp</LogicalName>
     </EmbeddedResource>
+    <!-- Vista V3 compute shaders, compiled at runtime by d3dcompiler_47 (VistaD3D11.cs) -->
+    <EmbeddedResource Include="Rendering\Vista\vista3.hlsl">
+      <LogicalName>Vista.vista3.hlsl</LogicalName>
+    </EmbeddedResource>
   </ItemGroup>
 
   <ItemGroup>
@@ -100,5 +104,11 @@
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </None>
   </ItemGroup>
+
+  <!-- Compiled effect shaders aren't committed; fail early if the sets this client loads are missing. -->
+  <PropertyGroup>
+    <OpenSOShaderSets>DX;OGL</OpenSOShaderSets>
+  </PropertyGroup>
+  <Import Project="..\tso.content\CompiledShaders.targets" />
 
 </Project>

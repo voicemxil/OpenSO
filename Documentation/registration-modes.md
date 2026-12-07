@@ -24,13 +24,11 @@ account-creation endpoints:
 - `POST userapi/registration/confirm` (email-verification flow — this is the one OpenSO uses)
 
 If `Regkey` is non-empty and the submitted `key` doesn't match, the endpoint returns
-`{ error: "key_wrong" }` and no account is created. The `key` field has always existed on these endpoints;
-what was missing (and is fixed here) was any way for the in-game client and website to *discover* that a key
-is needed and to *collect and submit* one.
+`{ error: "key_wrong" }` and no account is created. Clients discover that a key is needed through the `/info` endpoint below, then collect and submit it.
 
 ## Discovery: `GET userapi/registration/info`
 
-A new unauthenticated endpoint reports the registration mode as booleans only:
+An unauthenticated endpoint reports the registration mode as booleans only:
 
 ```json
 { "smtp_enabled": true, "key_required": false }

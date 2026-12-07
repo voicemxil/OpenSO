@@ -17,6 +17,9 @@ float  ShutterScale;      // shutter fraction (0..1): velocity is per-frame, * t
 float  SubPx;             // "sub" dead zone: per-frame motion below this many output px produces no blur
 float  MaxBlurPx;         // longest blur, in output px. Keeps the taps close together (see BlurVel)
 float  TileJitter;        // NeighborMax lookup dither in tiles (hides the tile-grid seams on fast rotation)
+// OpenSO: used fraction of the velocity / tile targets. Under dynamic resolution the scene fills only their
+// top-left part, so screen UVs are scaled into it for those lookups (colour is output-sized, unscaled).
+float2 VelUVScale = float2(1, 1);
 
 texture colorTex;
 sampler colorSampler = sampler_state {
@@ -141,13 +144,13 @@ float4 Reconstruction_PS(VSOut input) : COLOR0
     // lookup by up to +/-TileJitter tiles per pixel turns the seam into noise the reconstruction
     // filter absorbs. Second IGN decorrelates the axes so the dither isn't a diagonal streak.
     float2 tileOfs = float2(jitter, IGN(uv * ScreenSizePx + 59.0) - 0.5) * (2.0 * TileJitter) * TileTexel;
-    float4 nm = tex2Dlod(neighborMaxSampler, float4(uv + tileOfs, 0, 0));
+    float4 nm = tex2Dlod(neighborMaxSampler, float4((uv + tileOfs) * VelUVScale, 0, 0));
     float2 nmVel = BlurVel(nm.rg);
     float nmMagPx = length(nmVel * ScreenSizePx);
 
     if (nmMagPx < 0.5) return centerColor;
 
-    float4 cVel4 = tex2Dlod(velocitySampler, float4(uv, 0, 0));
+    float4 cVel4 = tex2Dlod(velocitySampler, float4(uv * VelUVScale, 0, 0));
     float2 cVel = BlurVel((cVel4.a < 0.9) ? float2(0.0, 0.0) : cVel4.rg); // reactive band = static
     float cDepth = (cVel4.a < 0.5) ? 1.0 : cVel4.b;          // unwritten center = far bg
     float cMagPx = max(length(cVel * ScreenSizePx), 0.5);
@@ -162,7 +165,7 @@ float4 Reconstruction_PS(VSOut input) : COLOR0
         float t = lerp(-1.0, 1.0, (float(i) + jitter + 1.0) / (float(SAMPLES) + 1.0));
         float2 sampUV = uv + nmVel * t;
 
-        float4 sVel4 = tex2Dlod(velocitySampler, float4(sampUV, 0, 0));
+        float4 sVel4 = tex2Dlod(velocitySampler, float4(sampUV * VelUVScale, 0, 0));
         float2 sVel = BlurVel((sVel4.a < 0.9) ? float2(0.0, 0.0) : sVel4.rg); // reactive band = static
         float sDepth = (sVel4.a < 0.5) ? 1.0 : sVel4.b;     // unwritten sample = far bg
         float sMagPx = max(length(sVel * ScreenSizePx), 0.5);

@@ -33,7 +33,15 @@ float2 ComputeVelocity(float4 curr, float4 prev)
 }
 
 // Normalized linear view distance: clip.w / far plane (BasicCamera.FarPlane = 800).
-float PackDepth(float4 clip) { return saturate(clip.w / 800.0); }
+// OpenSO: geometry never packs to 1.0, which is reserved for the sky. Up to 0.75 (600 units) this is
+// exact; past it a soft tail approaches 0.99, so the city backdrop beyond 800 units stays ordered and
+// reads as nearer than the sky. Packed at exactly 1, its trees were indistinguishable from sky, and
+// temporal AA could not reject them where the sky became visible behind a moving tree line.
+float PackDepth(float4 clip)
+{
+    float x = max(clip.w, 0.0) / 800.0;
+    return x <= 0.75 ? x : 0.75 + 0.24 * (1.0 - exp(-(x - 0.75) / 0.24));
+}
 
 // The fraction of a surface's light that is non-directional rides in the normal's length, so the AO
 // composite can avoid darkening sun- or lamp-lit surfaces. 1 = fully ambient.

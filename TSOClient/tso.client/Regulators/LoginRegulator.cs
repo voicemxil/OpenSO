@@ -155,12 +155,6 @@ namespace FSO.Client.Regulators
             var authstr = string.IsNullOrEmpty(auth.FSOVersion) ? (auth.FSOBranch ?? "") : auth.FSOBranch + "-" + auth.FSOVersion;
 
             return str != authstr;
-
-            /*
-            var split = str.LastIndexOf('-');
-            int verNum = 0;
-            int.TryParse(split.)
-            */
         }
 
         protected override void OnBeforeTransition(RegulatorState oldState, RegulatorState newState, object data)

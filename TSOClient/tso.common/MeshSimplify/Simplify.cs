@@ -30,7 +30,22 @@ namespace FSO.Common.MeshSimplify
             this.vertexCount = vertices.Length;
         }
 
-        public void simplify_mesh(int target_count, double agressiveness = 7, int iterations = 100)
+        /// <summary>
+        /// Weight of the boundary constraint planes (see update_mesh). 0 keeps the original behaviour,
+        /// where a border vertex can slide around a silhouette corner for free as long as the faces
+        /// next to it are coplanar. Positive values add, for each border edge, a plane through the edge
+        /// perpendicular to its face, so collapses that cut into (or bulge out of) the outline cost
+        /// the squared distance they move it, like any other surface error.
+        /// </summary>
+        public double BorderWeight = 0;
+
+        /// <summary>
+        /// Simplify until <paramref name="target_count"/> triangles remain, the iteration budget runs
+        /// out, or (when <paramref name="maxError"/> is positive) the collapse threshold would exceed
+        /// maxError. maxError is in the units of the quadric error: roughly the squared distance a
+        /// collapse moves the surface, summed over the planes that meet at the vertex.
+        /// </summary>
+        public void simplify_mesh(int target_count, double agressiveness = 7, int iterations = 100, double maxError = 0)
         {
             //for (int i=0; i<triangles.Count; i++) triangles[i].deleted = false;
 
@@ -41,10 +56,19 @@ namespace FSO.Common.MeshSimplify
             var deleted1 = new List<int>();
             int triangle_count = triangleCount;
 
+            int cappedPasses = 0;
             for (int iteration=0; iteration<iterations; iteration++)
             {
                 // target number of triangles reached ? Then break
                 if (triangle_count - deleted_triangles <= target_count) break;
+
+                double threshold = 0.000000001 * Math.Pow((double)iteration + 3, agressiveness);
+                if (maxError > 0 && threshold >= maxError)
+                {
+                    // a few passes at the cap, so edges made cheap by earlier collapses still go
+                    if (++cappedPasses > 3) break;
+                    threshold = maxError;
+                }
 
                 // update mesh once in a while
                 if (iteration % 5 == 0)
@@ -62,8 +86,6 @@ namespace FSO.Common.MeshSimplify
                 // The following numbers works well for most models.
                 // If it does not, try to adjust the 3 parameters
                 //
-                double threshold = 0.000000001 * Math.Pow((double)iteration + 3, agressiveness);
-
                 // remove vertices & mark deleted triangles			
                 for (var i = 0; i < triangleCount; i++)
 
@@ -318,6 +340,8 @@ namespace FSO.Common.MeshSimplify
                          vertices[t.v.GetRef(j)].q + new SymmetricMatrix(n.X, n.Y, n.Z, -Vector3.Dot(n, p0));
                 }
 
+                if (BorderWeight > 0) AddBorderPlanes();
+
                 for (int i = 0; i < triangleCount; i++)
                 {
                     // Calc Edge Error
@@ -328,6 +352,46 @@ namespace FSO.Common.MeshSimplify
                 }
             }
         }
+
+        // Boundary constraint quadrics: for every edge used by only one triangle, a plane containing
+        // the edge and perpendicular to that triangle, added to both end points.
+        void AddBorderPlanes()
+        {
+            var w = Math.Sqrt(BorderWeight);
+            for (int i = 0; i < triangleCount; i++)
+            {
+                ref var t = ref triangles[i];
+                for (int j = 0; j < 3; j++)
+                {
+                    int a = t.v.GetRef(j);
+                    int b = t.v.GetRef((j + 1) % 3);
+                    if (!vertices[a].border || !vertices[b].border) continue;
+
+                    // shared with another triangle?
+                    bool shared = false;
+                    ref var va = ref vertices[a];
+                    for (int k = 0; k < va.tcount && !shared; k++)
+                    {
+                        int tid = refs[va.tstart + k].tid;
+                        if (tid == i) continue;
+                        ref var t2 = ref triangles[tid];
+                        if (t2.v.i0 == b || t2.v.i1 == b || t2.v.i2 == b) shared = true;
+                    }
+                    if (shared) continue;
+
+                    var pa = vertices[a].p;
+                    var edge = vertices[b].p - pa;
+                    var n = Vector3.Cross(edge, t.n);
+                    if (n.LengthSquared() < 1e-20f) continue;
+                    n.Normalize();
+                    var plane = new SymmetricMatrix(n.X * w, n.Y * w, n.Z * w, -Vector3.Dot(n, pa) * w);
+                    vertices[a].q = vertices[a].q + plane;
+                    vertices[b].q = vertices[b].q + plane;
+                }
+            }
+        }
+
+        public int TriangleCount => triangleCount;
 
         // Finally compact mesh before exiting
 
@@ -358,6 +422,7 @@ namespace FSO.Common.MeshSimplify
                     vertices[i].tstart = dst;
                     vertices[dst].p = vertices[i].p;
                     vertices[dst].t = vertices[i].t;
+                    vertices[dst].orig = vertices[i].orig;
                     dst++;
                 }
             }

@@ -24,6 +24,8 @@ namespace FSO.Windows
 
             if ((new FSOProgram()).InitWithArguments(args))
             {
+                // after InitWithArguments: needs MonoGame.Framework, which it makes loadable (see VistaHook)
+                if (OperatingSystem.IsWindows()) Rendering.Vista.VistaHook.Register();
                 var startProxy = new GameStartProxy();
                 startProxy.Start(UseDX);
             }
@@ -77,37 +79,6 @@ namespace FSO.Windows
                     {
                         return new(1f);
                     }
-                };
-
-                Common.Utils.Interop.NativeWindow.RegisterDragCallback = (window, callback) =>
-                {
-                    var bindThread = new Thread(x =>
-                    {
-                        var form = System.Windows.Forms.Form.FromHandle(window) as System.Windows.Forms.Form;
-
-                        form?.BeginInvoke(() =>
-                        {
-                            form.AllowDrop = true;
-                            form.DragEnter += (object sender, DragEventArgs e) =>
-                            {
-                                if (e.Data.GetDataPresent(DataFormats.FileDrop))
-                                {
-                                    e.Effect = DragDropEffects.Copy;
-                                }
-                                else
-                                {
-                                    e.Effect = DragDropEffects.None;
-                                }
-                            };
-                            form.DragDrop += (object sender, DragEventArgs e) =>
-                            {
-                                var path = (e.Data.GetData(DataFormats.FileDrop) as string[])[0];
-                                callback(path);
-                            };
-                        });
-                    });
-                    bindThread.SetApartmentState(ApartmentState.STA);
-                    bindThread.Start();
                 };
             }
         }

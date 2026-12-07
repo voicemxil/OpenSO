@@ -34,7 +34,16 @@ namespace FSO.Common.Utils
             Full = 0,  // TAA_Core: meta = N / velocity encode / oscillation pack
             Lite = 1,  // TAALite: lighter meta contract
             Debug = 2, // TAADebug: meta GB+A repurposed for diagnostics
+            External = 3, // Vista V3: history lives in the backend's own textures (see External)
         }
+
+        /// <summary>
+        /// The resolve keeps its history outside this class (Vista V3's backend textures). The
+        /// ping-pong targets stay unallocated, but the bookkeeping still runs: invalidations,
+        /// presenter switches, layout/grid changes and frame gaps all make BeginResolve return true,
+        /// which the external resolve turns into its own reset.
+        /// </summary>
+        public bool External { get; set; }
 
         private RenderTarget2D HistoryA, HistoryB; // RGB color, A packed depth
         private RenderTarget2D MetaA, MetaB;
@@ -117,12 +126,15 @@ namespace FSO.Common.Utils
         /// </summary>
         public bool BeginResolve(GraphicsDevice gd, in TemporalFrameContract c)
         {
-            if (HistoryA == null) return false;
+            if (HistoryA == null && !External) return false;
             if (_HasContents)
             {
                 if (c.Tier != _Tier || c.Upscale != _Upscale)
                     Invalidate($"layout change ({_Tier}{(_Upscale ? "+U" : "")} -> {c.Tier}{(c.Upscale ? "+U" : "")})");
-                else if (c.Color.Width != _InputW || c.Color.Height != _InputH || (int)c.JitterPhases != _Phases)
+                // (an External resolve handles input-grid changes itself: Vista keeps its display-res
+                // history across dynamic-resolution steps and only rebuilds its render-res state)
+                else if (c.Tier != ResolveTier.External
+                         && (c.Color.Width != _InputW || c.Color.Height != _InputH || (int)c.JitterPhases != _Phases))
                     // the TAAU render-scale case: history stays native-sized, but the input grid,
                     // reconstruction footprint and jitter cycle all changed underneath it
                     Invalidate($"input grid change ({_InputW}x{_InputH}/{_Phases}ph -> {c.Color.Width}x{c.Color.Height}/{(int)c.JitterPhases}ph)");
