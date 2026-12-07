@@ -239,7 +239,7 @@ namespace FSO.LotView.Components
         public SamplerState CustomWrap = new SamplerState()
         {
             Filter = TextureFilter.Anisotropic,
-            MaxAnisotropy = 16,
+            MaxAnisotropy = 8,
             AddressU = TextureAddressMode.Wrap,
             AddressV = TextureAddressMode.Wrap,
             AddressW = TextureAddressMode.Wrap,

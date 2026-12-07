@@ -795,7 +795,20 @@ namespace FSO.Common.Utils
         public static bool TAAUEnabled;
         // negative texture LOD bias under TAA at render scale < 1 (log2(scale), clamped -2; 0 otherwise).
         // Set by World.ChangeAAMode/ConfigureCityAA; pushed by every velocity-technique param push.
-        public static float TAAMipBias;
+        /// <summary>log2(render / temporal output) while temporal AA is on (0 or below), else 0. Set by the world.</summary>
+        public static float TAAMipBiasRaw;
+        private static readonly FSO.Common.Rendering.VistaSettings _MipSettings = FSO.Common.Rendering.VistaSettings.Load();
+        /// <summary>The texture mip bias every scene shader uses under temporal AA: the raw ratio, scaled and
+        /// floored by the Vista settings (MipBiasScale, MipBiasFloor), so it can be tuned live.</summary>
+        public static float TAAMipBias
+        {
+            get
+            {
+                if (TAAMipBiasRaw >= 0f) return 0f;
+                var s = FSO.Common.Rendering.VistaSettings.Live(_MipSettings);
+                return System.Math.Max(s.MipBiasFloor, TAAMipBiasRaw * s.MipBiasScale);
+            }
+        }
         // true only while DrawBackbuffer invokes TAAFunc as the upscaler stage (TAAResolve binds native history)
         public static bool TAAUpscaleMode;
         // ambient occlusion (SSAO); runs before bloom. null = off

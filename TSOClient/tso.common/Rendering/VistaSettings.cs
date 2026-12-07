@@ -31,6 +31,9 @@ namespace FSO.Common.Rendering
         // (real reveals are always full). Lower keeps silhouettes anti-aliased while panning; higher clears
         // the last edge trace sooner.
         public float StillCap = 0.75f;
+        // Host side, not shader constants: the scene's texture mip bias under temporal AA is
+        // max(MipBiasFloor, log2(render / output) * MipBiasScale). See PPXDepthEngine.TAAMipBias.
+        public float MipBiasFloor = -0.75f, MipBiasScale = 1f;
 
         /// <summary>OPENSO_VISTA=off: never use Vista (Cosmic TAA instead), e.g. to compare the two.</summary>
         public static readonly bool Off = string.Equals(Environment.GetEnvironmentVariable("OPENSO_VISTA")?.Trim(), "off", StringComparison.OrdinalIgnoreCase);

@@ -885,7 +885,7 @@ namespace FSO.Client.Rendering.City
             AddressU = TextureAddressMode.Clamp,
             AddressV = TextureAddressMode.Clamp,
             Filter = TextureFilter.Anisotropic,
-            MaxAnisotropy = 16
+            MaxAnisotropy = 8
         };
 
         public void DrawAll(GraphicsDevice gd, CityContent content, Effect vs, Effect ps, int vsn, int psn)

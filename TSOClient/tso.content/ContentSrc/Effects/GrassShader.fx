@@ -91,7 +91,7 @@ sampler AnisoTexSampler = sampler_state {
 	MipFilter = Anisotropic;
 	MagFilter = Anisotropic;
 	MinFilter = Anisotropic;
-	MaxAnisotropy = 16;
+	MaxAnisotropy = 8;
 };
 #endif
 
@@ -121,7 +121,7 @@ sampler TerrainNoiseMipSampler = sampler_state {
 	MipFilter = Anisotropic;
 	MagFilter = Anisotropic;
 	MinFilter = Anisotropic;
-	MaxAnisotropy = 16;
+	MaxAnisotropy = 8;
 };
 
 #if SIMPLE
