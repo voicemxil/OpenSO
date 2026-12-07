@@ -98,12 +98,17 @@ svg.i{width:17px;height:17px;stroke:currentColor;fill:none;stroke-width:2;stroke
 .modes{display:flex;padding:3px;border-radius:10px;background:var(--track);box-shadow:var(--fieldlit)}
 .modes span{flex:1;text-align:center;height:24px;line-height:24px;border-radius:7px;color:var(--mute);font-weight:500;font-size:12px;cursor:pointer;user-select:none}
 .modes span.on{color:var(--accent-ink);background:linear-gradient(var(--accent-top),var(--accent) 70%);box-shadow:0 1px 3px rgba(6,12,26,.35)}
-.me{flex:1;display:flex;gap:10px;align-items:center;border-radius:10px;background:var(--tray);box-shadow:inset 0 2px 4px rgba(6,12,26,.35);padding:8px}
+.me{flex:1;display:flex;gap:10px;align-items:center;border-radius:10px;background:var(--tray);box-shadow:inset 0 2px 4px rgba(6,12,26,.35);padding:5px 6px 5px 8px;min-height:0}
 .face{width:58px;height:58px;border-radius:50%;flex:0 0 auto;background:radial-gradient(circle at 50% 38%,#e0b48c 0 30%,transparent 31%),radial-gradient(ellipse at 50% 112%,#3E6FA8 0 46%,transparent 47%),linear-gradient(var(--field),var(--tray));box-shadow:0 0 0 2px var(--accent),0 0 0 4px var(--ring)}
 .me .n{font-weight:500;font-size:13.5px;line-height:1.2}
 .me .m{color:var(--title);font-size:12.5px}
-.mood{display:flex;align-items:center;gap:5px;font-size:11px;color:var(--mute);margin-top:2px}
-.mood i{width:8px;height:8px;border-radius:50%;background:var(--good);box-shadow:0 0 6px var(--good)}
+/* Sims 1 mood meter: a column of segments either side of a centre line, green climbing up for a good mood,
+   red dropping down for a bad one */
+.mm{display:flex;flex-direction:column;justify-content:center;gap:1px;padding:3px;border-radius:7px;background:var(--track);box-shadow:var(--fieldlit);margin-left:auto;align-self:stretch}
+.mm i{display:block;width:16px;height:3.5px;border-radius:2px;background:rgba(195,206,224,.10)}
+.mm i.g{background:linear-gradient(#9cf08a,#4fb84f);box-shadow:0 0 4px rgba(123,224,106,.55)}
+.mm i.r{background:linear-gradient(#ff9a84,#d9503a);box-shadow:0 0 4px rgba(255,139,116,.55)}
+.mm hr{margin:0;border:0;height:1.5px;background:rgba(195,206,224,.40)}
 .sec{flex:1;min-width:0;display:flex;flex-direction:column;border-radius:10px;background:var(--tray);box-shadow:inset 0 2px 4px rgba(6,12,26,.35);padding:7px 10px 8px}
 .sec .h{display:flex;align-items:center;justify-content:space-between;color:var(--mute);font-size:11.5px;height:18px;margin-bottom:4px}
 .sec .h b{color:var(--ink);font-weight:500}
@@ -236,7 +241,7 @@ svg.i{width:17px;height:17px;stroke:currentColor;fill:none;stroke-width:2;stroke
  <div class="win dock">
   <div class="who">
    <div class="modes" id="modes"><span class="on">Live</span><span>Buy</span><span>Build</span><span>House</span></div>
-   <div class="me"><div class="face"></div><div><div class="n">Tori Sim</div><div class="m">§1,000,000</div><div class="mood"><i></i>Good mood</div></div></div>
+   <div class="me"><div class="face"></div><div><div class="n">Tori Sim</div><div class="m">§1,000,000</div><div class="mute sm">Mayor</div></div><div class="mm" id="mood" title="Mood"></div></div>
   </div>
   <div class="sec" style="flex:1.45">
    <div class="h"><b>Needs</b><span>F1</span></div>
@@ -259,7 +264,7 @@ svg.i{width:17px;height:17px;stroke:currentColor;fill:none;stroke-width:2;stroke
 <div class="annot">
  <div><b>One dock along the bottom</b>Mode tabs, your Sim, the eight needs and the Sims on the lot sit side by side in one window, so needs and visitors are both always visible. The old Live panel made you flip between them. Visitors are heads, as in the original grid, with a small badge for owner (★), roommate (R) and builder (B); hover one and the header shows their name and role.</div>
  <div><b>Needs read like the original</b>Each bar fills out from the centre line: green to the right when the need is met, amber then coral to the left as it drops, as the game's motives run from −100 to +100. Low needs turn their label coral.</div>
- <div><b>You at a glance</b>Portrait ring, name, simoleons and a one-word mood. Clicking it opens your Sim panel (Bio, Skills, Jobs, Relationships), a later stage.</div>
+ <div><b>You at a glance</b>Portrait ring, name and simoleons, with the Sims 1 mood meter beside them: green segments climb from the centre line for a good mood, red ones drop below it for a bad one. Clicking it opens your Sim panel (Bio, Skills, Jobs, Relationships), a later stage.</div>
  <div><b>Camera in one cluster</b>Rotate, zoom, floors, walls, 2D/3D and direct control in a small 3 × 3 grid at the bottom right, with the floor and wall mode written underneath.</div>
  <div><b>Clock and action queue top left</b>The current action has a cyan ring; hovering an action shows its name and a ✕ to cancel it.</div>
  <div><b>Navigation top right</b>Inbox (with unread count), People, friendship web, city map, help and settings, as small icon buttons. The lot's name and head count sit top centre.</div>
@@ -284,6 +289,9 @@ const ppl=[['Dana','Owner','#c98a5a','★'],['Mort','Builder','#6a8ac9','B'],['B
 $('#ppl').innerHTML=ppl.map(([n,r,c,pip],i)=>`<div class="hd" data-i="${i}" style="background:radial-gradient(circle at 50% 42%,${c} 0 34%,transparent 35%),radial-gradient(ellipse at 50% 110%,${c}99 0 45%,transparent 46%),var(--field)">${pip?`<span class="pip">${pip}</span>`:''}</div>`).join('');
 $$('#ppl .hd').forEach(h=>{h.onmouseenter=()=>{const [n,r]=ppl[h.dataset.i];$('#hov').innerHTML='<b>'+n+'</b>'+(r?` <span>· ${r}</span>`:'');$$('#ppl .hd').forEach(x=>x.classList.toggle('sel',x===h))};
  h.onmouseleave=()=>{$('#hov').innerHTML='<b>On this lot</b> · 6';h.classList.remove('sel')}});
+function mood(v){ // -5..5
+ let h='';for(let k=5;k>=1;k--)h+=`<i class="${v>=k?'g':''}"></i>`;h+='<hr>';for(let k=1;k<=5;k++)h+=`<i class="${-v>=k?'r':''}"></i>`;$('#mood').innerHTML=h}
+mood(3);
 $$('#modes span').forEach(t=>t.onclick=()=>$$('#modes span').forEach(x=>x.classList.toggle('on',x===t)));
 function size(s){const [w,h]=s.split('x').map(Number),scr=$('#scr');
  const dockW=Math.min(w-12-118-24, w>=1400?880:760), dockH=w>=1400?132:124;
