@@ -101,9 +101,8 @@ The owner's answers to the first round of questions:
       player setting, with the launcher's light and dark modes to follow.
     - **Translucency** stays available where it helps: windows are 97% opaque over a blurred game by
       default, with a "Translucent windows" setting (80%) and a glass value for HUD pieces and chat.
-    - **Colour space**: the hex values above are sRGB, as seen on a Mac. The game draws colours
-      unconverted, like TSO's own art, so the game's theme stores the same colours in TSO's art space
-      (TSO's cyan is #49A1D3 in the art files) to sit next to it on every screen.
+    - **Colour space**: the hex values above are used as they are. Checked side by side on a Mac, the
+      game shows its colour values the same way the mock-up page does, so no conversion is applied.
 
 ### Open design questions
 
