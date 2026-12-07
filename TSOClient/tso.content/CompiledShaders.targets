@@ -15,7 +15,7 @@
   <Target Name="CheckCompiledShaders" BeforeTargets="Build" Condition="'$(SkipShaderCheck)' != 'true'">
     <ItemGroup>
       <_OpenSOEffectSrc Include="$(_OpenSOContentDir)ContentSrc/Effects/*.fx"
-                        Exclude="$(_OpenSOContentDir)ContentSrc/Effects/*iOS*.fx;$(_OpenSOContentDir)ContentSrc/Effects/LightingCommon.fx" />
+                        Exclude="$(_OpenSOContentDir)ContentSrc/Effects/LightingCommon.fx" />
       <_OpenSOExpectedShader Condition="$(OpenSOShaderSets.Contains('DX'))"
                              Include="@(_OpenSOEffectSrc->'$(_OpenSOContentDir)Content/DX/Effects/%(Filename).xnb')">
         <Set>DX</Set>

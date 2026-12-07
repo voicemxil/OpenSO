@@ -55,7 +55,7 @@ jobs:
           missing=0
           for fx in ContentSrc/Effects/*.fx; do
             b="$(basename "$fx" .fx)"
-            case "$b" in *iOS* | LightingCommon) continue ;; esac
+            case "$b" in LightingCommon) continue ;; esac
             for d in DX OGL; do
               [ -s "Content/$d/Effects/$b.xnb" ] || { echo "::error::missing Content/$d/Effects/$b.xnb"; missing=1; }
             done

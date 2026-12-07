@@ -105,7 +105,6 @@ You can find the content projects for each target in `TSOClient/tso.content/Cont
 
 - TSOClientContent.mgcb: OpenGL content
 - TSOClientContentDX.mgcb: DirectX content
-- TSOClientContentiOS.mgcb: iOS content. Not really used now - makes some changes to shaders for OpenGL ES 2.0 support.
 
 ## CI
 
