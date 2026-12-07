@@ -18,7 +18,7 @@ namespace FSO.Client.Utils
 
         public static readonly string[] Names = { "Battery Saver", "Low", "Medium", "High", "Ultra" };
 
-        private const int FPS_DISPLAY = -1, FPS_UNLIMITED = 0;
+        private const int FPS_DISPLAY = -1;
         // standard upscaler tiers (display or output / input ratio 3.0, 2.0, 1.7, 1.5, 1.3, 1.0)
         private const float ULTRA_PERFORMANCE = 1f / 3.0f, PERFORMANCE = 1f / 2.0f, BALANCED = 1f / 1.7f,
             QUALITY = 1f / 1.5f, ULTRA_QUALITY = 1f / 1.3f, NATIVE = 1f;
@@ -57,16 +57,16 @@ namespace FSO.Client.Utils
             new Values { FrameRateLimit = 60, Output = BALANCED, Temporal = NATIVE, DynamicResolution = true, AA = AA_SMAA,
                 Spatial = SPATIAL_FSR, Sharpen = 0.25f, Shadows = 512, Lighting = 1, Complex = false, Surroundings = 1,
                 CityShadows = false, Bloom = false, AO = false, MotionBlur = 0f },
-            // Medium
-            new Values { FrameRateLimit = 60, Output = QUALITY, Temporal = NATIVE, DynamicResolution = true, AA = AA_SMAA,
-                Spatial = SPATIAL_FSR, Sharpen = 0.2f, Shadows = 1024, Lighting = 2, Complex = false, Surroundings = 2,
+            // Medium: temporal upscale from Quality to the full output, with dynamic resolution holding 60 fps
+            new Values { FrameRateLimit = 60, Output = NATIVE, Temporal = QUALITY, DynamicResolution = true, AA = AA_TEMPORAL,
+                Spatial = SPATIAL_FSR, Sharpen = 0f, Shadows = 1024, Lighting = 2, Complex = false, Surroundings = 2,
                 CityShadows = true, Bloom = false, AO = false, MotionBlur = 0f },
             // High
             new Values { FrameRateLimit = FPS_DISPLAY, Output = NATIVE, Temporal = ULTRA_QUALITY, DynamicResolution = false, AA = AA_TEMPORAL,
                 Spatial = SPATIAL_FSR, Sharpen = 0f, Shadows = 2048, Lighting = 3, Complex = true, Surroundings = 2,
                 CityShadows = true, Bloom = true, AO = false, MotionBlur = 0f },
             // Ultra
-            new Values { FrameRateLimit = FPS_UNLIMITED, Output = NATIVE, Temporal = NATIVE, DynamicResolution = false, AA = AA_TEMPORAL,
+            new Values { FrameRateLimit = FPS_DISPLAY, Output = NATIVE, Temporal = NATIVE, DynamicResolution = false, AA = AA_TEMPORAL,
                 Spatial = SPATIAL_FSR, Sharpen = 0f, Shadows = 2048, Lighting = 3, Complex = true, Surroundings = 2,
                 CityShadows = true, Bloom = true, AO = true, MotionBlur = MOTION_BLUR_3 },
         };
