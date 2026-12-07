@@ -610,6 +610,7 @@ namespace FSO.Client
         protected override void Update(GameTime gameTime)
         {
             PaceFrame();
+            BenchHook.BeginUpdate();
             // wall-clock frame delta (IsFixedTimeStep=false); clamped so a hitch can't step huge
             FSOEnvironment.DeltaTime = System.Math.Min(0.25f, System.Math.Max(1e-5f, (float)gameTime.ElapsedGameTime.TotalSeconds));
             GameThread.UpdateExecuting = true;
@@ -619,6 +620,7 @@ namespace FSO.Client
 
             base.Update(gameTime);
             GameThread.UpdateExecuting = false;
+            BenchHook.EndUpdate();
         }
 
         // Measure the achieved frame period and publish it as FSOEnvironment.RefreshRate; the VM paces
@@ -628,6 +630,7 @@ namespace FSO.Client
 
         protected override void Draw(GameTime gameTime)
         {
+            BenchHook.BeginDraw();
             // macOS native Retina: keep the backbuffer at native pixels = currentWindowPoints * _macDpi.
             // MonoGame reverts PresentationParameters to the window's point size on resize events, so
             // re-assert before the frame binds the backbuffer (SetRenderTarget(null) reads it live).
@@ -653,6 +656,7 @@ namespace FSO.Client
             }
             FSO.Common.Utils.GfxStats.Mark("present+update");
             base.Draw(gameTime);
+            BenchHook.EndDraw();
             FSO.Common.Utils.GfxStats.EndFrame(GraphicsDevice);
 
             if (_frameTimer == null) { _frameTimer = System.Diagnostics.Stopwatch.StartNew(); return; }
