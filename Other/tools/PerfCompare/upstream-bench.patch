@@ -1,0 +1,41 @@
+diff --git a/TSOClient/tso.client/GameController.cs b/TSOClient/tso.client/GameController.cs
+index 2c3939238..613a6392b 100644
+--- a/TSOClient/tso.client/GameController.cs
++++ b/TSOClient/tso.client/GameController.cs
+@@ -145,6 +145,7 @@ namespace FSO.Client
+         /// </summary>
+         public void ShowLogin()
+         {
++            if (BenchHook.Active) { BenchHook.OnLoaded(); return; }
+             InitializeArchive();
+             UpdaterCleanup();
+         }
+diff --git a/TSOClient/tso.client/TSOGame.cs b/TSOClient/tso.client/TSOGame.cs
+index 5a32e4a98..cc5b43608 100644
+--- a/TSOClient/tso.client/TSOGame.cs
++++ b/TSOClient/tso.client/TSOGame.cs
+@@ -510,8 +510,16 @@ namespace FSO.Client
+         /// checking for collisions, gathering input, and playing audio.
+         /// </summary>
+         /// <param name="gameTime">Provides a snapshot of timing values.</param>
++        protected override void Draw(GameTime gameTime)
++        {
++            BenchHook.BeginDraw();
++            base.Draw(gameTime);
++            BenchHook.EndDraw();
++        }
++
+         protected override void Update(GameTime gameTime)
+         {
++            BenchHook.BeginUpdate();
+             GameThread.UpdateExecuting = true;
+             DiscordRpcEngine.Update();
+ 
+@@ -525,6 +533,7 @@ namespace FSO.Client
+ 
+             base.Update(gameTime);
+             GameThread.UpdateExecuting = false;
++            BenchHook.EndUpdate();
+         }
+     }
+ }
