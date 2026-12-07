@@ -572,7 +572,16 @@ namespace FSO.Client
                 GameFacade.EdithFont.AddSize(14, Content.Load<SpriteFont>("Fonts/Trebuchet_14px"));
                 */
 
-                GameFacade.VectorFont = new MSDFFont(Content.Load<FieldFont>("../Fonts/simdialogue"));
+                // Rubik is the UI font. The original dialogue font stays loaded as the fallback for the
+                // characters Rubik does not have (Greek, Vietnamese, Thai, box drawing and other symbols).
+                var dialogueFont = Content.Load<FieldFont>("../Fonts/simdialogue");
+                GameFacade.VectorFont = new MSDFFont(Content.Load<FieldFont>("../Fonts/rubik"));
+                // Chat keeps the original font. One instance serves as both the chat font and the fallback, and
+                // both atlases are created here rather than in the middle of a UI draw.
+                GameFacade.ChatVectorFont = new MSDFFont(dialogueFont);
+                GameFacade.VectorFont.Fallbacks.Add(GameFacade.ChatVectorFont);
+                GameFacade.VectorFont.GetAtlas(GraphicsDevice);
+                GameFacade.ChatVectorFont.GetAtlas(GraphicsDevice);
 
                 GameFacade.EdithVectorFont = new MSDFFont(Content.Load<FieldFont>("../Fonts/trebuchet"));
                 GameFacade.EdithVectorFont.VectorScale = 0.366f;

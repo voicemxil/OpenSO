@@ -68,6 +68,7 @@ namespace FSO.Client.UI.Panels
 
             BodyTextStyle = TextStyle.DefaultLabel.Clone();
             BodyTextStyle.Size = 12;
+            BodyTextStyle.VFont = GameFacade.ChatVectorFont ?? BodyTextStyle.VFont;
             BodyTextStyle.Color = new Color(240, 240, 48);
 
             ShadowStyle = BodyTextStyle.Clone();

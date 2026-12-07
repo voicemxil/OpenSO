@@ -243,7 +243,10 @@ namespace FSO.Client.UI.Screens
             {
                 float tx = contentX + i * 162;
                 _TabBg[i].Position = new Vector2(tx, tabY);
-                _TabLabel[i].Position = new Vector2(tx + 56, tabY + 11);
+                // centre the caption on the tab, whatever the font's widths are
+                _TabLabel[i].Position = new Vector2(tx, tabY);
+                _TabLabel[i].Size = new Vector2(_TabInactive.Width, _TabInactive.Height);
+                _TabLabel[i].Alignment = TextAlignment.Center | TextAlignment.Middle;
             }
 
             Place(FemaleButton,        contentX,       _PY + 78);
