@@ -12,25 +12,37 @@ namespace FSO.Common.Rendering
     /// </summary>
     public sealed class VistaSettings
     {
-        // OpenSO (2026-12-06, tuned on Mac at Ultra Performance): sharper history fetch (0.65 / 0.45 upstream)
-        // against resampling blur at low render scales.
-        public float SigmaMin = 0.35f, HistorySharpness = 0.8f, BlurComp = 0.7f, FramesN0 = 16f;
-        // OpenSO: GammaMin 1.1 (1 upstream), with HullMargin/BoundSpeed below: a slightly looser clip in motion,
-        // so moving foliage keeps more history. Looser than this let faint tree tints linger on the sky.
-        public float DepthTol = 0.04f, NoiseFloor = 0.0055f, GammaMin = 1.1f, GammaSteady = 2.5f;
-        public float GammaStill = 4f, ClipTrustK = 0.6f, ResampleBlur = 0.35f, BlurBudget = 1f;
+        // OpenSO: HistorySharpness 0.55 / BlurComp 0.28 (0.65 / 0.45 upstream), the designer's values for this
+        // game: with ResampleBlur 0.16 the moving history is deeper, and a sharper fetch rings on it.
+        public float SigmaMin = 0.35f, HistorySharpness = 0.55f, BlurComp = 0.28f, FramesN0 = 16f;
+        // OpenSO (designer's values for this game): DepthTol 0.08 (0.04 upstream) for zoom-outs, GammaMin 1.25
+        // (1) and GammaSteady 3 (2.5) so patterned walls and floors stay steady in motion.
+        public float DepthTol = 0.08f, NoiseFloor = 0.0055f, GammaMin = 1.25f, GammaSteady = 3f;
+        // ResampleBlur 0.16 (0.35 upstream): about 4-5 samples of steady moving history instead of 1.5-2.
+        public float GammaStill = 4f, ClipTrustK = 0.6f, ResampleBlur = 0.16f, BlurBudget = 1f;
         // 1.0 upstream. The game's fine surface detail (8-bit sRGB textures, high contrast at small scale)
         // normalises its change score down, so shading changes there were detected too late and left faint
-        // ghosts; 1.25 flushes them sooner.
+        // ghosts; 1.6 flushes them sooner (animated dance-floor tiles at 3x).
         // OpenSO: LockDecay 0.8 (0.9 upstream) releases the thin-feature lock sooner; EdgeSeed 1.5 (1.0)
         // strengthens the edge reconstruction of newly revealed pixels (foliage against the sky).
-        public float ChangeStrength = 1.25f, BiasRate = 0.015f, LockDecay = 0.8f, EdgeSeed = 1.5f;
+        public float ChangeStrength = 1.6f, BiasRate = 0.015f, LockDecay = 0.8f, EdgeSeed = 1.5f;
         // OpenSO: motion bound clamp margin (0.15 upstream) and the speed it reaches full strength (0.5 px/frame).
         public float HullMargin = 0.2f, BoundSpeed = 0.75f;
         // OpenSO: still-surface rule weight on edge pixels that only partly overlapped the nearer surface
         // (real reveals are always full). Lower keeps silhouettes anti-aliased while panning; higher clears
         // the last edge trace sooner.
         public float StillCap = 0.75f;
+        // Host side, not shader constants: the scene's texture mip bias under temporal AA is
+        // max(MipBiasFloor, log2(render / output) * MipBiasScale). See PPXDepthEngine.TAAMipBias.
+        public float MipBiasFloor = -0.25f, MipBiasScale = 1f;
+        // The same floor for reconstructed / remeshed objects, which may take a sharper bias than walls and floors.
+        public float ObjectMipBiasFloor = -0.25f;
+        // LOCAL TUNING (OpenGL only for now): the static splat sigma reached at 2x upscale and beyond, in display
+        // pixels. 0.40 is the literal in vista3.hlsl; lower is sharper at low render scales but needs more frames
+        // to cover every output pixel. Bake the chosen value into both shaders and drop this when settled.
+        public float SigmaUp = 0.35f;
+        // LOCAL TUNING (OpenGL only): 0 switches the designer's static pop-in / pop-out rule off, for A/B.
+        public float PopRule = 1f;
 
         /// <summary>OPENSO_VISTA=off: never use Vista (Cosmic TAA instead), e.g. to compare the two.</summary>
         public static readonly bool Off = string.Equals(Environment.GetEnvironmentVariable("OPENSO_VISTA")?.Trim(), "off", StringComparison.OrdinalIgnoreCase);

@@ -1299,11 +1299,11 @@ namespace FSO.LotView
             // mip bias under TAA. The -2 spec floor assumes anisotropic sampling, which the SM4 object
             // path now uses; if a non-SM4 (trilinear) target ever shows leaf flicker, re-blunt there.
             // (relative to the temporal output: that's the grid detail is reconstructed for)
-            // OpenSO: the standard temporal-upscaler bias (FSR 2/3, DLSS): log2(render / output) - 1, so a
-            // temporal resolve at any ratio (native included) samples one mip sharper than the render grid
-            // and accumulates that detail over the jitter sequence.
-            PPXDepthEngine.TAAMipBias = (taaOn && scale > 0f)
-                ? System.Math.Max(-2f, (float)System.Math.Log(System.Math.Min(1f, scale / outScale), 2.0) - 1f) : 0f;
+            // OpenSO: log2(render / output); PPXDepthEngine.TAAMipBias floors it at -0.75 (Vista's designer, for
+            // this game): -0.58 at Quality, 0 at native. The extra -1 other upscalers add put too much aliasing
+            // into Vista's input.
+            PPXDepthEngine.TAAMipBiasRaw = (taaOn && scale > 0f)
+                ? (float)System.Math.Log(System.Math.Min(1f, scale / outScale), 2.0) : 0f;
 
             PPXDepthEngine.MSAA = msaa;
             PPXDepthEngine.SSAA = scale;
@@ -1455,8 +1455,8 @@ namespace FSO.LotView
             bool vista = cityTaaOn && FSO.Common.Rendering.VistaUpscaler.Supported(gd);
             PPXDepthEngine.TAAHistory.External = vista;
             // mip bias mirrors ChangeAAMode
-            PPXDepthEngine.TAAMipBias = (cityTaaOn && scale > 0f) // standard upscaler bias, see ChangeAAMode
-                ? System.Math.Max(-2f, (float)System.Math.Log(System.Math.Min(1f, scale / outScale), 2.0) - 1f) : 0f;
+            PPXDepthEngine.TAAMipBiasRaw = (cityTaaOn && scale > 0f) // standard upscaler bias, see ChangeAAMode
+                ? (float)System.Math.Log(System.Math.Min(1f, scale / outScale), 2.0) : 0f;
 
             PPXDepthEngine.MSAA = msaa;
             PPXDepthEngine.SSAA = scale;

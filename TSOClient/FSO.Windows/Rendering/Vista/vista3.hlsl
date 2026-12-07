@@ -254,6 +254,7 @@ void PrepCS(uint3 tid : SV_DispatchThreadID, uint3 gid : SV_GroupID, uint lane :
     //    the decaying spatial contrast peak from PrevObs.
     float disocc = 0.0;
     float maxPrevSpd = 0.0;
+    float zPrevFar = 0.0, zPrevNear = 1e30, validSum = 0.0; // function scope: the pop-in rule below reads them
     float prevPeak = 0.0;
     uint  prevScroll = 0u;
     uint  prevMixMem = 0u;
@@ -269,8 +270,6 @@ void PrepCS(uint3 tid : SV_DispatchThreadID, uint3 gid : SV_GroupID, uint lane :
         int2 b = int2(floor(prevGrid));
         float2 f = prevGrid - float2(b);
 
-        float zPrevFar = 0.0;
-        float validSum = 0.0;
         float nearMovingMass = 0.0;
         float speedMismatchMass = 0.0;
         float maxDiffSpd = 0.0;
@@ -291,6 +290,7 @@ void PrepCS(uint3 tid : SV_DispatchThreadID, uint3 gid : SV_GroupID, uint lane :
             float prevSpd = DecodeObsSpeed(po.y);
             validSum += bw;
             zPrevFar = max(zPrevFar, prevZ);
+            zPrevNear = min(zPrevNear, prevZ);
             maxPrevSpd = max(maxPrevSpd, prevSpd);
 
             float nearFrac = smoothstep(0.65 * zTol, 1.5 * zTol, zSelf - prevZ);
@@ -319,7 +319,8 @@ void PrepCS(uint3 tid : SV_DispatchThreadID, uint3 gid : SV_GroupID, uint lane :
             }
             nearMovingMass += bw * nearFrac * moveFrac;
 
-            if (curSpd > 1.5)
+            // OpenSO (Vista designer, moving silhouettes): far static background behind a moving character is not a speed mismatch
+            if (curSpd > 1.5 && prevZ <= zSelf + 1.5 * zTol)
             {
                 float sTol = max(0.9, 0.40 * max(curSpd, prevSpd));
                 float sm = smoothstep(1.35, 2.4, diffSpd / sTol);
@@ -390,6 +391,7 @@ void PrepCS(uint3 tid : SV_DispatchThreadID, uint3 gid : SV_GroupID, uint lane :
     int nbrScrollCount = 0;
     float minHd9 = 1e9;
     float maxHd9 = -1e9;
+    float3 minHd3 = float3(1e9), maxHd3 = float3(-1e9); // per channel, for hue flips at equal luma
     float lfVelTol = max(1.0, 0.35 * curSpd + 0.5 * maxScale);
 
     [loop] for (int dy = -1; dy <= 1; ++dy)
@@ -412,6 +414,11 @@ void PrepCS(uint3 tid : SV_DispatchThreadID, uint3 gid : SV_GroupID, uint lane :
             {
                 minHd9 = min(minHd9, hd.x);
                 maxHd9 = max(maxHd9, hd.x);
+                if (dx == 0 || dy == 0) // centre + cross only, so a tile 3 render pixels wide still qualifies
+                {
+                    minHd3 = min(minHd3, hd.xyz);
+                    maxHd3 = max(maxHd3, hd.xyz);
+                }
                 float dzN = abs(nz - zSelf) / zTol;
                 float dvN = length(nv - vel) / lfVelTol;
                 float sameSurf = exp(-0.5 * (dzN * dzN + dvN * dvN));
@@ -440,6 +447,19 @@ void PrepCS(uint3 tid : SV_DispatchThreadID, uint3 gid : SV_GroupID, uint lane :
                 }
             }
         }
+    }
+
+    // OpenSO (Vista designer): static pop-in (restored cutaway wall, placed object, built door) and static
+    // pop-out (wall cutaway, deleted object, cut window). The whole current 3x3 [zNear, zFar] must be disjoint
+    // from the previous 2x2 [zPrevNear, zPrevFar], so static silhouettes, corners and thin railings never trigger.
+    if (!Reset && validSum >= 0.5 && disocc < 0.99)
+    {
+        float stillPop  = 1.0 - smoothstep(0.25, 1.0, max(curSpd, maxPrevSpd));
+        float popInTol  = DepthTol * zFar + 0.03;
+        float popOutTol = DepthTol * zPrevFar + 0.03;
+        float popIn     = smoothstep(0.85 * popInTol,  1.85 * popInTol,  zPrevNear - zFar);
+        float popOut    = smoothstep(0.85 * popOutTol, 1.85 * popOutTol, zNear - zPrevFar);
+        disocc = max(disocc, stillPop * max(popIn, popOut));
     }
 
     float3 yccMean = yccM1 * (1.0 / 9.0);
@@ -659,7 +679,13 @@ void PrepCS(uint3 tid : SV_DispatchThreadID, uint3 gid : SV_GroupID, uint lane :
     float matchChg = smoothstep(0.050 * lumaScale, 0.145 * lumaScale, matchGap - 1.4 * matchPeak) * matchSpdGate * ChangeStrength;
     float globalFlash = smoothstep(0.10, 0.24, commonGapAll - 1.4 * crossMinPeak) * matchSpdGate * ChangeStrength;
     float edgeFlash = max(max(globalFlash, matchChg), layerFlash) * ChangeStrength;
-    float lightChg = max(smoothLightChg, edgeFlash);
+    // OpenSO (Vista designer's patch for this game): all nine taps stepping the same way is a lighting change (lamp, day/night) even on
+    // high-contrast texture; static texture aliasing is bipolar (minHd9 < 0 < maxHd9) and never passes.
+    float3 u3 = max(float3(0.0), max(minHd3, -maxHd3));
+    float sameSign3 = max(u3.x, 0.85 * max(u3.y, u3.z)); // luma, or either chroma channel (grey <-> red tiles)
+    float uniformStep = smoothstep(0.030 * lumaScale, 0.095 * lumaScale, sameSign3) *
+                        coplanarSupport * matchSpdGate * ChangeStrength;
+    float lightChg = max(max(smoothLightChg, edgeFlash), uniformStep);
 
     // Coplanar planar-quad structural-correlation texture-motion detector (scrolling LED
     // tickers, animated billboards, spinning TVs without motion vectors):
@@ -673,7 +699,9 @@ void PrepCS(uint3 tid : SV_DispatchThreadID, uint3 gid : SV_GroupID, uint lane :
     //   preventing frame-1 aliasing deadlocks on perforated walls/speculars); once armed
     //   (4-bit scrollMem latch in PrevObs.y), continues tracking every frame without smearing.
     float scrollChg = 0.0;
-    uint nextScroll = prevScroll > 0u ? (prevScroll - 1u) : 0u;
+    // OpenSO (Vista designer's patch for this game): scrollMem is off (false triggers on oblique patterned walls, and a third of
+    // Prep's cost). Restore the decay below and drop the 'false &&' to bring it back.
+    uint nextScroll = 0u; // prevScroll > 0u ? (prevScroll - 1u) : 0u;
     float dCurvX = abs(0.5 * (PrepZ[center - 1] + PrepZ[center + 1]) - zSelf);
     float dCurvY = abs(0.5 * (PrepZ[center - 12] + PrepZ[center + 12]) - zSelf);
     float flatTol = 0.006 * zSelf + 0.008;
@@ -706,7 +734,7 @@ void PrepCS(uint3 tid : SV_DispatchThreadID, uint3 gid : SV_GroupID, uint lane :
     float bestPair = max(min(posTaps3.x, negTaps3.x), max(min(posTaps3.y, negTaps3.y), min(posTaps3.z, negTaps3.z)));
     float bestTotal = max(posTaps3.x + negTaps3.x, max(posTaps3.y + negTaps3.y, posTaps3.z + negTaps3.z));
     bool tapCond = screenConfirmed ? (bestTotal >= 1.5) : (bestPair >= 1.5 && bestTotal >= 4.5);
-    [branch] if (!Reset && translucent < 0.05 && disocc < 0.35 && maxSpd3 < 0.25 && screenGeoOk && tapCond)
+    [branch] if (false && !Reset && translucent < 0.05 && disocc < 0.35 && maxSpd3 < 0.25 && screenGeoOk && tapCond)
     {
         float invN = rcp(coplanarCount);
         float avgHMass = sumHMass * invN;
@@ -1095,7 +1123,8 @@ void PrepCS(uint3 tid : SV_DispatchThreadID, uint3 gid : SV_GroupID, uint lane :
     //     5x5 bipolar density + low Lag-1 autocorrelation separate stochastic RT noise from
     //     panning neon tubes, LED tickers, raindrops, and clean edges.
     float motionNoise = 0.0;
-    [branch] if (!Reset && curSpd >= 0.25 && disocc < 0.45 && translucent <= 0.005 && (maxHd9 - minHd9) > 0.030)
+    // OpenSO (Vista designer's patch for this game): the motion-noise estimator is off.
+    [branch] if (false && !Reset && curSpd >= 0.25 && disocc < 0.45 && translucent <= 0.005 && (maxHd9 - minHd9) > 0.030)
     {
         float3 hdSum = 0.0, hdSq = 0.0;
         float mnN = 0.0;
@@ -1483,36 +1512,9 @@ void ResolveCS(uint3 tid : SV_DispatchThreadID, uint3 gid : SV_GroupID, uint lan
     float4 evidBil = lerp(lerp(ev00, ev10, f2.x), lerp(ev01, ev11, f2.x), f2.y);
     // Preserve 1-render-px-wide disocclusion wakes (e.g., 2 px/frame walking silhouettes
     // at 2x Perf) and sharp scroll/flash boundaries without bilinearly diluting them in half.
-    float disocc = max(evidBil.x, evCenter.x);
-    float gapCorr = evidBil.y;
-    float sdColor = max(sd.x, length(sd.yz) * 0.85);
-    float contrastPeak = max(sdColor, max(evCenter.z, evidBil.z));
-
-    // Decode reactive translucency smoothly (bilinear + center, no 6x6 max halo at 3x UP).
-    // For staticMix, preserve center-cell sky-backed wires/fences, and guard bilinear
-    // neighbor dilation by depth so a solid foreground highway sign NEVER inherits
-    // staticMix from a thin gantry truss, crane leg, or bridge pier crossing behind it.
-    float translucentRaw = saturate(max(-evidBil.w, -evCenter.w * 0.75));
-    // At high upscale ratios (2x..3x), keep ~1-2 frames of temporal smoothing on reactive
-    // particles/motes so coarse jitter doesn't make glowing orbs jump wildly every frame.
-    float translucent = translucentRaw * lerp(0.92, 0.55, saturate((maxScale - 1.0) * 0.5));
     float zOwn = azCenter.w;
     float zTolOwn = DepthTol * zOwn + 0.03;
-    float sm00 = (z00 <= zOwn + zTolOwn) ? max(0.0, ev00.w) : 0.0;
-    float sm10 = (z10 <= zOwn + zTolOwn) ? max(0.0, ev10.w) : 0.0;
-    float sm01 = (z01 <= zOwn + zTolOwn) ? max(0.0, ev01.w) : 0.0;
-    float sm11 = (z11 <= zOwn + zTolOwn) ? max(0.0, ev11.w) : 0.0;
-    float smBil = lerp(lerp(sm00, sm10, f2.x), lerp(sm01, sm11, f2.x), f2.y);
-    float staticMix = translucentRaw > 0.005 ? 0.0 : saturate(max(evCenter.w, smBil));
-
-    // 2x2 sign coherence of gapCorr: ~1.0 on coherent lighting/reflection/screen shifts,
-    // ~0.0 on jitter-phase flips across static 1-px windows, speculars, text & wires.
-    float gapSumSigned = ev00.y + ev10.y + ev01.y + ev11.y;
-    float gapSumAbs = abs(ev00.y) + abs(ev10.y) + abs(ev01.y) + abs(ev11.y);
-    float signCoh = smoothstep(0.20, 0.70, abs(gapSumSigned) / max(gapSumAbs, 1e-4));
-
-    // Velocity selection: bilinear on smooth surfaces; tight 2x2 foreground dilation on
-    // depth edges (no 3x3 over-dilation or invalid half-velocity lerp on moving silhouettes).
+    float splitZ2 = sqrt(zNear2 * zFar2);
     bool depthEdge2x2 = (zFar2 - zNear2) > DepthTol * zNear2 + 0.02;
     bool solidTrailingEdge = false;
     float2 velocity = velBilinear;
@@ -1531,7 +1533,6 @@ void ResolveCS(uint3 tid : SV_DispatchThreadID, uint3 gid : SV_GroupID, uint lan
         float ownGapPx = length(relVel);
         float2 dFromNear = (grid - float2(qNear2)) * scale;
         float nearDistPx = length(dFromNear);
-        float splitZ2 = sqrt(zNear2 * zFar2);
         int nNear2 = int(z00 < splitZ2) + int(z10 < splitZ2) + int(z01 < splitZ2) + int(z11 < splitZ2);
         bool isBgCell = (zOwn - zN) > DepthTol * zN + 0.02;
         // On solid moving silhouettes (nNear2 >= 2, e.g. walking pedestrians), never drag
@@ -1544,6 +1545,58 @@ void ResolveCS(uint3 tid : SV_DispatchThreadID, uint3 gid : SV_GroupID, uint lan
             velocity = velOwn;
         }
     }
+    // OpenSO (Vista designer, moving silhouettes): across a depth edge, which side a display pixel is on comes
+    // from the bilinear foreground coverage (sub-cell), not from its render cell's single sample, and both
+    // disocclusion and the gap evidence are taken only from cells on that side. This stops revealed background
+    // stripping the foreground edge's history, in a strip that moved with the jitter (worst at 3x).
+    float disocc  = max(evidBil.x, evCenter.x);
+    float gapCorr = evidBil.y;
+    bool onFgEdge = false;
+    if (depthEdge2x2)
+    {
+        float fg00 = float(z00 < splitZ2), fg10 = float(z10 < splitZ2);
+        float fg01 = float(z01 < splitZ2), fg11 = float(z11 < splitZ2);
+        float fgCov = lerp(lerp(fg00, fg10, f2.x), lerp(fg01, fg11, f2.x), f2.y);
+        onFgEdge = !solidTrailingEdge && (fgCov >= 0.45);
+        float zRef    = onFgEdge ? zNear2 : zFar2;
+        float zTolRef = DepthTol * zRef + 0.03;
+        float w00 = (1.0 - f2.x) * (1.0 - f2.y) * float(abs(z00 - zRef) <= zTolRef);
+        float w10 = f2.x         * (1.0 - f2.y) * float(abs(z10 - zRef) <= zTolRef);
+        float w01 = (1.0 - f2.x) * f2.y         * float(abs(z01 - zRef) <= zTolRef);
+        float w11 = f2.x         * f2.y         * float(abs(z11 - zRef) <= zTolRef);
+        float wSum = w00 + w10 + w01 + w11;
+        bool centerMatchesRef = abs(zOwn - zRef) <= zTolRef;
+        float dBil = wSum > 1e-4 ? (w00 * ev00.x + w10 * ev10.x + w01 * ev01.x + w11 * ev11.x) / wSum : (centerMatchesRef ? evCenter.x : 0.0);
+        float gBil = wSum > 1e-4 ? (w00 * ev00.y + w10 * ev10.y + w01 * ev01.y + w11 * ev11.y) / wSum : (centerMatchesRef ? evCenter.y : 0.0);
+        disocc  = centerMatchesRef ? max(dBil, evCenter.x) : dBil;
+        gapCorr = gBil;
+    }
+    float sdColor = max(sd.x, length(sd.yz) * 0.85);
+    float contrastPeak = max(sdColor, max(evCenter.z, evidBil.z));
+
+    // Decode reactive translucency smoothly (bilinear + center, no 6x6 max halo at 3x UP).
+    // For staticMix, preserve center-cell sky-backed wires/fences, and guard bilinear
+    // neighbor dilation by depth so a solid foreground highway sign NEVER inherits
+    // staticMix from a thin gantry truss, crane leg, or bridge pier crossing behind it.
+    float translucentRaw = saturate(max(-evidBil.w, -evCenter.w * 0.75));
+    // At high upscale ratios (2x..3x), keep ~1-2 frames of temporal smoothing on reactive
+    // particles/motes so coarse jitter doesn't make glowing orbs jump wildly every frame.
+    float translucent = translucentRaw * lerp(0.92, 0.55, saturate((maxScale - 1.0) * 0.5));
+    float sm00 = (z00 <= zOwn + zTolOwn) ? max(0.0, ev00.w) : 0.0;
+    float sm10 = (z10 <= zOwn + zTolOwn) ? max(0.0, ev10.w) : 0.0;
+    float sm01 = (z01 <= zOwn + zTolOwn) ? max(0.0, ev01.w) : 0.0;
+    float sm11 = (z11 <= zOwn + zTolOwn) ? max(0.0, ev11.w) : 0.0;
+    float smBil = lerp(lerp(sm00, sm10, f2.x), lerp(sm01, sm11, f2.x), f2.y);
+    float staticMix = translucentRaw > 0.005 ? 0.0 : saturate(max(evCenter.w, smBil));
+
+    // 2x2 sign coherence of gapCorr: ~1.0 on coherent lighting/reflection/screen shifts,
+    // ~0.0 on jitter-phase flips across static 1-px windows, speculars, text & wires.
+    float gapSumSigned = ev00.y + ev10.y + ev01.y + ev11.y;
+    float gapSumAbs = abs(ev00.y) + abs(ev10.y) + abs(ev01.y) + abs(ev11.y);
+    float signCoh = smoothstep(0.20, 0.70, abs(gapSumSigned) / max(gapSumAbs, 1e-4));
+
+    // Velocity selection: bilinear on smooth surfaces; tight 2x2 foreground dilation on
+    // depth edges (no 3x3 over-dilation or invalid half-velocity lerp on moving silhouettes).
     float speedPx = length(velocity);
     // Disjoint decode of Evidence.w: +staticMix when stationary (speed < 0.20),
     // +motionNoise when moving (speed >= 0.25), -translucent for reactive masks.
@@ -1565,8 +1618,8 @@ void ResolveCS(uint3 tid : SV_DispatchThreadID, uint3 gid : SV_GroupID, uint lan
     // -----------------------------------------------------------------------
     // 2) Separable narrow jittered splat (6 exp() ops instead of 9; 4x4 Lanczos-2
     //    is evaluated lazily in Section 4 only for fresh/immature pixels).
-    float sigmaBase = lerp(SigmaMin, max(SigmaMin, 0.40), saturate(maxScale - 1.0));
-    float sigmaMove = max(sigmaBase, 0.24 * maxScale);
+    float sigmaBase = lerp(SigmaMin, max(SigmaMin, 0.35), saturate(maxScale - 1.0)); // OpenSO: 0.40 upstream; sharper static detail at low render scales
+    float sigmaMove = max(sigmaBase, 0.32 * maxScale); // OpenSO (designer's patch): 0.24, wider for moving-edge AA
     float sigmaSplat = lerp(sigmaBase, sigmaMove, saturate(speedPx / 1.0));
     float inv2Sig2 = -0.5 / (sigmaSplat * sigmaSplat);
     float3 sxD = mxD * scale.x;
@@ -1651,6 +1704,15 @@ void ResolveCS(uint3 tid : SV_DispatchThreadID, uint3 gid : SV_GroupID, uint lan
             }
             float changeScore = rawChange * ChangeStrength;
             float sustainedChg = rawSustained * ChangeStrength;
+            // OpenSO (Vista designer): on a moving foreground depth silhouette (already protected by geometric
+            // disocc), binary render samples against anti-aliased history leave a residual that activeBias cannot
+            // track in motion; damp the change score so it neither flushes the edge nor collapses the clip gamma.
+            if (onFgEdge && speedPx > 0.01)
+            {
+                float edgeDamp = smoothstep(0.01, 0.15, speedPx) * (1.0 - disocc);
+                changeScore  *= lerp(1.0, 0.25, edgeDamp);
+                sustainedChg *= lerp(1.0, 0.25, edgeDamp);
+            }
 
             // Learn jitter-bias baseline cleanly so high-contrast static barcodes, text charts
             // & specular lattices never deadlock, while hard cuts (changeScore > 2.6) pause learning.
@@ -1732,7 +1794,8 @@ void ResolveCS(uint3 tid : SV_DispatchThreadID, uint3 gid : SV_GroupID, uint lan
             // Only bound overshoot on unsteady moving surfaces or strong coherent lighting
             // shifts (keeps steady stationary barcodes, HDR edges & pipes free from dithering;
             // relaxed on incoherent stochastic RT noise so single-frame noise never clips history).
-            float boundWeight = max(saturate(speedPx / BoundSpeed) * saturate(1.0 - 1.5 * steady) * (1.0 - noiseIncoh),
+            // OpenSO (Vista designer's patch for this game): the signCoh gate, so incoherent aliasing in camera motion is not snapped to the hull
+            float boundWeight = max(saturate(speedPx / BoundSpeed) * saturate(1.0 - 1.5 * steady) * smoothstep(0.25, 0.70, signCoh) * (1.0 - noiseIncoh),
                                     smoothstep(0.85, 1.85, changeScore) * smoothstep(0.55, 0.85, signCoh));
             if (boundWeight > 0.01)
             {
@@ -1760,10 +1823,12 @@ void ResolveCS(uint3 tid : SV_DispatchThreadID, uint3 gid : SV_GroupID, uint lan
             // non-rigid/shearing object motion (swaying grass blades, wind-blown leaves,
             // moving character limbs) boosts stepBlur so multi-frame Catmull-Rom shear never
             // ghosts, with zero impact on stationary detail (fracOff == 0) or rigid pans!
-            float shearBoost = lerp(1.0, 3.6, smoothstep(0.04, 0.45, velShear));
+            // OpenSO (Vista designer's patch for this game): 0.04..0.45, so rigid zoom / orbit velocity gradients keep their history
+            // (moving silhouettes): no shear boost across a depth edge, where the velocity gap is two surfaces, not shear
+            float shearBoost = depthEdge2x2 ? 1.0 : lerp(1.0, 2.5, smoothstep(0.35, 1.50, velShear));
             float stepBlur = (fracOff.x * (1.0 - fracOff.x) + fracOff.y * (1.0 - fracOff.y)) * ResampleBlur * shearBoost;
             float blur = hStat.x + stepBlur;
-            float budget = BlurBudget * lerp(1.0, area, steady) * lerp(1.0, 14.0, motionNoise);
+            float budget = BlurBudget * lerp(1.0, area * maxScale, steady) * lerp(1.0, 14.0, motionNoise);
             float blurTrust = exp(-blur / max(budget, 1e-4));
 
             float geoTrust = 1.0 - disocc;

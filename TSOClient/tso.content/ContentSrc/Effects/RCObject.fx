@@ -35,7 +35,7 @@ sampler AnisoSampler = sampler_state {
 	MinFilter = Anisotropic;
 	AddressU = Clamp;
 	AddressV = Clamp;
-	MaxAnisotropy = 4;
+	MaxAnisotropy = 8;
 };
 
 texture MaskTex;
