@@ -1043,11 +1043,17 @@ namespace FSO.Client.UI.Panels
             //handling smooth scaled zoom
             var camType = World.State.Cameras.ActiveType;
             Touch._3D = camType != LotView.Utils.Camera.CameraControllerType._2D;
-            Touch.MinZoom = Touch._3D ? -0.75f : 0.25f;
+            // Below -0.25 the 3D zoom is the pull-out-to-the-city gesture: it springs back unless pulled
+            // past -0.65, which switches to the city. Screens with no city (sandbox) stop at -0.25.
+            Touch.MinZoom = Touch._3D ? (CanZoomToCity ? -0.75f : MinLotZoom3D) : 0.25f;
             Touch.MaxZoom = 2;
 
             Touch.DisableScroll = camType == CameraControllerType.Direct || camType == CameraControllerType.FirstPerson;
         }
+
+        private const float MinLotZoom3D = -0.25f;
+        /// <summary>Whether zooming out past the lot leads anywhere (false in sandbox mode).</summary>
+        private bool CanZoomToCity => UIScreen.Current is Screens.CoreGameScreen;
 
         private WorldZoom LastZoom;
         public override void Update(UpdateState state)
@@ -1066,7 +1072,13 @@ namespace FSO.Client.UI.Panels
             {
                 if (World.BackbufferScale != 1) World.BackbufferScale = 1;
                 var s3d = World.State.Cameras.Camera3D; //((WorldStateRC)World.State);
-                if (TargetZoom < -0.65f)
+                if (!CanZoomToCity)
+                {
+                    // No city to pull out to. Without this the spring below fights the input, and passing
+                    // -0.65 snapped the zoom back in: rubber-banding for as long as the player zoomed out.
+                    if (TargetZoom < MinLotZoom3D) TargetZoom = MinLotZoom3D;
+                }
+                else if (TargetZoom < -0.65f)
                 {
                     //switch to city
                     (UIScreen.Current as Screens.CoreGameScreen)?.ZoomToCity();
