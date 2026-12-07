@@ -267,9 +267,8 @@ technique Draw
 	}
 }
 
-// ---------------------------------------------------------------------------- DrawWithVelocity
-// Same as Draw, plus velocity and normal outputs (see VelocityCommon.fxh). Pass layout matches Draw
-// so the PassOffset/DirPassOffset selection still works.
+// ---------------------------------------------------------------------------- Velocity vertex shaders
+// Same as Draw's vertex shader, plus velocity and normal outputs (see VelocityCommon.fxh), consumed by the Prepass techniques.
 struct VertexOutV
 {
 	VertexOut base;
@@ -289,50 +288,6 @@ VertexOutV rcVertexV(float4 position, float2 texCoord, float3 normal, float4x4 w
 VertexOutV vsRCV(VertexIn v)
 {
 	return rcVertexV(v.position, v.texCoord, v.normal, World, PreviousWorld);
-}
-
-VelocityPSOutput psRCV(VertexOutV v)
-{
-	VelocityPSOutput o;
-	o.color = psRC(v.base);
-	o.velocity = VelocityOut(v.currClip, v.prevClip);
-	o.normal = float4(normalize(v.base.normal), 1);
-	return o;
-}
-
-VelocityPSOutput psDirRCV(VertexOutV v)
-{
-	VelocityPSOutput o;
-	float pctAmbient;
-	o.color = rcDirColor(v.base, pctAmbient);
-	o.velocity = VelocityOut(v.currClip, v.prevClip);
-	o.normal = AmbientNormal(v.base.normal, pctAmbient);
-	return o;
-}
-
-technique DrawWithVelocity
-{
-	pass Pass1
-	{
-#if SM4
-		VertexShader = compile vs_4_0_level_9_3 vsRCV();
-		PixelShader = compile ps_4_0_level_9_3 psRCV();
-#else
-		VertexShader = compile vs_3_0 vsRCV();
-		PixelShader = compile ps_3_0 psRCV();
-#endif;
-	}
-
-	pass PassDirectional
-	{
-#if SM4
-		VertexShader = compile vs_4_0_level_9_3 vsRCV();
-		PixelShader = compile ps_4_0_level_9_3 psDirRCV();
-#else
-		VertexShader = compile vs_3_0 vsRCV();
-		PixelShader = compile ps_3_0 psDirRCV();
-#endif;
-	}
 }
 
 // ---------------------------------------------------------------------------- Instanced draws
@@ -402,31 +357,6 @@ VertexOutV vsRCInstancedV(VertexInInstancedV v)
 	return rcVertexV(v.position, v.texCoord, v.normal, instWorld, instPrevWorld);
 }
 
-technique DrawInstancedWithVelocity
-{
-	pass Pass1
-	{
-#if SM4
-		VertexShader = compile vs_4_0_level_9_3 vsRCInstancedV();
-		PixelShader = compile ps_4_0_level_9_3 psRCV();
-#else
-		VertexShader = compile vs_3_0 vsRCInstancedV();
-		PixelShader = compile ps_3_0 psRCV();
-#endif;
-	}
-
-	pass PassDirectional
-	{
-#if SM4
-		VertexShader = compile vs_4_0_level_9_3 vsRCInstancedV();
-		PixelShader = compile ps_4_0_level_9_3 psDirRCV();
-#else
-		VertexShader = compile vs_3_0 vsRCInstancedV();
-		PixelShader = compile ps_3_0 psDirRCV();
-#endif;
-	}
-}
-
 technique DepthClear
 {
 	pass Pass1
@@ -462,31 +392,6 @@ technique DisabledDraw
 #else
 		VertexShader = compile vs_3_0 vsRC();
 		PixelShader = compile ps_3_0 psDisabledRC();
-#endif;
-	}
-}
-
-// Greyed-out objects drawn while the velocity targets are bound.
-VelocityPSOutput psDisabledRCV(VertexOutV v)
-{
-	VelocityPSOutput o;
-	float4 color = psDisabledRC(v.base);
-	o.color = color;
-	o.velocity = VelocityOut(v.currClip, v.prevClip);
-	o.normal = float4(normalize(v.base.normal), 1);
-	return o;
-}
-
-technique DisabledDrawWithVelocity
-{
-	pass Pass1
-	{
-#if SM4
-		VertexShader = compile vs_4_0_level_9_3 vsRCV();
-		PixelShader = compile ps_4_0_level_9_3 psDisabledRCV();
-#else
-		VertexShader = compile vs_3_0 vsRCV();
-		PixelShader = compile ps_3_0 psDisabledRCV();
 #endif;
 	}
 }
@@ -536,30 +441,6 @@ WallVertexOutV vsWallRCV(WallVertexIn v)
     result.currClip = result.base.position;
     result.prevClip = mul(result.base.modelPos, PreviousViewProjection);
     return result;
-}
-
-VelocityPSOutput psWallRCV(WallVertexOutV v)
-{
-    VelocityPSOutput o;
-    o.color = psWallRC(v.base);
-    o.velocity = VelocityOut(v.currClip, v.prevClip);
-    // Walls are planar, so a derivative-reconstructed face normal is safe here.
-    o.normal = float4(normalize(cross(ddy(v.base.modelPos.xyz), ddx(v.base.modelPos.xyz))), 1);
-    return o;
-}
-
-technique WallDrawWithVelocity
-{
-    pass Pass1
-    {
-#if SM4
-        VertexShader = compile vs_4_0_level_9_3 vsWallRCV();
-        PixelShader = compile ps_4_0_level_9_3 psWallRCV();
-#else
-        VertexShader = compile vs_3_0 vsWallRCV();
-        PixelShader = compile ps_3_0 psWallRCV();
-#endif;
-    }
 }
 
 technique LMapDraw

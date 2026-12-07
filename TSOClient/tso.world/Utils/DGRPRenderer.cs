@@ -47,13 +47,6 @@ namespace FSO.LotView.Utils
         /// <summary>Level of detail for the next Draw3D (see MeshLod). 0 = full detail.</summary>
         public int Lod;
 
-        // Hint set by a caller that already knows whether the velocity MRT is bound for a whole batch of
-        // Draw3D calls (see WorldEntities.DrawObjectsBatched), so Draw3D doesn't have to call
-        // GraphicsDevice.GetRenderTargets() (a fresh array allocation) for every single object. Null means
-        // "unknown" - callers that don't set this (lot thumbnail render, 2D platform, subworld direct
-        // draws) fall back to the original per-call device query, so their behavior is unchanged.
-        public static bool? VelocityHint;
-
         public DGRPRenderer(DGRP group, OBJD source)
         {
             this.DrawGroup = group;
@@ -323,16 +316,10 @@ namespace FSO.LotView.Utils
             effect.PreviousWorld = PreviousWorld;
             effect.Level = (float)(Level - 0.999f);
             var advDir = WorldConfig.Current.Directional && WorldConfig.Current.AdvancedLighting;
-            // Pick the velocity-writing draw technique when MRT1 is bound (the caller in WorldEntities.Draw
-            // sets this up around the object loop). DGRPRenderer flips between several techniques mid-draw
-            // (DepthClear, Disabled, Draw) so this needs to be the value used wherever the *visible* color
-            // pass goes — DepthClear / Disabled stays on their dedicated techniques (no velocity for those).
-            // Guard on an actually-bound MRT (>1 target), not just an allocated velocity target: single-target
-            // passes like the lot-thumbnail render (WorldPlatform3D.GetLotThumb) bind only their own target,
-            // and writing the velocity/normal outputs into unbound slots corrupts the visible color (black bg
-            // + noise) on level_9_3. The normal scene pass always has the MRT bound, so it's unaffected.
-            // Use VelocityHint when the caller has provided one (avoids a GetRenderTargets() alloc per
-            // object in the hot batched-draw loop); otherwise fall back to querying the device directly.
+            // The velocity/normal output lives in the separate single-sampled prepass (PPXDepthEngine.InPrepass),
+            // which uses the Prepass technique; the colour pass always uses Draw. DGRPRenderer flips between
+            // several techniques mid-draw (DepthClear, Disabled, Draw): this is the one used wherever the
+            // *visible* geometry goes, DepthClear / Disabled stay on their dedicated techniques.
             var drawTech = FSO.Common.Utils.PPXDepthEngine.InPrepass
                 ? RCObjectTechniques.Prepass
                 : RCObjectTechniques.Draw;

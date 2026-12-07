@@ -44,12 +44,6 @@ namespace FSO.LotView.Effects
             }
         }
 
-        /// <summary>False when the loaded effect file predates a technique the enum lists.</summary>
-        public bool HasTechnique(int type)
-        {
-            return IndexedTechniques[type] != null;
-        }
-
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public void SetTechnique(int type)
         {

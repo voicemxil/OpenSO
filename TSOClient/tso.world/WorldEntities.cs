@@ -300,12 +300,6 @@ namespace FSO.LotView
 
         private static void DrawObjectsBatched(GraphicsDevice gd, WorldState state, IList<ObjectComponent> objs, bool useVelocity)
         {
-            // Let DGRPRenderer.Draw3D know whether the velocity MRT is bound for this whole batch, so it
-            // doesn't have to call GetRenderTargets() (a fresh array alloc) once per object - the caller
-            // above already knows the answer for the whole loop. Save/restore (not just null on exit) in
-            // case a future reentrant draw (e.g. a subworld/portal) nests another DrawObjectsBatched call.
-            var prevHint = DGRPRenderer.VelocityHint;
-            DGRPRenderer.VelocityHint = useVelocity;
             bool ownsScratch = false;
             try
             {
@@ -399,7 +393,6 @@ namespace FSO.LotView
             finally
             {
                 if (ownsScratch) _BatchActive = false;
-                DGRPRenderer.VelocityHint = prevHint;
             }
         }
     }

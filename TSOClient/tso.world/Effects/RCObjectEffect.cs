@@ -13,8 +13,8 @@ namespace FSO.LotView.Effects
 
         private EffectParameter pWorld;
         private EffectParameter pViewProjection;
-        // Velocity (motion vectors) params. Null until the shader is rebuilt with these uniforms — kept
-        // null-safe so the existing RCObject.xnb still loads while the shader extension is staged.
+        // Velocity (motion vectors) params. Null-safe: a uniform the shader does not declare (JitterNDC is not in
+        // RCObject.fx) or that the compiler strips as unused comes back null from Parameters[].
         private EffectParameter pPreviousWorld;
         private EffectParameter pPreviousViewProjection;
         private EffectParameter pJitterNDC;
@@ -139,10 +139,10 @@ namespace FSO.LotView.Effects
             base.PrepareParams();
             pWorld = Parameters["World"];
             pViewProjection = Parameters["ViewProjection"];
-            pPreviousWorld = Parameters["PreviousWorld"];                     //null if shader not yet extended
-            pPreviousViewProjection = Parameters["PreviousViewProjection"];  //null if shader not yet extended
-            pJitterNDC = Parameters["JitterNDC"];                            //null if shader not yet extended
-            pMipBias = Parameters["MipBias"];                                //null if shader not yet extended
+            pPreviousWorld = Parameters["PreviousWorld"];                     //null if the shader lacks / strips it
+            pPreviousViewProjection = Parameters["PreviousViewProjection"];  //null if the shader lacks / strips it
+            pJitterNDC = Parameters["JitterNDC"];                            //null if the shader lacks / strips it
+            pMipBias = Parameters["MipBias"];                                //null if the shader lacks / strips it
 
             pObjectID = Parameters["ObjectID"];
             pUVScale = Parameters["UVScale"];
@@ -168,11 +168,7 @@ namespace FSO.LotView.Effects
         WallDraw,
         WallLMap,
         LMapDraw,
-        DrawWithVelocity, //writes color to MRT0 + screen-space velocity to MRT1 (motion blur / TAA)
-        WallDrawWithVelocity, //walls with velocity output for motion blur / TAA
         DrawInstanced, //GPU-instanced variant of Draw - per-instance World read from stream-1 vertex data
-        DrawInstancedWithVelocity, //GPU-instanced variant of DrawWithVelocity
-        DisabledDrawWithVelocity, //DisabledDraw for use while the velocity targets are bound
         // Velocity + normal only, for the single-sampled prepass (see PPXDepthEngine.BeginPrepass)
         Prepass,
         PrepassInstanced,

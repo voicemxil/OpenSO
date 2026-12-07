@@ -466,10 +466,10 @@ technique HeadObject
 	}
 }
 
-// ---------------------------------------------------------------------------- DrawWithVelocity
-// Velocity-writing techniques: the stock shaders above plus velocity and normal outputs (see
-// VelocityCommon.fxh). Must stay last and in this order — WorldEntities.DrawAvatars selects them by
-// literal technique index (originals keep 0..6).
+// ---------------------------------------------------------------------------- Velocity vertex shaders
+// Velocity/normal outputs (see VelocityCommon.fxh) are produced by the Prepass techniques below, which are
+// selected by name. The original techniques above keep indices 0..6: those ARE selected by literal index
+// (WorldEntities.DrawAvatars, Avatar.cs, UISim), so new techniques must not be inserted before them.
 struct VitaVertexOutV
 {
     VitaVertexOut base;
@@ -488,108 +488,6 @@ VitaVertexOutV vsVitaboyV(VitaVertexIn v)
     return result;
 }
 
-VelocityPSOutput vitaboyVelocityOut(VitaVertexOutV v, float4 color, float ambientFraction)
-{
-    // Fringe texels (alpha~0) must not stamp velocity or depth: the colour blend leaves them
-    // invisible, but the velocity write is opaque.
-    if (color.a < 0.01) discard;
-    VelocityPSOutput o;
-    o.color = color;
-    o.velocity = VelocityOut(v.currClip, v.prevClip);
-    o.normal = AmbientNormal(v.base.normal, ambientFraction);
-    return o;
-}
-
-VelocityPSOutput psVitaboyV(VitaVertexOutV v)
-{
-    return vitaboyVelocityOut(v, psVitaboyAdv(v.base), 1);
-}
-
-VelocityPSOutput psVitaboyDirV(VitaVertexOutV v)
-{
-    float pctAmbient;
-    float4 color = vitaboyDirColor(v.base, pctAmbient);
-    return vitaboyVelocityOut(v, color, pctAmbient);
-}
-
-// With advanced lighting off the lightmap is not maintained, so this uses the flat stock shader.
-VelocityPSOutput psVitaboyNoSSAAV(VitaVertexOutV v)
-{
-    return vitaboyVelocityOut(v, psVitaboyNoSSAA(v.base), 1);
-}
-
-technique DrawWithVelocity
-{
-    pass Pass1
-    {
-#if SM4
-        VertexShader = compile vs_4_0 vsVitaboyV();
-        PixelShader = compile ps_4_0 psVitaboyV();
-#else
-        VertexShader = compile vs_3_0 vsVitaboyV();
-        PixelShader = compile ps_3_0 psVitaboyV();
-#endif;
-    }
-}
-
-technique DrawWithVelocityDirection
-{
-    pass Pass1
-    {
-#if SM4
-        VertexShader = compile vs_4_0 vsVitaboyV();
-        PixelShader = compile ps_4_0 psVitaboyDirV();
-#else
-        VertexShader = compile vs_3_0 vsVitaboyV();
-        PixelShader = compile ps_3_0 psVitaboyDirV();
-#endif;
-    }
-}
-
-technique DrawWithVelocityFlat
-{
-    pass Pass1
-    {
-#if SM4
-        VertexShader = compile vs_4_0 vsVitaboyV();
-        PixelShader = compile ps_4_0 psVitaboyNoSSAAV();
-#else
-        VertexShader = compile vs_3_0 vsVitaboyV();
-        PixelShader = compile ps_3_0 psVitaboyNoSSAAV();
-#endif;
-    }
-}
-
-// ---------------------------------------------------------------------------- pass-safe extras
-// Shadows and head objects draw while the velocity targets are bound (between avatars), so they need
-// three outputs too. Appended last: the techniques above are selected by index, these two by name.
-
-// The shadow only darkens colour. Alpha 0 on the other two outputs leaves velocity and normal as
-// they were under the shadow's alpha blend.
-VelocityPSOutput psShadowV(ShadVertexOut v)
-{
-    VelocityPSOutput o;
-    float4 color = psShadow(v);
-    o.color = color;
-    o.velocity = float4(0, 0, 0, 0);
-    o.normal = float4(0, 0, 0, 0);
-    return o;
-}
-
-technique ShadowWithVelocity
-{
-    pass Pass1
-    {
-#if SM4
-        VertexShader = compile vs_4_0 vsShadow();
-        PixelShader = compile ps_4_0 psShadowV();
-#else
-        VertexShader = compile vs_3_0 vsShadow();
-        PixelShader = compile ps_3_0 psShadowV();
-#endif;
-    }
-}
-
 // Head objects get camera motion only: their own previous transform is not tracked.
 VitaVertexOutV vsHeadObjectV(FSOMVertexIn v)
 {
@@ -598,26 +496,6 @@ VitaVertexOutV vsHeadObjectV(FSOMVertexIn v)
     result.currClip = result.base.position;
     result.prevClip = mul(result.base.modelPos, PreviousViewProjection);
     return result;
-}
-
-VelocityPSOutput psHeadObjectV(VitaVertexOutV v)
-{
-    float4 color = psHeadObject(v.base);
-    return vitaboyVelocityOut(v, color, 1);
-}
-
-technique HeadObjectWithVelocity
-{
-    pass Pass1
-    {
-#if SM4
-        VertexShader = compile vs_4_0 vsHeadObjectV();
-        PixelShader = compile ps_4_0 psHeadObjectV();
-#else
-        VertexShader = compile vs_3_0 vsHeadObjectV();
-        PixelShader = compile ps_3_0 psHeadObjectV();
-#endif;
-    }
 }
 
 // ---------------------------------------------------------------------------- Prepass

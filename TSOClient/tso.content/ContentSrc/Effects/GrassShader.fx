@@ -9,7 +9,6 @@ float4x4 World;
 // level_9_1 temp register budget.
 float4x4 ViewProjection;
 float4x4 PreviousViewProjection;
-float4x4 PreviousWorld;
 
 float2 ScreenSize;
 float4 LightGreen;
@@ -820,8 +819,8 @@ void BasePSLMap(GrassPSVTX input, out float4 color:COLOR0)
 	color = DiffuseColor;
 }
 
-// ---------------------------------------------------------------------------- DrawWithVelocity (terrain)
-// The stock 3D terrain shaders plus velocity and normal outputs (see VelocityCommon.fxh).
+// ---------------------------------------------------------------------------- Velocity vertex shader (terrain)
+// The stock 3D terrain vertex shader plus velocity and normal outputs (see VelocityCommon.fxh).
 struct GrassPSVTXv {
     GrassPSVTX base;
     float4 currClip : TEXCOORD4;
@@ -838,29 +837,6 @@ GrassPSVTXv GrassVSv(GrassVTX input)
     output.currClip = output.base.Position;
     output.prevClip = mul(output.base.ModelPos, PreviousViewProjection);
     return output;
-}
-
-VelocityPSOutput GrassVelocityOut(GrassPSVTXv input, float4 color)
-{
-    VelocityPSOutput o;
-    o.color = color;
-    o.velocity = VelocityOut(input.currClip, input.prevClip);
-    o.normal = float4(normalize(input.base.Normal), 1);
-    return o;
-}
-
-VelocityPSOutput BasePS3DV(GrassPSVTXv input)
-{
-    float4 color;
-    BasePS3D(input.base, color);
-    return GrassVelocityOut(input, color);
-}
-
-VelocityPSOutput BladesPS3DV(GrassPSVTXv input)
-{
-    float4 color;
-    BladesPS3D(input.base, color);
-    return GrassVelocityOut(input, color);
 }
 
 technique DrawBase
@@ -1053,115 +1029,6 @@ technique DrawMask
 #endif
 
 	}
-}
-
-// Mirrors DrawBase's pass layout (passes are picked by index); only MainPass3D emits velocity.
-// Velocity techniques are appended so the GrassTechniques enum indices (DrawBase=0..DrawMask=4) stay valid.
-technique DrawBaseWithVelocity
-{
-    pass MainPassSimple
-    {
-#if SM4
-        VertexShader = compile vs_4_0_level_9_1 GrassVS();
-        PixelShader = compile ps_4_0_level_9_3 BasePSSimple();
-#else
-        VertexShader = compile vs_3_0 GrassVS();
-        PixelShader = compile ps_3_0 BasePSSimple();
-#endif;
-    }
-    pass MainPass
-    {
-#if SM4
-        VertexShader = compile vs_4_0_level_9_1 GrassVS();
-        PixelShader = compile ps_4_0_level_9_3 BasePS();
-#else
-        VertexShader = compile vs_3_0 GrassVS();
-        PixelShader = compile ps_3_0 BasePS();
-#endif;
-    }
-    pass MainPass3D
-    {
-#if SM4
-        VertexShader = compile vs_4_0_level_9_1 GrassVSv();
-        PixelShader = compile ps_4_0_level_9_3 BasePS3DV();
-#else
-        VertexShader = compile vs_3_0 GrassVSv();
-        PixelShader = compile ps_3_0 BasePS3DV();
-#endif;
-    }
-    // Parallax passes are the stock ones (no velocity output); present so pass indices match DrawBase.
-#if !SIMPLE
-	pass RoofParallax3D
-	{
-#if SM4
-		VertexShader = compile vs_4_0_level_9_3 GrassParallaxVS();
-		PixelShader = compile ps_4_0_level_9_3 RoofParallaxPS3D();
-#else
-		VertexShader = compile vs_3_0 GrassParallaxVS();
-		PixelShader = compile ps_3_0 RoofParallaxPS3D();
-#endif
-	}
-#endif
-
-#if !SIMPLE
-	pass FloorParallax3D
-	{
-#if SM4
-		VertexShader = compile vs_4_0_level_9_3 GrassParallaxVS();
-		PixelShader = compile ps_4_0_level_9_3 FloorParallaxPS3D();
-#else
-		VertexShader = compile vs_3_0 GrassParallaxVS();
-		PixelShader = compile ps_3_0 FloorParallaxPS3D();
-#endif
-	}
-#endif
-}
-
-// Mirrors DrawBlades' pass layout; only MainBlades3D emits velocity.
-technique DrawBladesWithVelocity
-{
-    pass MainBladesSimple
-    {
-#if SM4
-        VertexShader = compile vs_4_0_level_9_1 GrassVS();
-        PixelShader = compile ps_4_0_level_9_3 BladesPSSimple();
-#else
-        VertexShader = compile vs_3_0 GrassVS();
-        PixelShader = compile ps_3_0 BladesPSSimple();
-#endif;
-    }
-    pass MainBlades
-    {
-#if SM4
-        VertexShader = compile vs_4_0_level_9_3 GrassVS();
-        PixelShader = compile ps_4_0_level_9_3 BladesPS();
-#else
-        VertexShader = compile vs_3_0 GrassVS();
-        PixelShader = compile ps_3_0 BladesPS();
-#endif;
-    }
-    pass MainBlades3D
-    {
-#if SM4
-        VertexShader = compile vs_4_0_level_9_3 GrassVSv();
-        PixelShader = compile ps_4_0_level_9_3 BladesPS3DV();
-#else
-        VertexShader = compile vs_3_0 GrassVSv();
-        PixelShader = compile ps_3_0 BladesPS3DV();
-#endif;
-    }
-#if !SIMPLE
-    pass MainBladesParallax3D
-    {
-#if SM4
-        VertexShader = compile vs_4_0_level_9_3 GrassParallaxVS();
-        PixelShader = compile ps_4_0_level_9_3 BladesParallaxPS3D();
-#else
-        VertexShader = compile vs_3_0 GrassParallaxVS();
-        PixelShader = compile ps_3_0 BladesParallaxPS3D();
-#endif;
-    }
-#endif
 }
 
 // ---------------------------------------------------------------------------- Prepass

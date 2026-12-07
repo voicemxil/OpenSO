@@ -171,10 +171,6 @@ namespace FSO.LotView.Components
                 if (needsFinal)
                 {
                     TryLoadSkyColor(GD, FinalSkyCol);
-                    using (var file = File.OpenRead(Path.Combine(FSOEnvironment.ContentDir, FinalSkyCol)))
-                    {
-                        GradTex = ImageLoader.FromStream(GD, file);
-                    }
                 }
                 else
                 {
@@ -455,7 +451,7 @@ namespace FSO.LotView.Components
             var night = Night((float)tod);
             if (LastSkyPos != time) BuildSkyDome(gd, time, night ? -sunVector : sunVector);
 
-            var color = ocolor - new Vector4(0.35f) * 1.5f + new Vector4(0.35f);
+            var color = (ocolor - new Vector4(0.35f)) * 1.5f + new Vector4(0.35f);
             color.W = 1;
             var wint = Math.Min(1f, weather.WeatherIntensity);
 
