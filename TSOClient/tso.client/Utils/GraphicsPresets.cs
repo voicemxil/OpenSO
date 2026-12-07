@@ -82,14 +82,24 @@ namespace FSO.Client.Utils
 
         /// <summary>
         /// Highest output resolution the presets use on this machine (fraction of the window; 1 = no
-        /// cap). Set once at startup by <see cref="DetectHardware"/> from the GPU and window size.
+        /// cap). Worked out from the GPU and the window's size in real pixels, and kept current as the
+        /// window resizes.
         /// </summary>
         public static float OutputCap { get; private set; } = 1f;
+
+        private static string _gpu;
 
         /// <summary>Work out <see cref="OutputCap"/> from the GPU name and the window's pixel count.</summary>
         public static void DetectHardware(string gpu, int windowPixels)
         {
+            _gpu = gpu;
             OutputCap = CapFor(gpu, windowPixels);
+        }
+
+        /// <summary>The window changed size: redo <see cref="OutputCap"/> for its new pixel count.</summary>
+        public static void SetWindowPixels(int windowPixels)
+        {
+            OutputCap = CapFor(_gpu, windowPixels);
         }
 
         public static float CapFor(string gpu, int windowPixels)

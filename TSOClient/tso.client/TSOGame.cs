@@ -127,6 +127,7 @@ namespace FSO.Client
                 // must be current BEFORE GameResized below rebuilds world targets - Draw's per-frame
                 // update hasn't run yet, so the old size would be baked in until the next resize
                 FSO.Common.Utils.PPXDepthEngine.ForcedBackbufferSize = new Point(width, height);
+                Utils.GraphicsPresets.SetWindowPixels(width * height);
             }
             else if (!fullscreen)
             {
@@ -260,6 +261,7 @@ namespace FSO.Client
                 pp.BackBufferWidth = Math.Max(1, cb.Width) * dpi;
                 pp.BackBufferHeight = Math.Max(1, cb.Height) * dpi;
                 FSO.Common.Utils.PPXDepthEngine.ForcedBackbufferSize = new Point(pp.BackBufferWidth, pp.BackBufferHeight);
+                Utils.GraphicsPresets.SetWindowPixels(pp.BackBufferWidth * pp.BackBufferHeight);
                 uiLayer?.SpriteBatch.ResizeBuffer(pp.BackBufferWidth, pp.BackBufferHeight);
                 if (uiLayer?.CurrentUIScreen != null)
                 {
@@ -294,9 +296,22 @@ namespace FSO.Client
             // worked out once here from the GPU and the window's pixel count
             var gpu = Utils.GraphicsPresets.QueryGPUName(GraphicsDevice);
             var pp = GraphicsDevice.PresentationParameters;
-            Utils.GraphicsPresets.DetectHardware(gpu, pp.BackBufferWidth * pp.BackBufferHeight);
+            int windowPixels = pp.BackBufferWidth * pp.BackBufferHeight;
+            if (OperatingSystem.IsMacOS() && _macDpi == 0)
+            {
+                // the Retina surface is switched on later in startup; until then the backbuffer is
+                // point-sized, a quarter of the pixels the window will really have
+                try
+                {
+                    float backing = Utils.MacRetina.WindowBackingScale(Window.Handle);
+                    if (backing <= 0f) backing = Utils.MacRetina.MainDisplayBackingScale();
+                    if (backing >= 1.1f) { int dpi = Math.Clamp((int)Math.Round(backing), 1, 4); windowPixels *= dpi * dpi; }
+                }
+                catch { }
+            }
+            Utils.GraphicsPresets.DetectHardware(gpu, windowPixels);
             if (Utils.GraphicsPresets.OutputCap < 1f)
-                Console.WriteLine($"Graphics presets: output capped at {Utils.GraphicsPresets.OutputCap:P0} ({pp.BackBufferWidth}x{pp.BackBufferHeight}, {gpu})");
+                Console.WriteLine($"Graphics presets: output capped at {Utils.GraphicsPresets.OutputCap:P0} ({windowPixels / 1e6:0.0} MP window, {gpu})");
             if (GlobalSettings.IsNewInstall)
             {
                 var preset = Utils.GraphicsPresets.PickForHardware(gpu);
