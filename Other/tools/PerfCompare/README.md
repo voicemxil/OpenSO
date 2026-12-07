@@ -42,13 +42,22 @@ Then:
 
 ## Getting a fair comparison
 
-- **Same pixels.** Check `backbuffer` in the output. On a Retina Mac OpenSO renders at native pixels and
-  upstream at window points, so the same window is four times the pixels in OpenSO. Windows has no such
-  difference.
-- **Same mode.** Upstream starts in 2D and OpenSO in 3D. `-2d` and `-3d` force either; compare 2D with 2D and
-  3D with 3D, then OpenSO's defaults separately as "what players get".
-- **Same settings.** Each build reads its own `Content/config.ini`. For the like-for-like runs turn OpenSO's
-  additions off (Vista, ambient occlusion, shadows above upstream's level) in the graphics options first.
+- **Same pixels.** OpenSO has three resolutions: the upscaler's input, the output resolution (where
+  anti-aliasing runs) and the window, which the output is spatially upscaled to. Set `OutputScale` so the
+  output resolution equals what upstream renders (1 on an ordinary display; 0.5 on a Retina Mac, where the
+  window is twice upstream's size in pixels), keep `RenderScale` equal to it and `TemporalScale=1`, and use the
+  sharp bilinear upscaler (`Upscaler=2`, `Sharpen=0`). Setting `RenderScale` alone does not change the output
+  resolution. A short run with `OPENSO_GFXSTATS=1` prints what is really drawn, e.g. `1280x720 msaa4 scale0.5`.
+- **Same anti-aliasing.** Upstream only has the legacy `AntiAlias` setting. Use its middle value on both:
+  `AntiAlias=1` upstream, and `AntiAlias=1`, `MSAALevel=4`, `SuperSampling=1`, `PostAA=0`, `TAA=False` in
+  OpenSO (4x MSAA, no supersampling, no post-process AA).
+- **Same mode.** Upstream and OpenSO both start with the 2D camera; `-3d` starts either in the 3D camera.
+  Compare like with like, then OpenSO's defaults separately as "what players get".
+- **Same settings.** Each build reads its own `Content/config.ini`. For the like-for-like runs also set, in
+  OpenSO's: `IsNewInstall=False`, `DynamicResolution=False`, `AO=False`, `Bloom=False`, `MotionBlur=0`,
+  `LightingMode=3`, `ComplexShaders=True`, `ShadowQuality=2048`, `CityShadows=False`, and `FrameRateLimit` and
+  `TargetRefreshRate` equal to upstream's `TargetRefreshRate`. A lower frame cap raises the measured cost of
+  the same work, because the machine clocks down.
 - **Window in front.** OpenSO drops to 30 fps when its window loses focus, so leave the window focused for
   the whole run. `paced fps` in the output shows whether that happened.
 - **Quiet machine.** Close other clients and anything else using the GPU, and run each configuration a few
