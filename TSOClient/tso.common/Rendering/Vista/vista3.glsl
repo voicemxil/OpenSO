@@ -262,6 +262,7 @@ void main()
     //    the decaying spatial contrast peak from PrevObs.
     float disocc = 0.0;
     float maxPrevSpd = 0.0;
+    float zPrevFar = 0.0, zPrevNear = 1e30, validSum = 0.0; // function scope: the pop-in rule below reads them
     float prevPeak = 0.0;
     uint  prevScroll = 0u;
     uint  prevMixMem = 0u;
@@ -277,8 +278,6 @@ void main()
         ivec2 b = ivec2(floor(prevGrid));
         vec2 f = prevGrid - vec2(b);
 
-        float zPrevFar = 0.0;
-        float validSum = 0.0;
         float nearMovingMass = 0.0;
         float speedMismatchMass = 0.0;
         float maxDiffSpd = 0.0;
@@ -300,6 +299,7 @@ void main()
             float prevSpd = DecodeObsSpeed(poy);
             validSum += bw;
             zPrevFar = max(zPrevFar, prevZ);
+            zPrevNear = min(zPrevNear, prevZ);
             maxPrevSpd = max(maxPrevSpd, prevSpd);
 
             float nearFrac = SStep(0.65 * zTol, 1.5 * zTol, zSelf - prevZ);
@@ -436,6 +436,19 @@ void main()
                 }
             }
         }
+    }
+
+    // OpenSO (Vista designer): static pop-in (restored cutaway wall, placed object, built door) and static
+    // pop-out (wall cutaway, deleted object, cut window). The whole current 3x3 [zNear, zFar] must be disjoint
+    // from the previous 2x2 [zPrevNear, zPrevFar], so static silhouettes, corners and thin railings never trigger.
+    if (!Reset && validSum >= 0.5 && disocc < 0.99)
+    {
+        float stillPop  = 1.0 - SStep(0.25, 1.0, max(curSpd, maxPrevSpd));
+        float popInTol  = DepthTol * zFar + 0.03;
+        float popOutTol = DepthTol * zPrevFar + 0.03;
+        float popIn     = SStep(0.85 * popInTol,  1.85 * popInTol,  zPrevNear - zFar);
+        float popOut    = SStep(0.85 * popOutTol, 1.85 * popOutTol, zNear - zPrevFar);
+        disocc = max(disocc, stillPop * max(popIn, popOut));
     }
 
     vec3 yccMean = yccM1 * (1.0 / 9.0);
