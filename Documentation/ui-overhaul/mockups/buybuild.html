@@ -1,0 +1,354 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>OpenSO Buy and Build: layout concept</title>
+<link href="https://fonts.googleapis.com/css2?family=Rubik:wght@400;500;600&family=Space+Grotesk:wght@700&display=swap" rel="stylesheet">
+<style>
+@font-face{font-family:SimDialogue;src:url(../../../TSOClient/tso.content/ContentSrc/Fonts/SimDialogueReBold.ttf)}
+*{box-sizing:border-box}
+body{margin:0;background:#0d0f13;color:#e8eaee;font:14px/1.5 Rubik,system-ui,sans-serif}
+.page{max-width:1240px;margin:0 auto;padding:32px 28px 80px}
+h1{font-size:26px;font-weight:500;margin:0 0 6px}
+h2{font-size:20px;font-weight:500;margin:34px 0 6px}
+p.lead{color:#a3abb6;max-width:900px;margin:0 0 16px}
+ul.notes{color:#a3abb6;max-width:900px;margin:0 0 16px;padding-left:20px}
+ul.notes li{margin:3px 0}
+ul.notes b{color:#e8eaee;font-weight:500}
+.ctl{display:flex;gap:12px;flex-wrap:wrap;margin:0 0 14px}
+.seg{display:inline-flex;background:#1b1f27;border-radius:20px;padding:3px}
+.seg span{padding:4px 14px;border-radius:16px;font-size:12px;cursor:pointer;color:#a3abb6;user-select:none}
+.seg span.on{background:#34C6E3;color:#04263C}
+/* ---- Modern slate tokens (Documentation/ui-overhaul README, decision 11) ---- */
+.screen{--panel:#42618C;--tray:#354F75;--field:#2C4366;--raised:#50719C;--raised-top:#5B7EAA;--track:#22344F;--ring:#22344F;--well:rgba(16,28,48,.28);
+ --ink:#F6F4E8;--mute:#C3CEE0;--title:#EAE899;--accent:#05A3D8;--accent-top:#1BB1E2;--accent-ink:#04263C;--accent-text:#7DD6F5;
+ --second:#145FA9;--second-top:#2370BC;--bad:#FF8B74;--good:#7BE06A;
+ --bg0:#2A4267;--bg1:#1C2E4C;--bg2:#121E33;
+ --lit:inset 0 1px 0 rgba(200,225,255,.30),inset 0 -2px 0 rgba(12,22,40,.30),0 0 0 2px var(--ring);
+ --fieldlit:inset 0 2px 4px rgba(8,15,32,.45)}
+.screen.dark{--panel:#27395A;--tray:#1B2944;--field:#16213A;--raised:#34507A;--raised-top:#3E5D89;--track:#121B2E;--ring:#101A2C;--well:rgba(4,8,18,.40);
+ --mute:#A9B7CF;--second:#12549A;--second-top:#1D62AA;
+ --bg0:#1B2A45;--bg1:#121C31;--bg2:#0B1222;
+ --lit:inset 0 1px 0 rgba(160,190,240,.20),inset 0 -2px 0 rgba(4,8,18,.35),0 0 0 2px var(--ring);--fieldlit:inset 0 2px 4px rgba(2,6,16,.55)}
+
+
+/* buttons: raised slate face in a well, crisp tinted top rim (decision 11) */
+.btn,.ib{position:relative;border:none;border-radius:10px;display:inline-flex;align-items:center;justify-content:center;font:500 13px Rubik,sans-serif;cursor:pointer;
+ color:var(--title);background:linear-gradient(var(--raised-top),var(--raised) 70%);--hl:rgba(176,200,232,.60);
+ box-shadow:0 0 0 2px var(--well),inset 0 0 0 1px rgba(255,255,255,.06),0 2px 4px rgba(6,12,26,.22)}
+.btn:after,.ib:after{content:"";position:absolute;inset:0;border-radius:inherit;border-top:1.5px solid var(--hl);
+ -webkit-mask-image:linear-gradient(#000 0,#000 30%,transparent 60%);mask-image:linear-gradient(#000 0,#000 30%,transparent 60%);pointer-events:none}
+.btn{height:32px;padding:0 20px}
+.btn.p{color:var(--accent-ink);background:linear-gradient(var(--accent-top),var(--accent) 70%);--hl:rgba(110,212,240,.85)}
+.btn.p.off{opacity:.5;cursor:default}
+.ib{width:34px;height:34px;padding:0;font-size:15px}
+.ib.sm{width:28px;height:28px;font-size:13px}
+.ib.on{background:linear-gradient(var(--accent-top),var(--accent) 70%);color:var(--accent-ink);--hl:rgba(110,212,240,.85)}
+
+
+svg.i{width:17px;height:17px;stroke:currentColor;fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.ib.sm svg.i{width:14px;height:14px}
+.ib{color:var(--mute)}
+.ib .badge{position:absolute;right:-4px;top:-4px;min-width:16px;height:16px;border-radius:8px;background:var(--bad);color:#2a0d06;font-size:10.5px;font-weight:600;display:grid;place-items:center;padding:0 4px;box-shadow:0 0 0 2px var(--ring)}
+
+/* the game window */
+.fit{width:100%;overflow:hidden;border-radius:14px}
+.screen{position:relative;width:var(--W);height:var(--H);transform-origin:0 0;overflow:hidden;font-size:13px;color:var(--ink);
+ background:#1d2a1d url(lot.jpg) center/cover}
+.win{position:absolute;border-radius:14px;background:var(--panel);box-shadow:var(--lit),0 10px 26px rgba(0,0,0,.40)}
+.mute{color:var(--mute)} .gold{color:var(--title)} .b{font-weight:500}
+.sm{font-size:11.5px}
+
+/* top left: clock and action queue */
+.clock{left:12px;top:12px;height:34px;padding:0 14px;display:flex;align-items:center;gap:8px;border-radius:17px}
+.clock b{font-weight:500;font-size:14px}
+.queue{position:absolute;left:12px;top:54px;display:flex;gap:6px}
+.q{position:relative;width:42px;height:42px;border-radius:12px;background:var(--tray);box-shadow:var(--lit);display:grid;place-items:center}
+.q i{width:30px;height:30px;border-radius:8px;display:block}
+.q.now{box-shadow:inset 0 0 0 2px var(--accent-text),var(--lit)}
+.q .x{position:absolute;right:-5px;top:-5px;width:16px;height:16px;border-radius:50%;background:var(--panel);box-shadow:0 0 0 1.5px var(--ring);color:var(--mute);font-size:10px;display:grid;place-items:center;opacity:0;transition:opacity .12s}
+.q:hover .x{opacity:1}
+.qtip{position:absolute;left:12px;top:102px;padding:4px 10px;border-radius:9px;background:var(--track);color:var(--ink);font-size:12px;box-shadow:0 0 0 2px var(--ring)}
+
+/* top centre: lot */
+.lot{top:12px;left:50%;transform:translateX(-50%);height:34px;padding:0 6px 0 14px;display:flex;align-items:center;gap:10px;border-radius:17px;white-space:nowrap}
+.chip{display:inline-flex;align-items:center;gap:5px;height:24px;padding:0 9px;border-radius:12px;background:var(--track);box-shadow:var(--fieldlit);font-size:12px;color:var(--mute)}
+.chip svg.i{width:13px;height:13px}
+
+/* top right: navigation */
+.nav{position:absolute;right:12px;top:12px;display:flex;gap:8px;padding:6px;border-radius:14px}
+
+/* chat (as built) */
+.chat{left:12px;width:var(--chatW);bottom:calc(var(--dockH) + 22px);height:var(--chatH);padding:8px 10px 10px;display:flex;flex-direction:column}
+.chat .title{display:flex;align-items:center;height:22px;color:var(--title);font-weight:500;font-size:12.5px}
+.chat .title .sp{flex:1}
+.ctabs{display:flex;gap:3px;margin:4px 0 0 10px}
+.ctabs span{height:20px;padding:0 10px;border-radius:7px 7px 0 0;background:var(--tray);color:var(--mute);font-size:11.5px;display:flex;align-items:center;cursor:pointer}
+.ctabs span.on{background:linear-gradient(var(--accent-top),var(--accent));color:var(--accent-ink);font-weight:500}
+.log{flex:1;min-height:0;border-radius:9px;background:rgba(27,41,68,.78);box-shadow:var(--fieldlit);padding:6px 9px;font:13px/1.45 SimDialogue,Rubik,sans-serif;overflow:hidden;display:flex;flex-direction:column;justify-content:flex-end}
+.log b{color:var(--title);font-weight:normal}
+.log .sys{color:var(--accent-text)}
+.entry{display:flex;gap:6px;margin-top:7px}
+.field{flex:1;height:28px;border-radius:8px;background:var(--field);box-shadow:var(--fieldlit),0 0 0 1px rgba(10,18,34,.45);padding:0 9px;display:flex;align-items:center;color:var(--mute);font-size:12.5px}
+.entry .btn{height:28px;width:60px;padding:0;font-size:12.5px}
+
+/* the dock: sim, needs, on this lot */
+.dock{left:12px;bottom:12px;height:var(--dockH);width:var(--dockW);display:flex;padding:10px;gap:10px}
+.who{width:190px;flex:0 0 auto;display:flex;flex-direction:column;gap:8px}
+.modes{display:flex;padding:3px;border-radius:10px;background:var(--track);box-shadow:var(--fieldlit)}
+.modes span{flex:1;text-align:center;height:24px;line-height:24px;border-radius:7px;color:var(--mute);font-weight:500;font-size:12px;cursor:pointer;user-select:none}
+.modes span.on{color:var(--accent-ink);background:linear-gradient(var(--accent-top),var(--accent) 70%);box-shadow:0 1px 3px rgba(6,12,26,.35)}
+.me{flex:1;display:flex;gap:10px;align-items:center;border-radius:10px;background:var(--tray);box-shadow:inset 0 2px 4px rgba(6,12,26,.35);padding:5px 6px 5px 8px;min-height:0}
+.face{width:58px;height:58px;border-radius:50%;flex:0 0 auto;background:radial-gradient(circle at 50% 38%,#e0b48c 0 30%,transparent 31%),radial-gradient(ellipse at 50% 112%,#3E6FA8 0 46%,transparent 47%),linear-gradient(var(--field),var(--tray));box-shadow:0 0 0 2px var(--accent),0 0 0 4px var(--ring)}
+.me .n{font-weight:500;font-size:13.5px;line-height:1.2}
+.me .m{color:var(--title);font-size:12.5px}
+/* Sims 1 mood meter: a column of segments either side of a centre line, green climbing up for a good mood,
+   red dropping down for a bad one */
+.mm{display:flex;flex-direction:column;justify-content:center;gap:1px;padding:3px;border-radius:7px;background:var(--track);box-shadow:var(--fieldlit);margin-left:auto;align-self:stretch}
+.mm i{display:block;width:16px;height:3.5px;border-radius:2px;background:rgba(195,206,224,.10)}
+.mm i.g{background:linear-gradient(#9cf08a,#4fb84f);box-shadow:0 0 4px rgba(123,224,106,.55)}
+.mm i.r{background:linear-gradient(#ff9a84,#d9503a);box-shadow:0 0 4px rgba(255,139,116,.55)}
+.mm hr{margin:0;border:0;height:1.5px;background:rgba(195,206,224,.40)}
+.sec{flex:1;min-width:0;display:flex;flex-direction:column;border-radius:10px;background:var(--tray);box-shadow:inset 0 2px 4px rgba(6,12,26,.35);padding:7px 10px 8px}
+.sec .h{display:flex;align-items:center;justify-content:space-between;color:var(--mute);font-size:11.5px;height:18px;margin-bottom:4px}
+.sec .h b{color:var(--ink);font-weight:500}
+.needs{display:grid;grid-template-columns:1fr 1fr;gap:5px 14px;flex:1;align-content:space-between}
+.need{display:grid;grid-template-columns:54px 1fr;align-items:center;gap:6px;font-size:11.5px;color:var(--mute)}
+.bar{position:relative;height:8px;border-radius:4px;background:var(--track);box-shadow:var(--fieldlit)}
+.bar:before{content:"";position:absolute;left:50%;top:1px;bottom:1px;width:1px;background:rgba(195,206,224,.30)}
+.bar i{position:absolute;top:0;bottom:0;border-radius:4px}
+.bar i.p{left:50%;background:linear-gradient(90deg,#4fb84f,var(--good))}
+.bar i.n{right:50%;background:linear-gradient(270deg,#e0663e,var(--bad))}
+.bar i.n.warn{background:linear-gradient(270deg,#e0a13e,#ffc874)}
+.need.low{color:var(--bad)}
+.lotppl{display:grid;grid-template-columns:repeat(auto-fill,32px);gap:6px;flex:1;align-content:start;justify-content:start}
+.hd{position:relative;width:32px;height:32px;border-radius:50%;cursor:pointer;box-shadow:0 0 0 2px var(--ring)}
+.hd:hover,.hd.sel{box-shadow:0 0 0 2px var(--accent-text)}
+.hd .pip{position:absolute;right:-3px;bottom:-3px;width:14px;height:14px;border-radius:50%;background:var(--panel);box-shadow:0 0 0 1.5px var(--ring);display:grid;place-items:center;font-size:8.5px;color:var(--title);font-weight:600}
+.hover{font-size:11.5px;color:var(--mute);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.hover span{color:var(--accent-text)}
+.v{display:flex;align-items:center;gap:6px;height:26px;border-radius:7px;padding:0 4px;font-size:12px;white-space:nowrap;overflow:hidden;cursor:pointer}
+.v:hover{background:rgba(125,214,245,.10)}
+.v .av{width:22px;height:22px;border-radius:50%;flex:0 0 auto;box-shadow:0 0 0 1.5px var(--ring)}
+.v .r{margin-left:auto;font-size:10.5px;color:var(--accent-text)}
+.pager{display:flex;align-items:center;gap:4px}
+.pager .ib{width:18px;height:18px;border-radius:6px}
+.pager .ib svg.i{width:11px;height:11px}
+
+/* camera */
+.cam{right:12px;bottom:12px;padding:8px;display:grid;grid-template-columns:repeat(3,30px);gap:6px;justify-content:center}
+.cam .ib{width:30px;height:30px;border-radius:9px}
+.cam .ib svg.i{width:15px;height:15px}
+.cam .lbl{grid-column:span 3;text-align:center;font-size:10.5px;color:var(--mute);line-height:1;padding-top:1px}
+
+/* plug-in docked above the dock */
+.plug{left:calc(12px + var(--dockW) - 330px);bottom:calc(var(--dockH) + 22px);width:330px;height:150px;padding:8px 10px 10px;display:none;flex-direction:column}
+.plug.on{display:flex}
+.plug .title{display:flex;align-items:center;gap:8px;height:22px;color:var(--title);font-weight:500;font-size:12.5px}
+.plug .title .sp{flex:1}
+.plug .body{flex:1;display:flex;gap:8px;margin-top:6px}
+.slotx{flex:1;border-radius:9px;background:var(--tray);box-shadow:inset 0 2px 4px rgba(6,12,26,.35);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;font-size:11.5px;color:var(--mute)}
+.slotx i{width:34px;height:34px;border-radius:50%;background:radial-gradient(circle at 40% 35%,#f4d27a,#c9782f)}
+.plug .foot{display:flex;gap:8px;margin-top:8px}
+.plug .foot .btn{height:26px;flex:1;padding:0;font-size:12px}
+
+.annot{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:12px;margin-top:14px}
+.annot div{background:#151922;border:1px solid rgba(255,255,255,.06);border-radius:10px;padding:10px 12px;font-size:13px;color:#a3abb6}
+.annot b{display:block;color:#e8eaee;font-weight:500;margin-bottom:2px}
+
+/* control panel as built: tabs + simoleons/clock bottom left, camera bottom right, navigation top right */
+.ucp{left:12px;bottom:12px;width:162px;height:123px;padding:8px;display:flex;flex-direction:column;gap:6px}
+.tabs4{display:grid;grid-template-columns:1fr 1fr;gap:3px;padding:3px;border-radius:10px;background:var(--track);box-shadow:var(--fieldlit)}
+.tabs4 span{height:24px;line-height:24px;text-align:center;border-radius:7px;color:var(--title);font-size:11.5px;font-weight:500;cursor:pointer}
+.tabs4 span.on{color:var(--accent-ink);background:linear-gradient(var(--accent-top),var(--accent) 70%);box-shadow:0 1px 3px rgba(6,12,26,.35)}
+.card{flex:1;border-radius:10px;background:var(--tray);box-shadow:inset 0 2px 4px rgba(6,12,26,.35);padding:4px 10px}
+.card .m{color:var(--title);font-size:14px;font-weight:500;line-height:20px}
+.cam3{right:12px;bottom:12px;padding:8px;display:grid;grid-template-columns:repeat(3,30px);gap:6px}
+.cam3 .ib{width:30px;height:30px;border-radius:9px}.cam3 .ib svg.i{width:15px;height:15px}
+.cam3 .lbl{grid-column:span 2;font-size:10px;color:var(--mute);line-height:13px;text-align:center;padding-top:2px}
+.nav2{position:absolute;right:12px;top:12px;display:flex;gap:6px;padding:8px;border-radius:14px}
+.nav2 .ib{width:30px;height:30px;border-radius:9px}
+.title{position:absolute;left:50%;top:4px;transform:translateX(-50%);font-weight:500;font-size:14px;color:var(--ink);text-shadow:0 0 18px rgba(0,0,0,.55)}
+
+/* the catalogue window: beside the tabs, level with them, up to the camera */
+.cat{left:182px;bottom:12px;height:123px;width:var(--catW);padding:8px;display:flex;gap:8px}
+.cats{width:206px;flex:0 0 auto;display:flex;flex-direction:column;gap:4px}
+.cats .top{display:flex;gap:4px}
+.seg2{display:flex;padding:2px;border-radius:9px;background:var(--track);box-shadow:var(--fieldlit);flex:1}
+.seg2 span{flex:1;text-align:center;height:18px;line-height:18px;border-radius:7px;font-size:11px;color:var(--title);cursor:pointer;user-select:none}
+.seg2 span.on{color:var(--accent-ink);background:linear-gradient(var(--accent-top),var(--accent) 70%)}
+.pill{height:22px;border-radius:8px;display:flex;align-items:center;justify-content:center;gap:5px;padding:0 8px;font-size:11px;color:var(--title);cursor:pointer;user-select:none;
+ background:linear-gradient(var(--raised-top),var(--raised) 70%);box-shadow:0 0 0 1.5px var(--well),inset 0 1px 0 rgba(200,225,255,.22)}
+.pill.on{color:var(--accent-ink);background:linear-gradient(var(--accent-top),var(--accent) 70%)}
+.pill b{font-weight:500;background:var(--track);color:var(--mute);border-radius:6px;padding:0 5px;font-size:10px;line-height:14px}
+.pill.on b{background:rgba(4,38,60,.25);color:var(--accent-ink)}
+.grid3{display:grid;grid-template-columns:repeat(3,1fr);gap:3px;flex:1;align-content:start}
+.grid3 span{height:20px;line-height:20px;border-radius:7px;text-align:center;font-size:11px;color:var(--mute);cursor:pointer;user-select:none;white-space:nowrap;overflow:hidden}
+.grid3 span:hover{background:rgba(255,255,255,.07);color:var(--ink)}
+.grid3 span.on{color:var(--accent-ink);background:linear-gradient(var(--accent-top),var(--accent) 70%)}
+.items{flex:1;min-width:0;border-radius:10px;background:var(--tray);box-shadow:inset 0 2px 4px rgba(6,12,26,.35);padding:6px;display:flex;gap:6px}
+.tiles{flex:1;display:grid;grid-template-rows:repeat(2,46px);grid-auto-flow:column;grid-auto-columns:46px;gap:5px;overflow:hidden;align-content:center}
+.tile{position:relative;border-radius:8px;background:var(--field);box-shadow:inset 0 0 0 1px rgba(10,18,34,.45);cursor:pointer;display:grid;place-items:center}
+.tile:hover{box-shadow:inset 0 0 0 1.5px var(--accent-text)}
+.tile.sel{box-shadow:inset 0 0 0 2px var(--accent-text),0 0 10px rgba(52,198,227,.35)}
+.tile.dim{opacity:.4}
+.tile i{display:block;border-radius:5px}
+.tile .n{position:absolute;right:3px;bottom:2px;font-size:9px;color:var(--title);text-shadow:0 1px 2px #000}
+.pager{width:22px;display:flex;flex-direction:column;align-items:center;justify-content:space-between;padding:2px 0}
+.pager .ib{width:22px;height:22px;border-radius:7px}.pager .ib svg.i{width:12px;height:12px}
+.pager small{font-size:10px;color:var(--mute);writing-mode:horizontal-tb;text-align:center;line-height:12px}
+.tools{display:flex;flex-direction:column;gap:5px;justify-content:center}
+.tools .ib{width:26px;height:26px;border-radius:8px}.tools .ib svg.i{width:14px;height:14px}
+.tools .ib.on{background:linear-gradient(var(--accent-top),var(--accent) 70%);color:var(--accent-ink)}
+
+/* the selected object's card, docked above the catalogue's right end (as plug-ins are) */
+.detail{bottom:calc(12px + 123px + 10px);width:300px;padding:10px;display:flex;flex-direction:column;gap:6px}
+.detail .dh{display:flex;gap:10px;align-items:flex-start}
+.detail .big{width:62px;height:62px;border-radius:10px;background:var(--field);box-shadow:inset 0 0 0 1px rgba(10,18,34,.45);display:grid;place-items:center;flex:0 0 auto}
+.detail .nm{font-weight:500;font-size:13.5px;line-height:1.25}
+.detail .pr{color:var(--title);font-weight:500}
+.detail .ds{color:var(--mute);font-size:11.5px;line-height:1.4}
+.chips{display:flex;flex-wrap:wrap;gap:4px}
+.chips span{font-size:10.5px;padding:1px 7px;border-radius:8px;background:var(--track);box-shadow:var(--fieldlit);color:var(--mute)}
+.chips span.g{color:#9CF08A}.chips span.b{color:var(--bad)}
+.detail .foot{display:flex;gap:6px;margin-top:2px}
+.detail .foot .btn{height:24px;padding:0 12px;font-size:11.5px;flex:1}
+.sl{position:relative;height:6px;border-radius:3px;background:var(--track);box-shadow:var(--fieldlit);flex:1}
+.sl i{position:absolute;left:0;top:0;bottom:0;border-radius:3px;background:var(--accent)}
+.sl b{position:absolute;top:50%;width:14px;height:14px;border-radius:50%;transform:translate(-50%,-50%);background:linear-gradient(var(--raised-top),var(--raised));box-shadow:0 0 0 2px var(--ring)}
+</style>
+</head>
+<body><div class="page">
+<svg width="0" height="0" style="position:absolute"><defs>
+<symbol id="i-mail" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 7l9 6 9-6"/></symbol>
+<symbol id="i-star" viewBox="0 0 24 24"><path d="M12 3l2.7 5.6 6.1.8-4.5 4.3 1.1 6.1L12 16.9 6.6 19.8l1.1-6.1L3.2 9.4l6.1-.8z"/></symbol>
+<symbol id="i-people" viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.2"/><path d="M3 20c0-3.3 2.7-6 6-6s6 2.7 6 6"/><circle cx="17" cy="9" r="2.5"/><path d="M16 14.2c2.8.2 5 2.6 5 5.8"/></symbol>
+<symbol id="i-map" viewBox="0 0 24 24"><path d="M9 4L3 6v14l6-2 6 2 6-2V4l-6 2z"/><path d="M9 4v14M15 6v14"/></symbol>
+<symbol id="i-gear" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M19 5l-2 2M7 17l-2 2"/></symbol>
+<symbol id="i-help" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.7.3-1 .9-1 1.7"/><path d="M12 17h.01"/></symbol>
+<symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+<symbol id="i-minus" viewBox="0 0 24 24"><path d="M5 12h14"/></symbol>
+<symbol id="i-rotl" viewBox="0 0 24 24"><path d="M4 12a8 8 0 1 0 3-6.2"/><path d="M4 4v5h5"/></symbol>
+<symbol id="i-rotr" viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-3-6.2"/><path d="M20 4v5h-5"/></symbol>
+<symbol id="i-up" viewBox="0 0 24 24"><path d="M6 14l6-6 6 6"/></symbol>
+<symbol id="i-down" viewBox="0 0 24 24"><path d="M6 10l6 6 6-6"/></symbol>
+<symbol id="i-left" viewBox="0 0 24 24"><path d="M14 6l-6 6 6 6"/></symbol>
+<symbol id="i-right" viewBox="0 0 24 24"><path d="M10 6l6 6-6 6"/></symbol>
+<symbol id="i-wall" viewBox="0 0 24 24"><path d="M3 20V9l9-5 9 5v11"/><path d="M3 14h18"/></symbol>
+<symbol id="i-cube" viewBox="0 0 24 24"><path d="M12 3l8 4.5v9L12 21l-8-4.5v-9z"/><path d="M4 7.5l8 4.5 8-4.5M12 12v9"/></symbol>
+<symbol id="i-hand" viewBox="0 0 24 24"><path d="M8 13V5.5a1.5 1.5 0 0 1 3 0V12"/><path d="M11 11V4.5a1.5 1.5 0 0 1 3 0V12"/><path d="M14 11.5V6a1.5 1.5 0 0 1 3 0v7c0 4-2.5 7-6 7-2.5 0-4-1.2-5.2-3.2L4 13.5a1.5 1.5 0 0 1 2.6-1.5L8 14"/></symbol>
+<symbol id="i-drop" viewBox="0 0 24 24"><path d="M14 4l6 6M15 9l-8 8-3 1 1-3 8-8"/><path d="M13 5l6 6"/></symbol>
+<symbol id="i-hammer" viewBox="0 0 24 24"><path d="M14 4l6 6-3 3-6-6z"/><path d="M12 9L4 17l3 3 8-8"/></symbol>
+<symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6"/><path d="M20 20l-4.5-4.5"/></symbol>
+<symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></symbol>
+<symbol id="i-send" viewBox="0 0 24 24"><path d="M4 12l16-8-6 16-3-6z"/></symbol>
+<symbol id="i-lock" viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></symbol>
+<symbol id="i-min" viewBox="0 0 24 24"><path d="M6 17h12"/></symbol>
+<symbol id="i-trash" viewBox="0 0 24 24"><path d="M4 7h16M10 7V4h4v3M6 7l1 13h10l1-13"/></symbol>
+<symbol id="i-pin" viewBox="0 0 24 24"><path d="M12 21s-6-6-6-11a6 6 0 0 1 12 0c0 5-6 11-6 11z"/><circle cx="12" cy="10" r="2.2"/></symbol>
+<symbol id="i-home" viewBox="0 0 24 24"><path d="M4 11l8-7 8 7v9H4z"/><path d="M10 20v-6h4v6"/></symbol>
+<symbol id="i-edit" viewBox="0 0 24 24"><path d="M4 20l4-1 11-11-3-3L5 16z"/></symbol>
+<symbol id="i-web" viewBox="0 0 24 24"><circle cx="12" cy="5" r="2.2"/><circle cx="5" cy="18" r="2.2"/><circle cx="19" cy="18" r="2.2"/><path d="M11 7l-5 9M13 7l5 9M7.2 18h9.6"/></symbol>
+</defs></svg>
+<h1>Buy and Build: layout concept</h1>
+<p class="lead">Buy and Build mode on the Modern slate theme, built like Live mode: one compact window beside the mode tabs, the same height, reaching across to the camera. The selected object's details pop up above it, where plug-ins dock, so the lot stays in view. Thumbnails, names and prices are placeholders.</p>
+
+<div class="ctl">
+ <span class="seg" id="sizeseg"><span class="on" data-s="1024x768">1024 × 768 (smallest)</span><span data-s="1440x900">1440 × 900</span><span data-s="1920x1080">1920 × 1080</span></span>
+ <span class="seg" id="themeseg"><span class="on" data-d="1">Dark</span><span data-d="0">Light</span></span>
+ <span class="seg" id="modeseg"><span class="on" data-m="buy">Buy</span><span data-m="inv">Buy · inventory</span><span data-m="build">Build · roof</span></span>
+</div>
+
+<div class="fit" id="fit"><div class="screen dark" id="scr">
+ <div class="title">empty_lot_fso</div>
+ <div class="win nav2">
+  <span class="ib" title="Inbox"><svg class="i"><use href="#i-mail"/></svg></span><span class="ib" title="Bookmarks"><svg class="i"><use href="#i-star"/></svg></span><span class="ib" title="Friendship web"><svg class="i"><use href="#i-web"/></svg></span><span class="ib" title="Help"><svg class="i"><use href="#i-help"/></svg></span><span class="ib" title="Settings"><svg class="i"><use href="#i-gear"/></svg></span>
+ </div>
+
+ <div class="win detail" id="detail"></div>
+
+ <div class="win ucp">
+  <div class="tabs4" id="tabs"><span>Live</span><span class="on">Buy</span><span>Build</span><span>House</span></div>
+  <div class="card"><div class="m">§1,000,000</div><div class="mute sm">9:15 am</div></div>
+ </div>
+
+ <div class="win cat" id="cat">
+  <div class="cats" id="cats"></div>
+  <div class="items">
+   <div class="tiles" id="tiles"></div>
+   <div class="pager"><span class="ib"><svg class="i"><use href="#i-left"/></svg></span><small id="pg">1<br>of 3</small><span class="ib"><svg class="i"><use href="#i-right"/></svg></span></div>
+  </div>
+  <div class="tools" id="tools"></div>
+ </div>
+
+ <div class="win cam3">
+  <span class="ib"><svg class="i"><use href="#i-rotl"/></svg></span><span class="ib"><svg class="i"><use href="#i-plus"/></svg></span><span class="ib"><svg class="i"><use href="#i-rotr"/></svg></span>
+  <span class="ib"><svg class="i"><use href="#i-up"/></svg></span><span class="ib"><svg class="i"><use href="#i-minus"/></svg></span><span class="ib"><svg class="i"><use href="#i-wall"/></svg></span>
+  <span class="ib"><svg class="i"><use href="#i-down"/></svg></span><span class="lbl">Floor 1<br>Cutaway</span>
+ </div>
+</div></div>
+
+<div class="annot">
+ <div><b>One window, in Live mode's place</b>Buy and Build open beside the tabs at the same height as the Live panel, so switching modes doesn't move anything else on screen. The lot above stays clear for placing.</div>
+ <div><b>Categories as words</b>The pictogram buttons become a 3 × 3 grid of labelled categories. Buy can sort by function or by room, as the original did; Build lists its twelve tools.</div>
+ <div><b>Two rows of objects</b>Thumbnails fill the middle two rows deep and as many columns as the window allows, so a wider screen shows more per page. Items you can't afford are dimmed. Arrows page through.</div>
+ <div><b>Details on demand</b>Hovering or picking an item opens its card above the catalogue's right end: name, price, needs it helps, the rooms it suits and its description. Your inventory adds Place and the sale price.</div>
+ <div><b>Inventory one click away</b>The Inventory button sits by the sort switch with a count of what you're holding.</div>
+ <div><b>Tools at the end</b>Eyedropper and sledgehammer in Build, and sell in Buy, as small icon buttons at the right of the window.</div>
+ <div><b>Roof pitch in the card</b>Build's roof tool shows its pitch slider in the card above, since it applies to the whole lot.</div>
+ <div><b>Original art inside</b>Object thumbnails, wallpaper and floor swatches are the game's own pictures; only the frame and controls change.</div>
+</div>
+
+<h2>What changes from the current panels</h2>
+<ul class="notes">
+ <li><b>Height:</b> the old catalogues were tall picture panels; this window is the dock's height (about 123 pixels at 1024 × 768).</li>
+ <li><b>Object info:</b> the big classic query panel becomes the small card above the catalogue.</li>
+ <li><b>Behaviour:</b> buying, placing, selling, inventory and permissions stay as they are; only the view changes.</li>
+</ul>
+
+</div>
+<script>
+const $=s=>document.querySelector(s),$$=s=>[...document.querySelectorAll(s)];
+const ico=n=>`<svg class="i"><use href="#i-${n}"/></svg>`;
+const BUYF=['Seating','Surfaces','Appliances','Electronics','Plumbing','Decorative','Misc','Lighting','Pets'];
+const BUYR=['Living','Dining','Bedroom','Study','Kitchen','Bathroom','Outside','Misc','Pets'];
+const BUILD=['Terrain','Water','Walls','Wallpaper','Floors','Roof','Stairs','Fireplace','Doors','Windows','Plants','Move'];
+const tint=['#8a6b4a','#6a8ac9','#b9a06a','#7a9a7a','#c97a6a','#9a7ac9','#6ab9b9','#c9b96a','#7a7a9a','#b98a5a','#6a9ac9','#a06ac9'];
+const names=['Werkbunnst Chair','Tub Chair','Parisienne Chair','Contempto Sofa','Recliner','Country Sofa','Park Bench','Deiter Sofa','Bar Stool','Loveseat','Beanbag','Throne','Swing Chair','Futon','Rocking Chair','Office Chair','Stool','Pew'];
+let mode='buy',sort='f',sel=0;
+function tiles(n,shape){let h='';for(let i=0;i<n;i++){const c=tint[i%tint.length];const dim=mode==='buy'&&i>15;
+ h+=`<div class="tile${i===sel?' sel':''}${dim?' dim':''}" data-i="${i}"><i style="width:${shape==='sw'?34:28}px;height:${shape==='sw'?34:24}px;background:linear-gradient(135deg,${c},#2a3550)"></i>${mode==='inv'?'<span class="n">×'+(1+i%3)+'</span>':''}</div>`}
+ $('#tiles').innerHTML=h;$$('.tile').forEach(t=>t.onmouseenter=()=>{sel=+t.dataset.i;$$('.tile').forEach(x=>x.classList.toggle('sel',x===t));detail()})}
+function cats(){
+ if(mode==='build'){$('#cats').innerHTML=`<div class="grid3" style="grid-template-rows:repeat(4,22px)">${BUILD.map(c=>`<span class="${c==='Roof'?'on':''}">${c}</span>`).join('')}</div>`;}
+ else{const list=sort==='f'?BUYF:BUYR;
+  $('#cats').innerHTML=`<div class="top"><div class="seg2" id="sort"><span class="${sort==='f'?'on':''}" data-s="f">Function</span><span class="${sort==='r'?'on':''}" data-s="r">Room</span></div><span class="pill${mode==='inv'?' on':''}" id="inv">Inventory <b>4</b></span></div>
+  <div class="grid3">${list.map((c,i)=>`<span class="${mode!=='inv'&&i===0?'on':''}">${c}</span>`).join('')}</div>`;
+  $$('#sort span').forEach(s=>s.onclick=()=>{sort=s.dataset.s;cats()});$('#inv').onclick=()=>setMode(mode==='inv'?'buy':'inv');}
+ $$('#cats .grid3 span').forEach(s=>s.onclick=()=>{$$('#cats .grid3 span').forEach(x=>x.classList.toggle('on',x===s))});
+ $('#tools').innerHTML=mode==='build'?`<span class="ib" title="Eyedropper">${ico('drop')}</span><span class="ib" title="Sledgehammer">${ico('hammer')}</span>`:`<span class="ib" title="Sell (drag an object here)">${ico('trash')}</span><span class="ib" title="Eyedropper">${ico('drop')}</span>`;
+}
+function detail(){const d=$('#detail');const c=tint[sel%tint.length];
+ if(mode==='build'){d.innerHTML=`<div class="dh"><div class="big"><i style="display:block;width:46px;height:30px;border-radius:5px;background:linear-gradient(135deg,${c},#2a3550)"></i></div><div style="flex:1"><div class="nm">Slate Shingles</div><div class="mute sm">Roof style · whole lot</div></div></div>
+  <div class="ds">Roof style and pitch apply to every roof on the lot.</div>
+  <div style="display:flex;align-items:center;gap:8px"><span class="mute sm">Pitch</span><span class="sl"><i style="width:56%"></i><b style="left:56%"></b></span></div>`;return}
+ const nm=names[sel%names.length],pr=80+sel*70;
+ d.innerHTML=`<div class="dh"><div class="big"><i style="display:block;width:40px;height:36px;border-radius:6px;background:linear-gradient(135deg,${c},#2a3550)"></i></div><div style="flex:1"><div class="nm">${nm}</div><div class="pr">§${pr.toLocaleString()}${mode==='inv'?' <span class="mute sm" style="font-weight:400">· sells for §'+Math.round(pr*.7)+'</span>':''}</div>
+  <div class="chips" style="margin-top:4px"><span class="g">Comfort +${2+sel%5}</span><span class="g">Room +1</span></div></div></div>
+  <div class="ds">A sturdy, no-nonsense seat. Not the comfiest thing in the catalogue, but it will hold a Sim up at the dinner table.</div>
+  ${mode==='inv'?'<div class="foot"><span class="btn p">Place</span><span class="btn">Sell</span></div>':'<div class="mute sm">Click the lot to place · , and . rotate · Esc cancels</div>'}`}
+function setMode(m){mode=m;$$('#modeseg span').forEach(x=>x.classList.toggle('on',x.dataset.m===m));
+ $$('#tabs span').forEach((t,i)=>t.classList.toggle('on',i===(m==='build'?2:1)));cats();tiles(m==='inv'?4:24,m==='build'?'sw':'');sel=Math.min(sel,m==='inv'?3:sel);detail();size(cur)}
+function size(s){const [w,h]=s.split('x').map(Number),scr=$('#scr');
+ const catW=w-182-12-118-10;
+ scr.style.setProperty('--W',w+'px');scr.style.setProperty('--H',h+'px');scr.style.setProperty('--catW',catW+'px');
+ const d=$('#detail');d.style.left=(182+catW-300)+'px';
+ const k=Math.min(1,$('#fit').clientWidth/w);scr.style.transform=`scale(${k})`;$('#fit').style.height=(h*k)+'px';}
+let cur='1024x768';
+$$('#sizeseg span').forEach(s=>s.onclick=()=>{cur=s.dataset.s;$$('#sizeseg span').forEach(x=>x.classList.toggle('on',x===s));size(cur)});
+$$('#themeseg span').forEach(s=>s.onclick=()=>{$('#scr').classList.toggle('dark',s.dataset.d==='1');$$('#themeseg span').forEach(x=>x.classList.toggle('on',x===s))});
+$$('#modeseg span').forEach(s=>s.onclick=()=>setMode(s.dataset.m));
+addEventListener('resize',()=>size(cur));
+setMode('buy');
+</script>
+</body></html>
