@@ -26,6 +26,9 @@ What "keeping the essence" means here:
 where it should live in the new layout. It also lists the panels that could not be classified and the
 corrections made to the first mock-ups.
 
+`mockups/theme.html` compares the theme directions against TSO's own colours and holds the chosen one,
+Modern slate, with its Light and Dark variants.
+
 `mockups/index.html` holds eleven screens at the game's 1024×768 window size, drawn over a real lot
 screenshot (or a drawn stand-in for the city map):
 
@@ -83,11 +86,29 @@ The owner's answers to the first round of questions:
    in the header and Ignore a link (screen 6). The page keeps Bio, Skills, Jobs and Relationships.
 10. **Simple interaction animations.** Controls and panels respond with short, light motion (see "Motion"
     under the foundation). Nothing flashy, nothing that slows the player down.
+11. **Theme: Modern slate** (7 December 2026, `mockups/theme.html`). Chosen over three other directions
+    (Indigo plastic, Night glass, Classic slate) as the best of all of them:
+    - **Colour** is The Sims Online's own, a step deeper and cleaner: a slate-blue frame (#42618C) with a
+      dark ring, content in a recessed tray (#354F75), TSO's cyan button (#05A3D8) as the one accent and
+      its royal blue (#145FA9) as the secondary button, pale yellow (#EAE899) for titles and button labels,
+      warm white (#F6F4E8) for body text. The launcher's teal stays the brand colour for the logo.
+    - **Shape** follows TSO: chunky rounded corners, buttons set in recessed wells, recessed fields, tracks
+      and trays.
+    - **Light** is on the edges, not a gradient: each button has an opaque face with a crisp rim along its
+      top in a lighter tint of its own colour, thinning out round the corner curves; windows have a light
+      top rim and a dark bottom rim. No iOS-6 gloss band.
+    - **Light and Dark**: Dark keeps the same shapes and accent on a deep slate (#27395A, tray #1B2944). A
+      player setting, with the launcher's light and dark modes to follow.
+    - **Translucency** stays available where it helps: windows are 97% opaque over a blurred game by
+      default, with a "Translucent windows" setting (80%) and a glass value for HUD pieces and chat.
+    - **Colour space**: the hex values above are sRGB, as seen on a Mac. The game draws colours
+      unconverted, like TSO's own art, so the game's theme stores the same colours in TSO's art space
+      (TSO's cyan is #49A1D3 in the art files) to sit next to it on every screen.
 
 ### Open design questions
 
-1. **Theme values and icon set**: the colours, radii and icon style used in the mock-ups are a starting
-   point; confirm them or commission a set.
+1. **Icon set**: the icon style used in the mock-ups is a starting point; confirm it or commission a set.
+   (The theme is settled: decision 11.)
 2. **Large screens**: how the layout grows at 4K and ultrawide (scale everything, or keep panels at a fixed
    size and add space).
 3. **Plug-in rebuilds**: which plug-in families get rebuilt rather than re-skinned in Phase 5.
@@ -165,7 +186,7 @@ its own discussion.
   layout. Correct the mock-ups where they got the game wrong.
 - Extend the mock-ups to cover: Build mode, House mode, the person page and lot page, inbox and messaging,
   the map view and its search, the options dialogs, and one representative object plug-in interface.
-- Settle the theme values and the icon set.
+- Settle the theme values (done: decision 11) and the icon set.
 - Decide how the layout behaves from 1024×768 (the minimum) up to 4K and ultrawide.
 
 Done when: the mock-ups cover those surfaces and the owner has approved them.

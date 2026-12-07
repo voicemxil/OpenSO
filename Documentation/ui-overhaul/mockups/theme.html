@@ -1,0 +1,363 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>OpenSO UI theme directions</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Rubik:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#0d0f13;color:#e8eaee;font:14px/1.5 Rubik,system-ui,sans-serif}
+.page{max-width:1240px;margin:0 auto;padding:32px 28px 80px}
+h1{font-size:26px;font-weight:500;margin:0 0 6px}
+h2{font-size:20px;font-weight:500;margin:0 0 4px}
+p.lead{color:#a3abb6;max-width:860px;margin:0 0 22px}
+.src{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin:0 0 34px}
+.chip{border-radius:10px;padding:10px 12px;font-size:12px;border:1px solid rgba(255,255,255,.08)}
+.chip b{display:block;font-weight:500;font-size:13px}
+section.dir{margin:0 0 46px}
+.dirhead{display:flex;align-items:baseline;gap:12px;margin-bottom:4px}
+.tag{font-size:12px;padding:2px 10px;border-radius:20px;background:#3FD9D0;color:#063B3F;font-weight:500}
+.why{color:#a3abb6;max-width:900px;margin:0 0 14px}
+.stage{position:relative;border-radius:14px;overflow:hidden;background:#3b5a2a url(lot.jpg) center/cover;padding:34px 30px;display:flex;gap:26px;align-items:flex-start;min-height:470px}
+.stage:before{content:"";position:absolute;inset:0;background:var(--scrim)}
+.win{position:relative;width:640px;border-radius:16px;background:var(--panel);border:1px solid var(--line);box-shadow:var(--lit),0 22px 50px rgba(0,0,0,.5);backdrop-filter:blur(var(--blur)) saturate(1.2);-webkit-backdrop-filter:blur(var(--blur)) saturate(1.2);color:var(--ink);overflow:hidden}
+.win:after{content:"";position:absolute;left:0;right:0;top:0;height:var(--sheen-h);background:var(--sheen);pointer-events:none;border-radius:16px 16px 0 0}
+.tb{display:flex;justify-content:space-between;align-items:center;padding:14px 18px 10px}
+.tb .t{font-size:17px;font-weight:500;color:var(--title)}
+.x{width:28px;height:28px;border-radius:9px;background:var(--raised);border:1px solid var(--line);display:grid;place-items:center;color:var(--ink);font-size:14px;box-shadow:var(--btnlit)}
+.body{display:flex;padding:4px 18px 18px;gap:0}
+.nav{width:150px;padding-right:14px;border-right:1px solid var(--line);font-size:13.5px}
+.nav div{padding:6px 10px;border-radius:9px;color:var(--mute);margin-bottom:2px}
+.nav .on{background:var(--accent-soft);color:var(--accent-text)}
+.nav .gap{height:12px;padding:0}
+.nav .exit{color:var(--bad)}
+.pane{flex:1;padding-left:18px;font-size:13.5px}
+.hd{font-size:11.5px;color:var(--mute);letter-spacing:.02em;margin:10px 0 4px}
+.r{display:flex;align-items:center;justify-content:space-between;height:36px}
+.field{width:190px;height:28px;border-radius:9px;background:var(--field);border:1px solid var(--line);display:flex;align-items:center;justify-content:space-between;padding:0 10px;font-size:13px;box-shadow:var(--fieldlit)}
+.field i{font-style:normal;color:var(--mute);font-size:10px}
+.tog{width:34px;height:20px;border-radius:10px;background:var(--accent);position:relative;box-shadow:var(--btnlit)}
+.tog:after{content:"";position:absolute;right:3px;top:3px;width:14px;height:14px;border-radius:50%;background:var(--accent-ink)}
+.tog.off{background:var(--track)}.tog.off:after{left:3px;right:auto;background:var(--mute)}
+.sl{width:190px;height:5px;border-radius:3px;background:var(--track);position:relative}
+.sl b{position:absolute;left:0;top:0;bottom:0;width:62%;border-radius:3px;background:var(--accent)}
+.sl s{position:absolute;left:62%;top:50%;width:15px;height:15px;margin:-7.5px 0 0 -7.5px;border-radius:50%;background:var(--knob);box-shadow:0 1px 3px rgba(0,0,0,.5)}
+.help{margin-top:12px;padding-top:10px;border-top:1px solid var(--line);color:var(--mute);font-size:12.5px}
+.btns{display:flex;gap:10px;margin-top:14px}
+.btn{height:30px;padding:0 16px;border-radius:10px;display:flex;align-items:center;font-size:13px;font-weight:500;background:var(--raised);border:1px solid var(--line);color:var(--ink);box-shadow:var(--btnlit);position:relative;overflow:hidden}
+.btn.p{background:var(--primary);color:var(--primary-ink);border-color:transparent}
+.btn.s{background:var(--second);color:var(--second-ink);border-color:transparent}
+.btn.gl:before{content:"";position:absolute;left:2px;right:2px;top:1px;height:46%;border-radius:9px 9px 6px 6px;background:var(--btngloss);pointer-events:none}
+.alert{position:relative;width:330px;margin-top:70px;border-radius:16px;background:var(--panel);border:1px solid var(--line);box-shadow:var(--lit),0 22px 50px rgba(0,0,0,.5);backdrop-filter:blur(var(--blur));-webkit-backdrop-filter:blur(var(--blur));color:var(--ink);padding:16px 18px 18px;overflow:hidden}
+.alert:after{content:"";position:absolute;left:0;right:0;top:0;height:var(--sheen-h);background:var(--sheen);pointer-events:none}
+.alert .t{font-size:15px;font-weight:500;color:var(--title);margin-bottom:6px}
+.alert p{margin:0 0 4px;font-size:13.5px;color:var(--body)}
+.alert .btns{justify-content:flex-end}
+.money{position:absolute;right:30px;bottom:28px;padding:8px 14px;border-radius:12px;background:var(--panel);border:1px solid var(--line);backdrop-filter:blur(var(--blur));-webkit-backdrop-filter:blur(var(--blur));box-shadow:var(--lit);font-size:13px;color:var(--ink);display:flex;gap:14px}
+.money .g{color:var(--gold)}.money .ok{color:var(--good)}
+.sw{display:grid;grid-template-columns:repeat(auto-fit,minmax(118px,1fr));gap:8px;margin-top:12px}
+.sw div{border-radius:9px;padding:8px 10px;font-size:11.5px;border:1px solid rgba(255,255,255,.08);color:#fff}
+.sw div span{display:block;opacity:.75;font-size:11px}
+.cmp{display:grid;grid-template-columns:1fr 1fr;gap:18px;margin:8px 0 40px}
+.cmp .stage{min-height:220px;justify-content:center;align-items:center}
+.cmp .win{width:380px}
+.note{color:#a3abb6;font-size:13px;margin:6px 0 0}
+table{border-collapse:collapse;font-size:13px;margin-top:8px}
+td,th{padding:5px 14px 5px 0;text-align:left;border-bottom:1px solid rgba(255,255,255,.06)}
+th{font-weight:500;color:#a3abb6}
+.dot{display:inline-block;width:12px;height:12px;border-radius:3px;vertical-align:-1px;margin-right:6px;border:1px solid rgba(255,255,255,.15)}
+
+/* --- direction tokens --- */
+.indigo{--panel:rgba(31,44,70,.94);--field:#2A3B5C;--raised:#33476B;--track:rgba(0,0,0,.32);--line:rgba(160,185,225,.20);
+ --ink:#F4F2E6;--body:#E7E6D8;--mute:#A6B3CA;--title:#EEE6A4;--accent:#3FD9D0;--accent-ink:#063B3F;--accent-soft:rgba(63,217,208,.15);--accent-text:#5FE6DE;
+ --primary:#3FD9D0;--primary-ink:#063B3F;--second:#3C6FB8;--second-ink:#F4F2E6;--knob:#F4F2E6;--bad:#FF6A5C;--gold:#FFE26A;--good:#7BE06A;
+ --blur:14px;--scrim:rgba(8,12,24,.30);
+ --sheen-h:46px;--sheen:radial-gradient(90% 46px at 50% 0,rgba(255,255,255,.075),rgba(255,255,255,0) 100%);
+ --lit:inset 0 1px 0 rgba(255,255,255,.16),inset 0 -1px 0 rgba(0,0,0,.30);
+ --btnlit:inset 0 1px 0 rgba(255,255,255,.16),inset 0 -1px 0 rgba(0,0,0,.25);
+ --fieldlit:inset 0 1px 2px rgba(0,0,0,.25);
+ --btngloss:linear-gradient(rgba(255,255,255,.22),rgba(255,255,255,.06))}
+.night{--panel:rgba(14,21,36,.84);--field:rgba(0,0,0,.25);--raised:rgba(28,42,66,.85);--track:rgba(255,255,255,.12);--line:rgba(140,190,230,.16);
+ --ink:#EAF2F8;--body:#D7E2EC;--mute:#8EA3BB;--title:#EAF2F8;--accent:#3FD9D0;--accent-ink:#063B3F;--accent-soft:rgba(63,217,208,.14);--accent-text:#3FD9D0;
+ --primary:#3FD9D0;--primary-ink:#063B3F;--second:rgba(28,42,66,.85);--second-ink:#EAF2F8;--knob:#EAF2F8;--bad:#FF6B5E;--gold:#FFE26A;--good:#6BDC5A;
+ --blur:22px;--scrim:rgba(6,14,26,.30);
+ --sheen-h:1px;--sheen:rgba(255,255,255,.10);
+ --lit:inset 0 1px 0 rgba(255,255,255,.08);--btnlit:none;--fieldlit:none;--btngloss:none}
+.slate{--panel:#4F6990;--field:#3A5178;--raised:#5F7BA4;--track:#2E3C4F;--line:#2E3C4F;
+ --ink:#F2EFCF;--body:#EAE8A2;--mute:#C3CCDB;--title:#EAE8A2;--accent:#49A1D3;--accent-ink:#0F2F48;--accent-soft:rgba(73,161,211,.30);--accent-text:#EAE8A2;
+ --primary:#49A1D3;--primary-ink:#0F2F48;--second:#2D5EA4;--second-ink:#EAE8A2;--knob:#EAE8A2;--bad:#FF8A70;--gold:#FFE26A;--good:#7BE06A;
+ --blur:0px;--scrim:rgba(0,0,0,.18);
+ --sheen-h:60px;--sheen:linear-gradient(rgba(255,255,255,.12),rgba(255,255,255,0));
+ --lit:inset 0 2px 0 rgba(255,255,255,.22),inset 0 -3px 0 rgba(0,0,0,.25),0 0 0 3px #2E3C4F;
+ --btnlit:inset 0 1px 0 rgba(255,255,255,.30),inset 0 -2px 0 rgba(0,0,0,.25);
+ --fieldlit:inset 0 2px 3px rgba(0,0,0,.30);
+ --btngloss:linear-gradient(rgba(255,255,255,.38),rgba(255,255,255,.10))}
+.modern{--panel:rgba(66,97,140,.97);--tray:#354F75;--field:#2C4366;--raised:#50719C;--raised-top:#5B7EAA;--track:#22344F;--line:rgba(20,32,52,.55);--ring:#22344F;--well:rgba(16,28,48,.45);
+ --ink:#F6F4E8;--body:#F1EFDD;--mute:#C3CEE0;--title:#EAE899;--accent:#05A3D8;--accent-top:#1BB1E2;--accent-rim:#45D8E7;--accent-ink:#04263C;--accent-soft:rgba(5,163,216,.24);--accent-text:#7DD6F5;
+ --primary:#05A3D8;--primary-ink:#04263C;--second:#145FA9;--second-top:#2370BC;--second-ink:#EAE899;--knob:#F6F4E8;--bad:#FF8B74;--gold:#FFE26A;--good:#7BE06A;
+ --blur:10px;--scrim:rgba(10,16,30,.22);--sheen-h:0px;--sheen:none;
+ --lit:inset 0 1px 0 rgba(200,225,255,.30),inset 0 -2px 0 rgba(12,22,40,.30),0 0 0 2px var(--ring);
+ --btnlit:none;--fieldlit:inset 0 2px 4px rgba(8,15,32,.45);--btngloss:none}
+.modern.dark{--panel:rgba(39,57,90,.97);--tray:#1B2944;--field:#16213A;--raised:#34507A;--raised-top:#3E5D89;--track:#121B2E;--ring:#101A2C;--well:rgba(4,8,18,.55);
+ --mute:#A9B7CF;--accent-soft:rgba(5,163,216,.20);--second:#12549A;--second-top:#1D62AA;
+ --lit:inset 0 1px 0 rgba(160,190,240,.20),inset 0 -2px 0 rgba(4,8,18,.35),0 0 0 2px var(--ring);--fieldlit:inset 0 2px 4px rgba(2,6,16,.55)}
+.modern .body,.modern .alert .body2{background:var(--tray);border-radius:12px;box-shadow:inset 0 2px 5px rgba(6,12,26,.40),inset 0 -1px 0 rgba(170,200,245,.10)}
+.modern .body{margin:0 12px 12px;padding:14px}
+.modern .alert .body2{padding:12px 14px}
+.modern .nav{border-right-color:rgba(10,18,34,.35)}
+.modern .help{border-top-color:rgba(10,18,34,.35)}
+.modern .x{border:none;background:linear-gradient(var(--raised-top),var(--raised));box-shadow:0 0 0 2px var(--well),inset 0 1px 0 rgba(220,235,255,.35),inset 0 -1px 0 rgba(10,20,40,.35)}
+.modern .sl,.modern .tog{box-shadow:inset 0 1px 3px rgba(6,12,26,.55)}
+.modern .sl s{box-shadow:0 1px 3px rgba(6,12,26,.6),inset 0 -1px 0 rgba(0,0,0,.15)}
+/* slate buttons: slate's opaque coloured faces (readable labels), with glass's sharp lighting: a crisp bright top edge,
+   a fine inner hairline, a soft glow rising from the bottom, set in a recessed well */
+.modern .btn,.modern .x{border:none;color:var(--title);background:linear-gradient(var(--raised-top),var(--raised) 70%);
+ box-shadow:0 0 0 3px var(--well),inset 0 0 0 1px rgba(255,255,255,.06),inset 0 -6px 10px rgba(170,205,255,.05),0 2px 4px rgba(6,12,26,.22)}
+.modern .btn.p{color:var(--primary-ink);background:linear-gradient(var(--accent-top),var(--accent) 70%);
+ box-shadow:0 0 0 3px var(--well),inset 0 0 0 1px rgba(120,225,250,.20),inset 0 -6px 10px rgba(110,220,250,.12),0 2px 5px rgba(5,120,170,.20)}
+.modern .btn.s{color:var(--second-ink);background:linear-gradient(var(--second-top),var(--second) 70%);
+ box-shadow:0 0 0 3px var(--well),inset 0 0 0 1px rgba(120,170,240,.15),inset 0 -6px 10px rgba(110,160,240,.09),0 2px 4px rgba(6,12,26,.22)}
+/* the top shine is a border on a rounded overlay, so it thins out along the corner curves, and fades downward */
+.modern .btn,.modern .x{--hl:rgba(176,200,232,.60);position:relative}
+.modern .btn.p{--hl:rgba(110,212,240,.85)}
+.modern .btn.s{--hl:rgba(112,160,222,.75)}
+.modern:not(.glass) .btn:after,.modern:not(.glass) .x:after{content:"";position:absolute;inset:0;border-radius:inherit;border-top:1.5px solid var(--hl);
+ -webkit-mask-image:linear-gradient(#000 0,#000 30%,transparent 60%);mask-image:linear-gradient(#000 0,#000 30%,transparent 60%);pointer-events:none}
+.modern .btns{gap:14px}
+/* glass buttons: translucent tinted face over the blur, bright top edge, soft inner glow */
+.modern.glass .btn,.modern.glass .x{background:rgba(255,255,255,.10);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);color:var(--ink);
+ box-shadow:inset 0 1px 0 rgba(255,255,255,.40),inset 0 0 0 1px rgba(255,255,255,.14),inset 0 -8px 14px rgba(255,255,255,.04),0 2px 8px rgba(0,0,0,.22)}
+.modern.glass .btn.p{background:rgba(5,163,216,.62);color:#F6FCFF;box-shadow:inset 0 1px 0 rgba(200,245,255,.75),inset 0 0 0 1px rgba(120,220,255,.35),inset 0 -10px 16px rgba(120,220,255,.18),0 2px 10px rgba(5,163,216,.30)}
+.modern.glass .btn.s{background:rgba(20,95,169,.55);color:var(--ink);box-shadow:inset 0 1px 0 rgba(170,210,255,.6),inset 0 0 0 1px rgba(120,170,240,.30),0 2px 8px rgba(0,0,0,.25)}
+.seg{display:inline-flex;background:#1b1f27;border-radius:20px;padding:3px}
+.seg span{padding:4px 14px;border-radius:16px;font-size:12px;cursor:pointer;color:#a3abb6}
+.seg span.on{background:#52B4E6;color:#0B2A40}
+.wash{--sheen-h:100%;--sheen:linear-gradient(rgba(255,255,255,.07),rgba(255,255,255,0) 38%);--lit:inset 0 1px 0 rgba(255,255,255,.10)}
+</style>
+</head>
+<body><div class="page">
+
+<h1>OpenSO interface theme: directions</h1>
+<p class="lead">The palette for every modern window in the game and the launcher, chosen so the new screens still feel like The Sims Online. Each direction is shown on the same Settings window, an alert and the money pill, over a lot.</p>
+
+<h2>What the original uses</h2>
+<p class="lead" style="margin-bottom:10px">Sampled from the stock TSO dialog in the current build, converted to sRGB from the Mac display profile the screenshots carry (the raw pixel values look duller). The Sims 1 adds the plumbob green and the money gold.</p>
+<div class="src">
+ <div class="chip" style="background:#4D6F97"><b>#4D6F97</b>Panel: slate periwinkle</div>
+ <div class="chip" style="background:#3A5371"><b>#3A5371</b>Panel grille</div>
+ <div class="chip" style="background:#2A3C51"><b>#2A3C51</b>Frame outline</div>
+ <div class="chip" style="background:#05A3D8;color:#04263C"><b>#05A3D8</b>Cyan button (face)</div>
+ <div class="chip" style="background:#45D8E7;color:#04263C"><b>#45D8E7</b>Cyan button rim light</div>
+ <div class="chip" style="background:#145FA9"><b>#145FA9</b>Royal button</div>
+ <div class="chip" style="background:#EAE899;color:#3a3610"><b>#EAE899</b>Pale-yellow text</div>
+ <div class="chip" style="background:#3FD9D0;color:#063B3F"><b>#3FD9D0</b>OpenSO teal (launcher)</div>
+</div>
+<p class="lead">What makes it feel like TSO: a blue hue around 217°, low saturation, warm pale-yellow type, chunky rounded shapes and lit plastic (a bright top edge and a dark bottom edge, with a gloss band on buttons). What makes it feel dated: a mid-light panel that fights the game for attention, yellow on blue for all body text, and heavy outlines.</p>
+
+<section class="dir">
+ <div class="dirhead"><h2>4 · Modern slate</h2><span class="tag">Best of all three</span><span class="seg" id="bseg" style="margin-left:auto"><span class="on" data-b="slate">Slate buttons</span><span data-b="glass">Glass buttons</span></span><span class="seg" id="mseg" style="margin-left:8px"><span class="on" data-m="light">Light</span><span data-m="dark">Dark</span></span></div>
+ <p class="why">Classic slate's shaping (chunky radius, dark frame ring, a deeper tray for the content, buttons set in recessed wells like the original), with the slate taken a step deeper so it looks less 2002. Colours are TSO's own, measured in sRGB: the cyan button #05A3D8 and royal #145FA9. Buttons come in two styles to compare: <b>Slate</b>, the original's opaque coloured face for readable labels, lit like glass with a crisp bright top edge, a fine inner hairline and a soft glow from below (no gloss band), and <b>Glass</b>, a tinted see-through face over the blur. Pale yellow stays for titles and labels; body text is warm white. Light and Dark keep the same shapes and accent; Dark would be a player setting.</p>
+ <div class="stage modern" id="mstage">
+  <div class="win">
+   <div class="tb"><span class="t">Settings</span><span class="x">✕</span></div>
+   <div class="body">
+    <div class="nav"><div class="on">Display</div><div>Performance</div><div>Quality</div><div>Effects</div><div>World</div><div class="gap"></div><div>Sound</div><div>Chat</div><div>Interface</div><div class="gap"></div><div>Select Sim</div><div class="exit">Exit</div></div>
+    <div class="pane">
+     <div class="r">Preset<span class="field">Medium <i>▼</i></span></div>
+     <div class="hd">Graphics mode</div>
+     <div class="r">2D / 3D<span class="btn" style="width:190px;justify-content:center">Switch to Hybrid 2D</span></div>
+     <div class="hd">Interface</div>
+     <div class="r">Edge scrolling<span class="tog"></span></div>
+     <div class="r">Music volume<span class="sl"><b></b><s></s></span></div>
+     <div class="r">Weather<span class="tog off"></span></div>
+     <div class="btns"><span class="btn p">Apply</span><span class="btn s">Defaults</span><span class="btn">Cancel</span></div>
+     <div class="help">Scroll the camera when the mouse touches the edge of the window.</div>
+    </div>
+   </div>
+  </div>
+  <div class="alert"><div class="t">Leaving City</div><div class="body2"><p>You are about to leave the city. Do you want to continue?</p></div><div class="btns"><span class="well"><span class="btn s">No</span></span><span class="well"><span class="btn p">Yes</span></span></div></div>
+  <div class="money"><span class="g">§1,000,000</span><span class="ok">● Mood</span></div>
+ </div>
+ <div class="sw">
+  <div style="background:#42618C"><b>#42618C · 97%</b><span>Panel (frame)</span></div>
+  <div style="background:#354F75"><b>#354F75</b><span>Tray</span></div>
+  <div style="background:#50719C"><b>#50719C</b><span>Raised</span></div>
+  <div style="background:#22344F"><b>#22344F</b><span>Frame ring</span></div>
+  <div style="background:#F6F4E8;color:#222"><b>#F6F4E8</b><span>Ink</span></div>
+  <div style="background:#EAE899;color:#3a3610"><b>#EAE899</b><span>Title, labels</span></div>
+  <div style="background:#05A3D8;color:#04263C"><b>#05A3D8</b><span>Accent (TSO cyan)</span></div>
+  <div style="background:#145FA9"><b>#145FA9</b><span>Secondary (TSO royal)</span></div>
+ </div>
+</section>
+
+<section class="dir">
+ <div class="dirhead"><h2>1 · Indigo plastic</h2></div>
+ <p class="why">TSO's own blue, taken darker so the game stays the brightest thing on screen. Lit like plastic rather than painted with a gradient: a fine highlight on the top edge, a soft sheen in the top 46 units, and a dark bottom edge. Pale-yellow stays for titles only; body text is a warm white. Teal is the one accent, shared with the launcher; TSO's royal blue becomes the secondary button.</p>
+ <div class="stage indigo">
+  <div class="win">
+   <div class="tb"><span class="t">Settings</span><span class="x">✕</span></div>
+   <div class="body">
+    <div class="nav"><div class="on">Display</div><div>Performance</div><div>Quality</div><div>Effects</div><div>World</div><div class="gap"></div><div>Sound</div><div>Chat</div><div>Interface</div><div class="gap"></div><div>Select Sim</div><div class="exit">Exit</div></div>
+    <div class="pane">
+     <div class="r">Preset<span class="field">Medium <i>▼</i></span></div>
+     <div class="hd">Graphics mode</div>
+     <div class="r">2D / 3D<span class="btn" style="width:190px;justify-content:center">Switch to Hybrid 2D</span></div>
+     <div class="hd">Interface</div>
+     <div class="r">Edge scrolling<span class="tog"></span></div>
+     <div class="r">Music volume<span class="sl"><b></b><s></s></span></div>
+     <div class="r">Weather<span class="tog off"></span></div>
+     <div class="btns"><span class="btn p gl">Apply</span><span class="btn s gl">Defaults</span><span class="btn">Cancel</span></div>
+     <div class="help">Scroll the camera when the mouse touches the edge of the window.</div>
+    </div>
+   </div>
+  </div>
+  <div class="alert"><div class="t">Leaving City</div><p>You are about to leave the city. Do you want to continue?</p><div class="btns"><span class="btn">No</span><span class="btn p gl">Yes</span></div></div>
+  <div class="money"><span class="g">§1,000,000</span><span class="ok">● Mood</span></div>
+ </div>
+ <div class="sw">
+  <div style="background:#1F2C46"><b>#1F2C46 · 94%</b><span>Panel</span></div>
+  <div style="background:#2A3B5C"><b>#2A3B5C</b><span>Field</span></div>
+  <div style="background:#33476B"><b>#33476B</b><span>Raised</span></div>
+  <div style="background:#F4F2E6;color:#222"><b>#F4F2E6</b><span>Ink</span></div>
+  <div style="background:#A6B3CA;color:#1a2233"><b>#A6B3CA</b><span>Mute</span></div>
+  <div style="background:#EEE6A4;color:#3a3610"><b>#EEE6A4</b><span>Title</span></div>
+  <div style="background:#3FD9D0;color:#063B3F"><b>#3FD9D0</b><span>Accent</span></div>
+  <div style="background:#3C6FB8"><b>#3C6FB8</b><span>Secondary</span></div>
+ </div>
+</section>
+
+<section class="dir">
+ <div class="dirhead"><h2>2 · Night glass</h2></div>
+ <p class="why">The Phase 0 mock-ups: dark navy glass with a strong blur and only a hairline of light on the top edge. The most "2026", the least TSO: no yellow, no plastic, and the blurred lot shows through more.</p>
+ <div class="stage night">
+  <div class="win">
+   <div class="tb"><span class="t">Settings</span><span class="x">✕</span></div>
+   <div class="body">
+    <div class="nav"><div class="on">Display</div><div>Performance</div><div>Quality</div><div>Effects</div><div>World</div><div class="gap"></div><div>Sound</div><div>Chat</div><div>Interface</div><div class="gap"></div><div>Select Sim</div><div class="exit">Exit</div></div>
+    <div class="pane">
+     <div class="r">Preset<span class="field">Medium <i>▼</i></span></div>
+     <div class="hd">Graphics mode</div>
+     <div class="r">2D / 3D<span class="btn" style="width:190px;justify-content:center">Switch to Hybrid 2D</span></div>
+     <div class="hd">Interface</div>
+     <div class="r">Edge scrolling<span class="tog"></span></div>
+     <div class="r">Music volume<span class="sl"><b></b><s></s></span></div>
+     <div class="r">Weather<span class="tog off"></span></div>
+     <div class="btns"><span class="btn p">Apply</span><span class="btn s">Defaults</span><span class="btn">Cancel</span></div>
+     <div class="help">Scroll the camera when the mouse touches the edge of the window.</div>
+    </div>
+   </div>
+  </div>
+  <div class="alert"><div class="t">Leaving City</div><p>You are about to leave the city. Do you want to continue?</p><div class="btns"><span class="btn">No</span><span class="btn p">Yes</span></div></div>
+  <div class="money"><span class="g">§1,000,000</span><span class="ok">● Mood</span></div>
+ </div>
+</section>
+
+<section class="dir">
+ <div class="dirhead"><h2>3 · Classic slate</h2></div>
+ <p class="why">The original colours almost as they are (periwinkle panel, dark frame, yellow text, cyan and royal pill buttons), redrawn as vectors with modern spacing and type. The most nostalgic; the panel is bright enough to compete with the lot, and yellow body text is harder to read in long pages.</p>
+ <div class="stage slate">
+  <div class="win">
+   <div class="tb"><span class="t">Settings</span><span class="x">✕</span></div>
+   <div class="body">
+    <div class="nav"><div class="on">Display</div><div>Performance</div><div>Quality</div><div>Effects</div><div>World</div><div class="gap"></div><div>Sound</div><div>Chat</div><div>Interface</div><div class="gap"></div><div>Select Sim</div><div class="exit">Exit</div></div>
+    <div class="pane">
+     <div class="r">Preset<span class="field">Medium <i>▼</i></span></div>
+     <div class="hd">Graphics mode</div>
+     <div class="r">2D / 3D<span class="btn s gl" style="width:190px;justify-content:center">Switch to Hybrid 2D</span></div>
+     <div class="hd">Interface</div>
+     <div class="r">Edge scrolling<span class="tog"></span></div>
+     <div class="r">Music volume<span class="sl"><b></b><s></s></span></div>
+     <div class="r">Weather<span class="tog off"></span></div>
+     <div class="btns"><span class="btn p gl">Apply</span><span class="btn s gl">Defaults</span><span class="btn s gl">Cancel</span></div>
+     <div class="help">Scroll the camera when the mouse touches the edge of the window.</div>
+    </div>
+   </div>
+  </div>
+  <div class="alert"><div class="t">Leaving City</div><p>You are about to leave the city. Do you want to continue?</p><div class="btns"><span class="btn s gl">No</span><span class="btn p gl">Yes</span></div></div>
+  <div class="money"><span class="g">§1,000,000</span><span class="ok">● Mood</span></div>
+ </div>
+</section>
+
+<h2>Tune indigo plastic</h2>
+<p class="lead" style="margin-bottom:10px">Drag the background from the dark indigo towards TSO's slate, and the accent from OpenSO teal towards TSO's cyan button. Everything else follows from those two.</p>
+<div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px" id="presets"></div>
+<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(380px,1fr));gap:10px 30px;margin-bottom:14px;font-size:13px;color:#c8ced8" id="ctl"></div>
+<div class="stage indigo" id="tune">
+  <div class="win">
+   <div class="tb"><span class="t">Settings</span><span class="x">✕</span></div>
+   <div class="body">
+    <div class="nav"><div class="on">Display</div><div>Performance</div><div>Quality</div><div>Effects</div><div>World</div><div class="gap"></div><div>Sound</div><div>Chat</div><div>Interface</div><div class="gap"></div><div>Select Sim</div><div class="exit">Exit</div></div>
+    <div class="pane">
+     <div class="r">Preset<span class="field">Medium <i>▼</i></span></div>
+     <div class="hd">Graphics mode</div>
+     <div class="r">2D / 3D<span class="btn" style="width:190px;justify-content:center">Switch to Hybrid 2D</span></div>
+     <div class="hd">Interface</div>
+     <div class="r">Edge scrolling<span class="tog"></span></div>
+     <div class="r">Music volume<span class="sl"><b></b><s></s></span></div>
+     <div class="r">Weather<span class="tog off"></span></div>
+     <div class="btns"><span class="btn p gl">Apply</span><span class="btn s gl">Defaults</span><span class="btn">Cancel</span></div>
+     <div class="help">Scroll the camera when the mouse touches the edge of the window.</div>
+    </div>
+   </div>
+  </div>
+  <div class="alert"><div class="t">Leaving City</div><p>You are about to leave the city. Do you want to continue?</p><div class="btns"><span class="btn">No</span><span class="btn p gl">Yes</span></div></div>
+  <div class="money"><span class="g">§1,000,000</span><span class="ok">● Mood</span></div>
+</div>
+<div class="sw" id="tunesw"></div>
+<p class="note" id="tunecode" style="margin-bottom:34px;font-family:ui-monospace,monospace"></p>
+
+<h2>Gloss: gradient wash vs lit plastic</h2>
+<p class="lead" style="margin-bottom:10px">The current build washes the top 38% of the panel with white, which reads as a gradient and greys the panel. Lit plastic keeps the panel one colour and puts the light on the edges, with a short soft sheen at the top.</p>
+<div class="cmp">
+ <div><div class="stage indigo wash"><div class="win"><div class="tb"><span class="t">Settings</span><span class="x">✕</span></div><div class="body" style="height:120px"></div></div></div><p class="note">Current: wash over the top third</p></div>
+ <div><div class="stage indigo"><div class="win"><div class="tb"><span class="t">Settings</span><span class="x">✕</span></div><div class="body" style="height:120px"></div></div></div><p class="note">Proposed: edge light and short sheen</p></div>
+</div>
+
+<h2>Applies everywhere</h2>
+<table>
+ <tr><th>Piece</th><th>Rule</th></tr>
+ <tr><td>Panels</td><td>One colour, about 94% opaque, with blur behind; lit edges, never a vertical gradient</td></tr>
+ <tr><td>Type</td><td>Rubik; titles in pale yellow, body in warm white, secondary in cool grey</td></tr>
+ <tr><td>Accent</td><td>Teal only, for the main action, selection and switches; shared with the launcher</td></tr>
+ <tr><td>Buttons</td><td>Primary teal, secondary royal blue, others raised indigo; the two coloured kinds carry a small gloss band</td></tr>
+ <tr><td>Status</td><td>Plumbob green for good, money gold, a warm red for danger</td></tr>
+ <tr><td>Launcher</td><td>Dark mode takes the same panel, ink and accent values; light mode keeps its own greys</td></tr>
+</table>
+
+</div><script>
+document.querySelectorAll("#bseg span").forEach(b=>b.onclick=()=>{document.querySelectorAll("#bseg span").forEach(x=>x.classList.toggle("on",x==b));document.getElementById("mstage").classList.toggle("glass",b.dataset.b=="glass")});
+document.querySelectorAll("#mseg span").forEach(b=>b.onclick=()=>{document.querySelectorAll("#mseg span").forEach(x=>x.classList.toggle("on",x==b));document.getElementById("mstage").classList.toggle("dark",b.dataset.m=="dark")});
+
+const C=[["hue","Background hue",205,235,1,"°"],["sat","Background saturation",12,45,1,"%"],["lig","Background lightness",14,42,1,"%"],["op","Background opacity",80,100,1,"%"],["acc","Accent: teal → cyan",0,100,1,"%"]];
+const P={"As drawn":{hue:220,sat:39,lig:20,op:94,acc:0},"Softer indigo":{hue:218,sat:32,lig:25,op:95,acc:55},"Toward slate":{hue:217,sat:29,lig:31,op:96,acc:80},"TSO slate":{hue:216,sat:29,lig:43,op:100,acc:100}};
+const st={...P["Softer indigo"]};
+const ctl=document.getElementById('ctl'),tune=document.getElementById('tune');
+function hsl(h,s,l){s/=100;l/=100;const k=n=>(n+h/30)%12,a=s*Math.min(l,1-l),f=n=>l-a*Math.max(-1,Math.min(k(n)-3,9-k(n),1));return [f(0),f(8),f(4)].map(x=>Math.round(x*255))}
+const hex=c=>'#'+c.map(x=>x.toString(16).padStart(2,'0')).join('').toUpperCase();
+const mix=(a,b,t)=>a.map((x,i)=>Math.round(x+(b[i]-x)*t));
+function apply(){
+ const {hue,sat,lig,op,acc}=st,o=op/100;
+ const panel=hsl(hue,sat,lig),field=hsl(hue,sat,lig+5),raised=hsl(hue,sat-2,lig+10),hover=hsl(hue,sat-2,lig+14);
+ const light=lig>32;
+ const accent=mix([63,217,208],[73,161,211],acc/100);
+ const accText=mix(accent,[255,255,255],light?0.55:0.15);
+ const ink=hex(mix(accent,[4,20,30],0.82));
+ const second=hsl(hue-2,48,light?34:40);
+ const v={'--panel':`rgba(${panel},${o})`,'--field':hex(field),'--raised':hex(raised),'--accent':hex(accent),'--primary':hex(accent),'--accent-ink':ink,'--primary-ink':ink,
+  '--accent-soft':`rgba(${accent},${light?.28:.16})`,'--accent-text':hex(accText),'--second':hex(second),'--mute':hex(hsl(hue,22,Math.min(82,lig+46))),
+  '--line':`rgba(160,185,225,${light?.30:.20})`,'--track':`rgba(0,0,0,${light?.30:.32})`,'--scrim':`rgba(8,12,24,${light?.18:.30})`};
+ for(const k in v) tune.style.setProperty(k,v[k]);
+ document.getElementById('tunesw').innerHTML=[[panel,'Panel · '+op+'%'],[field,'Field'],[raised,'Raised'],[hover,'Hover'],[accent,'Accent'],[second,'Secondary']].map(([c,n])=>`<div style="background:${hex(c)};color:${n=='Accent'?ink:'#fff'}"><b>${hex(c)}</b><span>${n}</span></div>`).join('');
+ document.getElementById('tunecode').textContent=`hue ${hue}° · sat ${sat}% · light ${lig}% · opacity ${op}% · accent ${acc}% toward cyan`;
+ C.forEach(([k])=>{document.getElementById('r_'+k).value=st[k];document.getElementById('o_'+k).textContent=st[k]+C.find(c=>c[0]==k)[5]});
+}
+C.forEach(([k,label,min,max,step,u])=>{const d=document.createElement('label');d.style.cssText='display:grid;grid-template-columns:170px 1fr 44px;align-items:center;gap:10px';
+ d.innerHTML=`<span>${label}</span><input type="range" id="r_${k}" min="${min}" max="${max}" step="${step}"><span id="o_${k}" style="text-align:right"></span>`;ctl.appendChild(d);
+ d.querySelector('input').addEventListener('input',e=>{st[k]=+e.target.value;apply()})});
+const pr=document.getElementById('presets');
+for(const n in P){const b=document.createElement('span');b.className='chip';b.style.cssText='cursor:pointer;background:#1b1f27;padding:6px 12px';b.textContent=n;b.onclick=()=>{Object.assign(st,P[n]);apply()};pr.appendChild(b)}
+apply();
+</script>
+</body>
+</html>
