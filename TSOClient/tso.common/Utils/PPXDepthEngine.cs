@@ -809,6 +809,16 @@ namespace FSO.Common.Utils
                 return System.Math.Max(s.MipBiasFloor, TAAMipBiasRaw * s.MipBiasScale);
             }
         }
+        /// <summary>As <see cref="TAAMipBias"/>, for reconstructed objects (their own floor, ObjectMipBiasFloor).</summary>
+        public static float TAAMipBiasObjects
+        {
+            get
+            {
+                if (TAAMipBiasRaw >= 0f) return 0f;
+                var s = FSO.Common.Rendering.VistaSettings.Live(_MipSettings);
+                return System.Math.Max(s.ObjectMipBiasFloor, TAAMipBiasRaw * s.MipBiasScale);
+            }
+        }
         // true only while DrawBackbuffer invokes TAAFunc as the upscaler stage (TAAResolve binds native history)
         public static bool TAAUpscaleMode;
         // ambient occlusion (SSAO); runs before bloom. null = off

@@ -319,11 +319,12 @@ namespace FSO.LotView.RC
             // In the prepass walls write camera-induced screen-space velocity (TAA reprojection,
             // per-pixel motion blur) and their normal.
             bool useVelocity = FSO.Common.Utils.PPXDepthEngine.InPrepass;
+            // every pass: the effect is shared with objects, which set their own bias
+            effect.MipBias = FSO.Common.Utils.PPXDepthEngine.TAAMipBias;
             if (useVelocity)
             {
                 effect.ViewProjection = state.ViewProjection;
                 effect.JitterNDC = state.TAAJitter; // un-jitter the velocity pass
-                effect.MipBias = FSO.Common.Utils.PPXDepthEngine.TAAMipBias; // sharper wall-texture mips under TAA
                 // For subworld neighbour-lot rendering, Cameras.ModelTranslation offsets the camera;
                 // state.ViewProjection already includes it but state.PreviousViewProjection doesn't.
                 // Apply the same translation so velocity for static subworld walls is ~zero rather than

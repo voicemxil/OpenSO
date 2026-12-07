@@ -47,6 +47,7 @@ uniform float EdgeSeed;
 uniform float HullMargin; // OpenSO: motion bound clamp margin around the 3x3 hull (0.15 upstream)
 uniform float BoundSpeed; // OpenSO: speed (px/frame) at which that clamp is at full strength (0.5 upstream)
 uniform float ObsCarry;   // OpenSO: 1 on the first frame after a render-size change, see Prep
+uniform float SigmaUp;    // OpenSO local tuning: 0.40 literal in the HLSL (static splat sigma at >= 2x)
 uniform float StillCap;   // OpenSO: weight of the still-surface rule on partially overlapped edge pixels
 uniform float ReactiveAmount;
 uniform float Pad0;
@@ -1420,7 +1421,7 @@ void main()
 
     // -----------------------------------------------------------------------
     // 2) Separable narrow jittered splat.
-    float sigmaBase = mix(SigmaMin, max(SigmaMin, 0.40), Sat(maxScale - 1.0));
+    float sigmaBase = mix(SigmaMin, max(SigmaMin, SigmaUp), Sat(maxScale - 1.0));
     float sigmaMove = max(sigmaBase, 0.32 * maxScale); // OpenSO (designer's patch): 0.24, wider for moving-edge AA
     float sigmaSplat = mix(sigmaBase, sigmaMove, Sat(speedPx / 1.0));
     float inv2Sig2 = -0.5 / (sigmaSplat * sigmaSplat);

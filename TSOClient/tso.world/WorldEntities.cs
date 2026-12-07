@@ -56,7 +56,7 @@ namespace FSO.LotView
             gd.BlendState = BlendState.NonPremultiplied;
             effect.ViewProjection = state.ViewProjection;
             effect.JitterNDC = state.TAAJitter; // un-jitter the velocity pass (0 when TAA off)
-            effect.MipBias = FSO.Common.Utils.PPXDepthEngine.TAAMipBias; // sharper texture mips under TAA at scale<1
+            effect.MipBias = FSO.Common.Utils.PPXDepthEngine.TAAMipBiasObjects; // sharper texture mips under TAA at scale<1
             // PreviousViewProjection is captured before subworld ModelTranslation is applied -
             // fold it in so static subworld geometry gets pure camera-motion velocity
             var prevVP = state.PreviousViewProjection;
@@ -151,7 +151,7 @@ namespace FSO.LotView
             gd.BlendState = blend;
             effect.ViewProjection = state.ViewProjection;
             effect.JitterNDC = state.TAAJitter; // un-jitter the velocity pass (0 when TAA off)
-            effect.MipBias = FSO.Common.Utils.PPXDepthEngine.TAAMipBias; // sharper texture mips under TAA at scale<1
+            effect.MipBias = FSO.Common.Utils.PPXDepthEngine.TAAMipBiasObjects; // sharper texture mips under TAA at scale<1
             // subworld ModelTranslation fix - see TerrainComponent.Draw
             var prevVP = state.PreviousViewProjection;
             if (state.Cameras.ModelTranslation.HasValue)

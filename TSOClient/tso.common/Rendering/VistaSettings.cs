@@ -34,6 +34,12 @@ namespace FSO.Common.Rendering
         // Host side, not shader constants: the scene's texture mip bias under temporal AA is
         // max(MipBiasFloor, log2(render / output) * MipBiasScale). See PPXDepthEngine.TAAMipBias.
         public float MipBiasFloor = -0.25f, MipBiasScale = 1f;
+        // The same floor for reconstructed / remeshed objects, which may take a sharper bias than walls and floors.
+        public float ObjectMipBiasFloor = -0.25f;
+        // LOCAL TUNING (OpenGL only for now): the static splat sigma reached at 2x upscale and beyond, in display
+        // pixels. 0.40 is the literal in vista3.hlsl; lower is sharper at low render scales but needs more frames
+        // to cover every output pixel. Bake the chosen value into both shaders and drop this when settled.
+        public float SigmaUp = 0.40f;
 
         /// <summary>OPENSO_VISTA=off: never use Vista (Cosmic TAA instead), e.g. to compare the two.</summary>
         public static readonly bool Off = string.Equals(Environment.GetEnvironmentVariable("OPENSO_VISTA")?.Trim(), "off", StringComparison.OrdinalIgnoreCase);
