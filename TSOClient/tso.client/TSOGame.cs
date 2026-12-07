@@ -752,12 +752,17 @@ namespace FSO.Client
             }
         }
 
-        /// <summary>The user's frame cap in fps (0 = unlimited).</summary>
+        /// <summary>The user's frame cap in fps (0 = unlimited), held to 30 in macOS Low Power Mode.</summary>
         private int UserFrameCap()
         {
             int limit = GlobalSettings.Default.FrameRateLimit;
-            if (limit == -1) return DisplayHz;
-            return Math.Max(0, limit);
+            limit = (limit == -1) ? DisplayHz : Math.Max(0, limit);
+            if (FSO.Common.Utils.MacPowerMode.LowPower)
+            {
+                int low = FSO.Common.Utils.MacPowerMode.LowPowerFps;
+                limit = (limit > 0) ? Math.Min(limit, low) : low;
+            }
+            return limit;
         }
 
         /// <summary>Called at the top of Update: hold the frame until it is due, then stamp its start.</summary>
