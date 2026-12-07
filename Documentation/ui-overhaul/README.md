@@ -91,7 +91,7 @@ The owner's answers to the first round of questions:
     - **Colour** is The Sims Online's own, a step deeper and cleaner: a slate-blue frame (#42618C) with a
       dark ring, content in a recessed tray (#354F75), TSO's cyan button (#05A3D8) as the one accent and
       its royal blue (#145FA9) as the secondary button, pale yellow (#EAE899) for titles and button labels,
-      warm white (#F6F4E8) for body text. The launcher's teal stays the brand colour for the logo.
+      warm white (#F6F4E8) for body text. The logo's colours are set by decision 12.
     - **Shape** follows TSO: chunky rounded corners, buttons set in recessed wells, recessed fields, tracks
       and trays.
     - **Light** is on the edges, not a gradient: each button has an opaque face with a crisp rim along its
@@ -99,10 +99,19 @@ The owner's answers to the first round of questions:
       top rim and a dark bottom rim. No iOS-6 gloss band.
     - **Light and Dark**: Dark keeps the same shapes and accent on a deep slate (#27395A, tray #1B2944). A
       player setting, with the launcher's light and dark modes to follow.
-    - **Translucency** stays available where it helps: windows are 97% opaque over a blurred game by
-      default, with a "Translucent windows" setting (80%) and a glass value for HUD pieces and chat.
+    - **Translucency** stays available where it helps: windows are opaque by default, with a
+      "Translucent windows" setting (80% over a blurred game) and a glass value for HUD pieces and chat.
     - **Colour space**: the hex values above are used as they are. Checked side by side on a Mac, the
       game shows its colour values the same way the mock-up page does, so no conversion is applied.
+12. **Brand colour: Bridge cyan** (7 December 2026, `mockups/brand.html`). The launcher's teal (#3FD9D0)
+    clashed with the Dark interface on the login screen, so the brand moves to a cyan between that teal and
+    TSO's button cyan. The plumbob greens and white stay as they are.
+    - Accent #3FD9D0 becomes #34C6E3; the ring gradient #6FF0E6 to #2FB8C4 becomes #7BE6F7 to #1FA6D8.
+    - The navy tile and ink move towards the interface's slate: #16314F, #0E2138 and #0A1626 become
+      #22375A, #16253F and #0E1828.
+    - The login map is hue-rotated 12 degrees and slightly desaturated (88%) to match.
+    - The game's login wordmark and map are recoloured on the UI-kit branch. Recoloured copies of the brand
+      files are drafted for review; the branding repository itself changes only once they are approved.
 
 ### Open design questions
 
