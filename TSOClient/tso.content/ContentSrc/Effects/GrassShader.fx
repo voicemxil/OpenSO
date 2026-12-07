@@ -199,6 +199,10 @@ float2 iterhash22(float2 uv) {
 	return tex2D(TerrainNoiseSampler, uv / 512.0).xy;
 }
 
+// OpenSO: blade-mipmap noise settings (set from TerrainComponent)
+float GrassNoiseBias = 0.0; // mip bias of the blade-mipmap noise: the TAA texture bias, like other textures
+float GrassNoiseFade = 1.0; // < 1 brings the noise in before the blades thin out at their fade distance
+
 float4 packDepth(float d) {
     float4 enc = float4(1.0, 255.0, 65025.0, 0.0) * d;
     enc = frac(enc);
@@ -788,16 +792,11 @@ void BasePS3D(GrassPSVTX input, out float4 color:COLOR0)
 	}
 	else {
 		color = gammaMad(color, lightProcessRoof(input.ModelPos) * LightDot(input.Normal), LightSpecular(color, input.Normal, input.ModelPos));
-		float a = 1 - (2 - sqrt(input.ScreenPos.z / (25 * GrassFadeMul)));
+		float a = 1 - (2 - sqrt(input.ScreenPos.z / (25 * GrassFadeMul * GrassNoiseFade)));
 		if (a > 0) {
 			a = min(1, a);
 			//blade mipmaps
-			// STOCHASTIC-CONTENT bias at HALF strength (MipBias * 0.5): the full TAA render-scale
-			// bias is right for structured textures (jitter accumulation reconstructs real detail),
-			// but grain noise sampled sharper than the render grid decorrelates per jitter phase —
-			// the resolve can neither lock nor converge it, reading as flicker that averages into
-			// mush. Half bias keeps grain near the stable footprint the non-temporal AA modes use.
-			float2 rand = tex2Dbias(TerrainNoiseMipSampler, float4(input.GrassInfo.yz * 100 / 1024.0, 0, MipBias * 0.5)).xy;
+			float2 rand = tex2Dbias(TerrainNoiseMipSampler, float4(input.GrassInfo.yz * 100 / 1024.0, 0, GrassNoiseBias)).xy;
 			float multex = rand.x;
             float2 lengthDensity = GetLengthDensity(input.GrassInfo.x);
             multex *= (0.5 + lengthDensity.y * 0.5) * (0.75 + lengthDensity.x * 0.25); // Base intensity (0-1): density (0.5-1.0) * length (0.75-1.0)
@@ -1174,8 +1173,12 @@ PrepassPSOutput BasePS3DPrepass(GrassPSVTXv input)
     PrepassPSOutput o;
     float4 color;
     BasePS3D(input.base, color);
-    // the lot fades out at its edge; past half way it stops counting as a surface
-    clip(color.a - 0.5);
+    // OpenSO: the lot fades out at its edge, and the colour pass alpha-blends that fade over the sky or
+    // backdrop. The fading ground's depth and motion are written wherever any of it is visible: what
+    // shows through behind it is smooth sky or the distant backdrop, which barely changes when moved with
+    // the ground, while the ground's own texture needs its real motion. (Cut at 50%, the outer half of
+    // the band carried the sky's motion under ground colour and smeared under temporal AA.)
+    clip(color.a - 0.01);
     o.velocity = VelocityOut(input.currClip, input.prevClip);
     o.normal = float4(normalize(input.base.Normal), 1);
     return o;

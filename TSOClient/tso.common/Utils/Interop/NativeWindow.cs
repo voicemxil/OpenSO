@@ -8,7 +8,6 @@
 
     public static class NativeWindow
     {
-        public static Action<nint, Action<string>> RegisterDragCallback = (window, func) => { };
         public static Func<nint, FSODisplayInfo> GetDisplayInfo = (window) => new FSODisplayInfo(1f);
     }
 }

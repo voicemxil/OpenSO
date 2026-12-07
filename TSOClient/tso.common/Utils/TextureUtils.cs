@@ -1,4 +1,5 @@
-﻿using Microsoft.Xna.Framework;
+﻿using System.Collections.Generic;
+using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Graphics;
 
 namespace FSO.Common.Utils
@@ -914,6 +915,66 @@ namespace FSO.Common.Utils
                 color1 = rightCol;
                 colorBin1 = rightBin;
             }
+        }
+
+        /// <summary>
+        /// A copy of a sprite's pixels with the colour of its opaque edge spread into the fully transparent
+        /// pixels around it, up to <paramref name="passes"/> pixels out. Alpha is unchanged. TSO sprites
+        /// store transparency as a key colour (usually bright green), which bilinear filtering in 3D
+        /// otherwise blends into every alpha edge as a green rim.
+        /// </summary>
+        public static Color[] BleedTransparent(Color[] data, int w, int h, int passes = 3)
+        {
+            if (data == null || w <= 0 || h <= 0 || data.Length < w * h) return data;
+            var result = (Color[])data.Clone();
+            // 0 = not yet coloured, 1 = coloured (opaque, or filled on an earlier pass)
+            var done = new byte[w * h];
+            bool any = false;
+            for (int i = 0; i < w * h; i++)
+            {
+                if (data[i].A > 0) done[i] = 1;
+                else
+                {
+                    result[i] = new Color(0, 0, 0, 0);
+                    any = true;
+                }
+            }
+            if (!any) return result;
+
+            var next = new List<int>();
+            for (int pass = 0; pass < passes; pass++)
+            {
+                next.Clear();
+                for (int y = 0; y < h; y++)
+                {
+                    for (int x = 0; x < w; x++)
+                    {
+                        int i = y * w + x;
+                        if (done[i] != 0) continue;
+                        int r = 0, g = 0, b = 0, t = 0;
+                        for (int dy = -1; dy <= 1; dy++)
+                        {
+                            int ny = y + dy;
+                            if (ny < 0 || ny >= h) continue;
+                            for (int dx = -1; dx <= 1; dx++)
+                            {
+                                int nx = x + dx;
+                                if (nx < 0 || nx >= w || (dx == 0 && dy == 0)) continue;
+                                int n = ny * w + nx;
+                                if (done[n] == 0) continue;
+                                var c = result[n];
+                                r += c.R; g += c.G; b += c.B; t++;
+                            }
+                        }
+                        if (t == 0) continue;
+                        result[i] = new Color((byte)(r / t), (byte)(g / t), (byte)(b / t), (byte)0);
+                        next.Add(i);
+                    }
+                }
+                if (next.Count == 0) break;
+                foreach (var i in next) done[i] = 1;
+            }
+            return result;
         }
 
         public static Color[] Decimate(Color[] old, int w, int h)

@@ -697,7 +697,7 @@ namespace FSO.Files.Formats.IFF.Chunks
                         () => {
                             DecodeIfRequired(false);
                             TextureData<byte>[] data;
-                            if (mip) data = TextureUtils.GenerateDXT5WithMips(result, effectiveWidth, Height, this.PixelData);
+                            if (mip) data = TextureUtils.GenerateDXT5WithMips(result, effectiveWidth, Height, Bled(effectiveWidth));
                             else
                             {
                                 data = new TextureData<byte>[]
@@ -723,7 +723,7 @@ namespace FSO.Files.Formats.IFF.Chunks
                             DecodeIfRequired(false);
 
                             TextureData<Color>[] data;
-                            if (mip) data = TextureUtils.GenerateMips(result, this.PixelData);
+                            if (mip) data = TextureUtils.GenerateMips(result, Bled(effectiveWidth));
                             else
                             {
                                 data = new TextureData<Color>[]
@@ -747,6 +747,15 @@ namespace FSO.Files.Formats.IFF.Chunks
             }
             if (TimedReferenceController.CurrentType != CacheType.PERMANENT) TimedReferenceController.KeepAlive(result, KeepAliveType.ACCESS);
             return result;
+        }
+
+        // Mipped (3D) textures: the transparent key colour replaced by the edge colour, so filtering
+        // doesn't put a rim of it around the sprite. PixelData itself is left as decoded.
+        private Color[] Bled(int width)
+        {
+            var px = this.PixelData;
+            if (px == null || width <= 0) return px;
+            return TextureUtils.BleedTransparent(px, width, px.Length / width);
         }
 
         public Texture2D TryGetCachedZ()

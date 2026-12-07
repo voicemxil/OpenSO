@@ -322,7 +322,7 @@ namespace FSO.Files.Formats.IFF.Chunks
 
                             TextureData<byte>[] data;
                             if (mip)
-                                data = TextureUtils.GenerateDXT5WithMips(PixelCache, w, h, Data);
+                                data = TextureUtils.GenerateDXT5WithMips(PixelCache, w, h, TextureUtils.BleedTransparent(Data, w, h));
                             else
                             {
                                 data = new TextureData<byte>[]
@@ -346,7 +346,7 @@ namespace FSO.Files.Formats.IFF.Chunks
 
                             TextureData<Color>[] data;
                             if (mip)
-                                data = TextureUtils.GenerateMips(PixelCache, Data);
+                                data = TextureUtils.GenerateMips(PixelCache, TextureUtils.BleedTransparent(Data, w, h));
                             else
                             {
                                 data = new TextureData<Color>[]

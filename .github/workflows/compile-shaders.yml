@@ -1,0 +1,73 @@
+name: Compile shaders
+
+# Reusable job: compile the desktop effect shaders from source and upload them as artifacts
+#   shaders-dx  -> TSOClient/tso.content/Content/DX/Effects   (Windows client, DirectX)
+#   shaders-ogl -> TSOClient/tso.content/Content/OGL/Effects  (DesktopGL: linux/osx, and the Windows client's GL mode)
+# Compiled effect .xnb are not committed (gitignored), so every client build downloads these before
+# `dotnet publish`. Called by dotnet.yml, release.yml and mac-test.yml; artifacts uploaded here belong to
+# the calling run, so their download-artifact steps find them by name.
+#
+# Runs on Windows: it's the only host where mgcb builds BOTH targets (on macOS/Linux the effect compiler
+# needs Wine, and its DX path can't run there at all — see .github/scripts/compile-shaders.sh).
+on:
+  workflow_call:
+
+jobs:
+  compile:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: "10.0.x"
+      # Shader compilation is deterministic in its inputs (the .fx sources, the compile script, and the
+      # pinned mgcb tool version), so cache the compiled .xnb output keyed on exactly those. Most pushes
+      # don't touch shaders — on a hit we skip the whole mgcb compile (the slowest part of this job). The
+      # cache is shared by every caller, so a release usually hits what per-push CI already filled.
+      # NOTE: exact-key only, no restore-keys — a stale partial hit would defeat the "skip compile" check.
+      - name: Cache compiled shaders
+        id: shader-cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            TSOClient/tso.content/Content/DX/Effects
+            TSOClient/tso.content/Content/OGL/Effects
+          key: shaders-${{ hashFiles('TSOClient/tso.content/ContentSrc/Effects/**', '.github/scripts/compile-shaders.sh', 'TSOClient/tso.content/.config/dotnet-tools.json') }}
+      # The compile script's `dotnet tool restore` pulls the mgcb tool from NuGet — cache the package
+      # store so that download is skipped too. Only needed when the shader cache misses.
+      - name: Cache NuGet packages (mgcb tool)
+        if: steps.shader-cache.outputs.cache-hit != 'true'
+        uses: actions/cache@v4
+        with:
+          path: ~/.nuget/packages
+          key: ${{ runner.os }}-nuget-tools-${{ hashFiles('**/dotnet-tools.json') }}
+      - name: Compile desktop shaders (DX + OGL)
+        if: steps.shader-cache.outputs.cache-hit != 'true'
+        shell: bash
+        run: bash .github/scripts/compile-shaders.sh
+      # Nothing is committed to fall back on any more, so an empty or partial set must fail here rather
+      # than ship a client that crashes loading an effect.
+      - name: Check every effect compiled
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd TSOClient/tso.content
+          missing=0
+          for fx in ContentSrc/Effects/*.fx; do
+            b="$(basename "$fx" .fx)"
+            case "$b" in *iOS* | LightingCommon) continue ;; esac
+            for d in DX OGL; do
+              [ -s "Content/$d/Effects/$b.xnb" ] || { echo "::error::missing Content/$d/Effects/$b.xnb"; missing=1; }
+            done
+          done
+          exit $missing
+      - uses: actions/upload-artifact@v4
+        with:
+          name: shaders-dx
+          path: TSOClient/tso.content/Content/DX/Effects/
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: shaders-ogl
+          path: TSOClient/tso.content/Content/OGL/Effects/
+          if-no-files-found: error

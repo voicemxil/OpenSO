@@ -2,7 +2,7 @@ name: Server image (edge)
 
 # Builds the OpenSO server Docker image from main and pushes it to GHCR as `:edge` — a DIRTY dev build for
 # testing, NOT for production. The deploy box tracks `:release` instead (a stamped image cut only on a
-# dev-#/alpha-#/beta-# release by release.yml), so main commits never reach prod. Each edge build is also
+# semver `vX.Y.Z` release by release.yml), so main commits never reach prod. Each edge build is also
 # tagged with the commit SHA for pinning/rollback. See docker/DEPLOY.md.
 
 on:

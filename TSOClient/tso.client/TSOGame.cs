@@ -38,6 +38,9 @@ namespace FSO.Client
         public TSOGame() : base()
         {
             GameFacade.Game = this;
+            // OpenSO: a game wants short pauses over peak throughput. SustainedLowLatency keeps full (gen 2)
+            // collections in the background, so they no longer stop the game threads mid-frame.
+            System.Runtime.GCSettings.LatencyMode = System.Runtime.GCLatencyMode.SustainedLowLatency;
             //if (GameFacade.DirectX) TimedReferenceController.SetMode(CacheType.PERMANENT);
             Content.RootDirectory = FSOEnvironment.GFXContentDir;
             Graphics.SynchronizeWithVerticalRetrace = GlobalSettings.Default.VSync;
@@ -285,6 +288,23 @@ namespace FSO.Client
                 settings.GraphicsHeight = (int)(GraphicsDevice.Viewport.Height / FSOEnvironment.DPIScaleFactor);
             }
 
+            // a fresh install starts on the graphics preset its GPU should hold (never Ultra or Battery
+            // Saver); existing configs are left alone and show as Custom unless they match a preset
+            // presets cap the output resolution on integrated GPUs driving large windows (Retina Macs);
+            // worked out once here from the GPU and the window's pixel count
+            var gpu = Utils.GraphicsPresets.QueryGPUName(GraphicsDevice);
+            var pp = GraphicsDevice.PresentationParameters;
+            Utils.GraphicsPresets.DetectHardware(gpu, pp.BackBufferWidth * pp.BackBufferHeight);
+            if (Utils.GraphicsPresets.OutputCap < 1f)
+                Console.WriteLine($"Graphics presets: output capped at {Utils.GraphicsPresets.OutputCap:P0} ({pp.BackBufferWidth}x{pp.BackBufferHeight}, {gpu})");
+            if (GlobalSettings.IsNewInstall)
+            {
+                var preset = Utils.GraphicsPresets.PickForHardware(gpu);
+                Utils.GraphicsPresets.Write(settings, preset);
+                settings.Save();
+                Console.WriteLine($"Graphics preset for new install: {preset} (GPU: {gpu ?? "unknown"})");
+            }
+
             //manage settings
             if (settings.LightingMode == -1)
             {
@@ -332,7 +352,8 @@ namespace FSO.Client
                 AA = settings.AntiAlias,
                 MSAA = settings.MSAALevel,
                 SuperSampling = settings.SuperSampling,
-                RenderScale = settings.RenderScale,
+                RenderScale = settings.GetInputScale(),
+                OutputScale = settings.GetTemporalOutputScale(),
                 PostAA = settings.PostAA,
                 TAA = settings.TAA,
                 TAALite = settings.TAALite,
@@ -428,7 +449,7 @@ namespace FSO.Client
 
             this.IsMouseVisible = true;
             // false + VSync lets Draw run at the display's true refresh rate; the sim stays at 30Hz
-            // because VM.GameTickRate tracks FSOEnvironment.RefreshRate (measured in Draw below).
+            // because the VM paces itself on a wall-clock stopwatch (see VM.Update).
             this.IsFixedTimeStep = false;
             ApplyFrameSettings();
 
@@ -600,8 +621,8 @@ namespace FSO.Client
             GameThread.UpdateExecuting = false;
         }
 
-        // Measure the achieved frame period and publish it as FSOEnvironment.RefreshRate; the VM reads
-        // it each tick (GameTickRate) to hold the sim at 30Hz regardless of render rate.
+        // Measure the achieved frame period and publish it as FSOEnvironment.RefreshRate; the VM paces
+        // the sim at 30Hz on a wall-clock stopwatch regardless of render rate.
         private System.Diagnostics.Stopwatch _frameTimer;
         private double _smoothedFrameMs = 1000.0 / 60.0;
 

@@ -58,16 +58,6 @@ namespace FSO.Client.UI.Controls
         public float FocusLerp = 0.16f;
         public float PanFraction = 0.28f;  // >0 renders the sim left of centre, leaving room for menus on the right
 
-        // Studio lighting (CAS): the directional-lighting technique is normally fed by a lot's light
-        // maps; with no lot we feed a synthetic constant light (1x1 textures + zeroed map transform).
-        public bool StudioLighting = false;
-        public Vector3 KeyDirection = new Vector3(-0.5f, 0.72f, 0.62f); // direction TO the key (camera-relative; +X=screen-right, +Y=up, +Z=toward camera)
-        // pctAmbient = Fill/(Key+Fill) sets the shadow floor (FillStrength is the shadow-depth knob)
-        public float KeyStrength = 1.15f, FillStrength = 0.30f;
-        public Vector3 KeyColor = new Vector3(1.30f, 1.22f, 1.06f);       // warm key (LightingAdjust)
-        public Vector4 ShadowColor = new Vector4(0.16f, 0.20f, 0.30f, 1f); // deep cool shadow (OutsideDark)
-        private Texture2D _StudioWhite, _StudioDir;
-        private int _DirTechnique = -1; // resolved by name so a shader reorder can't silently select the wrong technique
 
         protected string m_Timestamp;
         public float HeadXPos = 0.0f, HeadYPos = 0.0f;
@@ -154,10 +144,6 @@ namespace FSO.Client.UI.Controls
             if (targetW > 0) _TargetW = targetW;
             if (targetH > 0) _TargetH = targetH;
             Perspective = on;
-            // Flat lighting, like the legacy CAS: the synthetic studio key overshoots (1.2x peak on
-            // a 1.3x key colour) and clips the prefab heads' near-white baked glasses lenses to a
-            // white blob with dark facet wedges. The flat techniques ignore normals entirely.
-            StudioLighting = false;
             if (on) Avatar.RotationY = 0f; // orbit the camera, keep the model front-facing
             RebuildScene();
         }
@@ -281,9 +267,6 @@ namespace FSO.Client.UI.Controls
         {
             GameFacade.Scenes.RemoveExternal(Scene);
             Scene.Dispose();
-            if (StudioLighting) Vitaboy.Avatar.DefaultTechnique = (GlobalSettings.Default.Lighting) ? 3 : 0; // restore global technique
-            _StudioWhite?.Dispose();
-            _StudioDir?.Dispose();
         }
 
         public UISim(bool AddScene)
@@ -296,9 +279,6 @@ namespace FSO.Client.UI.Controls
         private void GraphicsDevice_DeviceReset(object sender, EventArgs e)
         {
             Scene.DeviceReset(GameFacade.GraphicsDevice);
-            // 1x1 studio maps are lost on a device reset; null them so they're rebuilt next frame
-            _StudioWhite?.Dispose(); _StudioWhite = null;
-            _StudioDir?.Dispose(); _StudioDir = null;
         }
 
         public override void Update(UpdateState state)
@@ -397,49 +377,6 @@ namespace FSO.Client.UI.Controls
             }
         }
 
-        /// <summary>
-        /// Feed the directional-lighting technique one synthetic camera-relative studio light:
-        /// 1x1 constant maps + a zeroed world->light transform, so every fragment samples the
-        /// same light and the normal is the only per-pixel variation.
-        /// </summary>
-        private void ApplyStudioLighting()
-        {
-            var fx = Vitaboy.Avatar.Effect;
-            if (fx == null) return;
-            var gd = GameFacade.GraphicsDevice;
-
-            if (_StudioWhite == null)
-            {
-                _StudioWhite = new Texture2D(gd, 1, 1, false, SurfaceFormat.Color);
-                _StudioWhite.SetData(new[] { Color.White });
-            }
-            if (_StudioDir == null)
-                _StudioDir = new Texture2D(gd, 1, 1, false, SurfaceFormat.Vector4);
-
-            // keep the key camera-relative: rotate the to-light vector by the orbit azimuth
-            var toLight = Vector3.Transform(Vector3.Normalize(KeyDirection), Microsoft.Xna.Framework.Matrix.CreateRotationY(_Azimuth));
-            // the shader reads -direction.xyz as the to-light vector; |xyz| = directional strength, .w = total
-            _StudioDir.SetData(new[] { new Vector4(-toLight * KeyStrength, KeyStrength + FillStrength) });
-
-            if (_DirTechnique < 0)
-            {
-                _DirTechnique = 5; // fallback to known source order if the name isn't found
-                for (int i = 0; i < fx.Techniques.Count; i++)
-                    if (fx.Techniques[i].Name == "AdvancedLightingDirection") { _DirTechnique = i; break; }
-            }
-            Vitaboy.Avatar.DefaultTechnique = _DirTechnique;
-            Vitaboy.Avatar.SuppressHeadObjectSpec = true; // our synthetic key would blow the glasses spec to a white blob
-            fx.Parameters["WorldToLightFactor"]?.SetValue(Vector3.Zero); // every fragment samples the same texel
-            fx.Parameters["LightOffset"]?.SetValue(Vector2.Zero);
-            fx.Parameters["MapLayout"]?.SetValue(Vector2.One);
-            fx.Parameters["Level"]?.SetValue(0f);
-            fx.Parameters["MinAvg"]?.SetValue(new Vector2(0f, 1f));
-            fx.Parameters["LightingAdjust"]?.SetValue(KeyColor);
-            fx.Parameters["OutsideDark"]?.SetValue(ShadowColor);
-            fx.Parameters["advancedLight"]?.SetValue(_StudioWhite);
-            fx.Parameters["advancedDirection"]?.SetValue(_StudioDir);
-        }
-
         public override void PreDraw(UISpriteBatch batch)
         {
             if (!Visible) return;
@@ -448,11 +385,6 @@ namespace FSO.Client.UI.Controls
             {
                 if (!_3DScene.IsInvalidated)
                 {
-                    // DefaultTechnique is a static shared by every avatar - scope it around this draw
-                    // so the studio technique can't mis-light other avatars this frame.
-                    var prevTech = Vitaboy.Avatar.DefaultTechnique;
-                    var prevSpec = Vitaboy.Avatar.SuppressHeadObjectSpec;
-                    if (Perspective && StudioLighting) ApplyStudioLighting();
                     batch.Pause();
                     // Pause() ends the sprite batch but leaves its device state behind — notably
                     // RasterizerState.CullNone, so the glasses' inner lens faces drew too. Flat
@@ -468,8 +400,6 @@ namespace FSO.Client.UI.Controls
                     gd.BlendState = prevBlend;
                     gd.RasterizerState = prevRast;
                     batch.Resume();
-                    Vitaboy.Avatar.DefaultTechnique = prevTech;
-                    Vitaboy.Avatar.SuppressHeadObjectSpec = prevSpec;
                     DrawLocalTexture(batch, Scene.Target, new Vector2());
                 }
             }

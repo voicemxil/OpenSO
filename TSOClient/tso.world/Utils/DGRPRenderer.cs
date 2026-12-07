@@ -44,6 +44,8 @@ namespace FSO.LotView.Utils
         public Matrix World;
         // previous-frame world matrix, for the velocity techniques in RCObject.fx (equals World on first draw)
         public Matrix PreviousWorld;
+        /// <summary>Level of detail for the next Draw3D (see MeshLod). 0 = full detail.</summary>
+        public int Lod;
 
         // Hint set by a caller that already knows whether the velocity MRT is bound for a whole batch of
         // Draw3D calls (see WorldEntities.DrawObjectsBatched), so Draw3D doesn't have to call
@@ -298,6 +300,20 @@ namespace FSO.LotView.Utils
         {
             if (DrawGroup == null) return;
             EnsureMesh3D();
+            if (FSO.Common.Utils.GfxStats.Enabled)
+            {
+                long before = world.Device.Metrics.PrimitiveCount;
+                Draw3DCore(world);
+                long tris = world.Device.Metrics.PrimitiveCount - before;
+                FSO.Common.Utils.GfxStats.MeshTris((Mesh?.Name ?? Source?.ChunkLabel) + "@" + Lod, tris, 1);
+                FSO.Common.Utils.GfxStats.Lod(Lod, 1, tris);
+                return;
+            }
+            Draw3DCore(world);
+        }
+
+        private void Draw3DCore(WorldState world)
+        {
 
             //immedately draw the mesh.
             var device = world.Device;
@@ -373,7 +389,8 @@ namespace FSO.LotView.Utils
                             device.Indices = geom.Indices;
                             device.SetVertexBuffer(geom.Verts);
 
-                            device.DrawIndexedPrimitives(PrimitiveType.TriangleList, 0, 0, geom.PrimCount);
+                            geom.GetLod(Lod, out var start, out var prims);
+                            if (prims > 0) device.DrawIndexedPrimitives(PrimitiveType.TriangleList, 0, start, prims);
                         }
                         if (Mesh.MaskType == DGRP3DMaskType.Portal && i == Mesh.Geoms.Count - 1)
                             device.DepthStencilState = DepthStencilState.Default;
@@ -405,65 +422,85 @@ namespace FSO.LotView.Utils
             if (Room == 65533) effect.SetTechnique(drawTech);
         }
 
-        // reused across groups/frames; grown to the largest group seen
+        // reused across batches/frames; grown to the largest batch seen
         private static DynamicVertexBuffer InstanceVB;
         private static DynamicVertexBuffer InstanceVBVelocity;
         private static RCInstanceData[] InstanceScratch = new RCInstanceData[0];
         private static RCInstanceDataVelocity[] InstanceScratchVelocity = new RCInstanceDataVelocity[0];
+        private static VertexBuffer BatchVB;
 
         /// <summary>
-        /// Draws every geom of a shared DGRP mesh once via hardware instancing, for a group of objects
-        /// sharing the mesh + dynamic sprite flags (grouping decided in WorldEntities). Room==65533
-        /// ("disabled") objects must not be routed here - no instanced equivalent.
+        /// Uploads the instance data of every group in a batch at once (one buffer orphan per batch rather
+        /// than per group); each DrawInstanced then reads its own range at instanceOffset.
+        /// prevWorlds non-null selects the velocity layout (prepass).
         /// </summary>
-        public static void DrawInstanced(WorldState world, DGRP3DMesh mesh, ulong dynamicSpriteFlags,
-            ulong dynamicSpriteFlags2, sbyte level, Matrix[] worlds, Matrix[] prevWorlds, int count)
+        public static void UploadInstances(GraphicsDevice device, Matrix[] worlds, Matrix[] prevWorlds, int count)
         {
             if (count == 0) return;
-            var device = world.Device;
-            var effect = WorldContent.RCObject;
-
-            effect.Level = (float)(level - 0.999f);
-            var advDir = WorldConfig.Current.Directional && WorldConfig.Current.AdvancedLighting;
-            bool useVelocity = prevWorlds != null;
-            var drawTech = useVelocity ? RCObjectTechniques.PrepassInstanced : RCObjectTechniques.DrawInstanced;
-
-            VertexBuffer instanceVB;
-            if (useVelocity)
+            if (prevWorlds != null)
             {
                 if (InstanceScratchVelocity.Length < count) InstanceScratchVelocity = new RCInstanceDataVelocity[count];
                 for (int n = 0; n < count; n++)
-                {
-                    var w = worlds[n];
-                    var p = prevWorlds[n];
-                    InstanceScratchVelocity[n] = RCInstanceDataVelocity.FromMatrices(ref w, ref p);
-                }
+                    InstanceScratchVelocity[n] = RCInstanceDataVelocity.FromMatrices(ref worlds[n], ref prevWorlds[n]);
                 if (InstanceVBVelocity == null || InstanceVBVelocity.VertexCount < count)
                 {
                     InstanceVBVelocity?.Dispose();
                     InstanceVBVelocity = new DynamicVertexBuffer(device, RCInstanceDataVelocity.VertexDeclaration,
-                        Math.Max(count, 64), BufferUsage.WriteOnly);
+                        Math.Max(count * 2, 256), BufferUsage.WriteOnly);
                 }
                 InstanceVBVelocity.SetData(InstanceScratchVelocity, 0, count, SetDataOptions.Discard);
-                instanceVB = InstanceVBVelocity;
+                BatchVB = InstanceVBVelocity;
             }
             else
             {
                 if (InstanceScratch.Length < count) InstanceScratch = new RCInstanceData[count];
                 for (int n = 0; n < count; n++)
-                {
-                    var w = worlds[n];
-                    InstanceScratch[n] = RCInstanceData.FromMatrix(ref w);
-                }
+                    InstanceScratch[n] = RCInstanceData.FromMatrix(ref worlds[n]);
                 if (InstanceVB == null || InstanceVB.VertexCount < count)
                 {
                     InstanceVB?.Dispose();
                     InstanceVB = new DynamicVertexBuffer(device, RCInstanceData.VertexDeclaration,
-                        Math.Max(count, 64), BufferUsage.WriteOnly);
+                        Math.Max(count * 2, 256), BufferUsage.WriteOnly);
                 }
                 InstanceVB.SetData(InstanceScratch, 0, count, SetDataOptions.Discard);
-                instanceVB = InstanceVB;
+                BatchVB = InstanceVB;
             }
+        }
+
+        /// <summary>
+        /// Draws every geom of a shared DGRP mesh once via hardware instancing, at one level of detail, for
+        /// a group of objects sharing the mesh + dynamic sprite flags + level of detail (grouping decided
+        /// in WorldEntities). Instance data is the range [instanceOffset, instanceOffset + count) of the
+        /// last UploadInstances. Room==65533 ("disabled") objects must not be routed here - no instanced
+        /// equivalent.
+        /// </summary>
+        public static void DrawInstanced(WorldState world, DGRP3DMesh mesh, ulong dynamicSpriteFlags,
+            ulong dynamicSpriteFlags2, sbyte level, int lod, bool useVelocity, int instanceOffset, int count)
+        {
+            if (count == 0 || BatchVB == null) return;
+            if (FSO.Common.Utils.GfxStats.Enabled)
+            {
+                long before = world.Device.Metrics.PrimitiveCount;
+                DrawInstancedCore(world, mesh, dynamicSpriteFlags, dynamicSpriteFlags2, level, lod, useVelocity, instanceOffset, count);
+                long tris = world.Device.Metrics.PrimitiveCount - before;
+                FSO.Common.Utils.GfxStats.MeshTris(mesh?.Name + "@" + lod, tris, count);
+                FSO.Common.Utils.GfxStats.Lod(lod, count, tris);
+                FSO.Common.Utils.GfxStats.Instanced(count);
+                return;
+            }
+            DrawInstancedCore(world, mesh, dynamicSpriteFlags, dynamicSpriteFlags2, level, lod, useVelocity, instanceOffset, count);
+        }
+
+        private static void DrawInstancedCore(WorldState world, DGRP3DMesh mesh, ulong dynamicSpriteFlags,
+            ulong dynamicSpriteFlags2, sbyte level, int lod, bool useVelocity, int instanceOffset, int count)
+        {
+            var device = world.Device;
+            var effect = WorldContent.RCObject;
+
+            effect.Level = (float)(level - 0.999f);
+            var advDir = WorldConfig.Current.Directional && WorldConfig.Current.AdvancedLighting;
+            var drawTech = useVelocity ? RCObjectTechniques.PrepassInstanced : RCObjectTechniques.DrawInstanced;
+            var instanceVB = BatchVB;
 
             // nothing else selects the instanced techniques - set unconditionally up front
             effect.SetTechnique(drawTech);
@@ -474,7 +511,7 @@ namespace FSO.LotView.Utils
                 if (geom.Verts != null)
                 {
                     effect.SetTechnique(RCObjectTechniques.DepthClear);
-                    device.SetVertexBuffers(new VertexBufferBinding(geom.Verts, 0, 0), new VertexBufferBinding(instanceVB, 0, 1));
+                    device.SetVertexBuffers(new VertexBufferBinding(geom.Verts, 0, 0), new VertexBufferBinding(instanceVB, instanceOffset, 1));
                     device.Indices = geom.Indices;
 
                     device.DepthStencilState = DepthClear1;
@@ -509,9 +546,10 @@ namespace FSO.LotView.Utils
                         var pass = effect.CurrentTechnique.Passes[advDir ? 1 : 0]; // Room < 65533 always true here
                         pass.Apply();
 
-                        device.SetVertexBuffers(new VertexBufferBinding(geom.Verts, 0, 0), new VertexBufferBinding(instanceVB, 0, 1));
+                        device.SetVertexBuffers(new VertexBufferBinding(geom.Verts, 0, 0), new VertexBufferBinding(instanceVB, instanceOffset, 1));
                         device.Indices = geom.Indices;
-                        device.DrawInstancedPrimitives(PrimitiveType.TriangleList, 0, 0, geom.PrimCount, count);
+                        geom.GetLod(lod, out var start, out var prims);
+                        if (prims > 0) device.DrawInstancedPrimitives(PrimitiveType.TriangleList, 0, start, prims, count);
 
                         if (mesh.MaskType == DGRP3DMaskType.Portal && i == mesh.Geoms.Count - 1)
                             device.DepthStencilState = DepthStencilState.Default;
@@ -526,7 +564,7 @@ namespace FSO.LotView.Utils
                 if (geom.Verts != null)
                 {
                     effect.SetTechnique(RCObjectTechniques.DepthClear);
-                    device.SetVertexBuffers(new VertexBufferBinding(geom.Verts, 0, 0), new VertexBufferBinding(instanceVB, 0, 1));
+                    device.SetVertexBuffers(new VertexBufferBinding(geom.Verts, 0, 0), new VertexBufferBinding(instanceVB, instanceOffset, 1));
                     device.Indices = geom.Indices;
                     effect.CurrentTechnique.Passes[1].Apply();
 

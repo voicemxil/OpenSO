@@ -1,0 +1,623 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>OpenSO UI overhaul mock-ups</title>
+<link href="https://fonts.googleapis.com/css2?family=Rubik:wght@400..700&display=swap" rel="stylesheet">
+<style>
+@font-face{font-family:SimDialogue;src:url(../../../TSOClient/tso.content/ContentSrc/Fonts/SimDialogueReBold.ttf)}
+:root{
+  --panel:rgba(11,24,42,.84); --panel2:rgba(22,49,79,.72); --line:rgba(140,190,230,.18);
+  --ink:#eaf2f8; --mute:#8ea3bb; --accent:#3fd9d0; --accent-ink:#06211f; --gold:#ffe26a; --good:#6bdc5a; --warn:#ffb24a; --bad:#ff6b5e;
+}
+*{box-sizing:border-box}
+body{background:#0c1118;color:#dfe6ee;font:14px Rubik,system-ui;margin:24px;width:1024px}
+h1{font-size:20px;margin:0 0 6px} h2{font-size:15px;margin:34px 0 4px}
+p.note{color:#93a1b3;max-width:820px;line-height:1.5;margin:4px 0 10px}
+.toc{columns:2;color:#93a1b3;max-width:820px;margin:8px 0 0;padding-left:20px;line-height:1.6}
+.toc a{color:var(--accent);text-decoration:none}
+.stage{position:relative;width:1024px;height:768px;overflow:hidden;border-radius:6px;background:url(lot.jpg) 0 0/1024px 768px;font-family:Rubik,sans-serif;color:var(--ink);font-size:12.5px}
+.stage.dim::before{content:"";position:absolute;inset:0;background:rgba(6,14,26,.38)}
+.stage.city{background:
+  radial-gradient(ellipse 260px 160px at 72% 30%,rgba(40,90,140,.85),transparent 70%),
+  radial-gradient(ellipse 200px 120px at 18% 78%,rgba(40,90,140,.7),transparent 70%),
+  repeating-linear-gradient(28deg,transparent 0 58px,rgba(200,190,160,.28) 58px 61px),
+  repeating-linear-gradient(-34deg,transparent 0 84px,rgba(200,190,160,.22) 84px 87px),
+  radial-gradient(circle at 40% 45%,#4f7a3c,#2f5326 60%,#22401d)}
+.p{position:absolute;background:linear-gradient(180deg,rgba(255,255,255,.07),rgba(255,255,255,0) 38%),var(--panel);border:1px solid var(--line);border-radius:16px;
+   box-shadow:0 10px 28px rgba(0,0,0,.38),inset 0 1px 0 rgba(255,255,255,.14);backdrop-filter:blur(10px)}
+.pill{border-radius:999px}
+.row{display:flex;align-items:center;gap:8px}
+.col{display:flex;flex-direction:column;gap:8px;min-width:0}
+.mute{color:var(--mute)} .gold{color:var(--gold);font-weight:600} .sm{font-size:11px} .b{font-weight:600} .acc{color:var(--accent)}
+.ell{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+.hd{font-size:10.5px;letter-spacing:.06em;text-transform:uppercase;color:var(--mute);font-weight:600}
+.ib{width:34px;height:34px;border-radius:11px;display:grid;place-items:center;background:var(--panel2);border:1px solid var(--line);color:var(--ink);position:relative;flex:none}
+.ib svg{width:18px;height:18px;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.ib.on{background:var(--accent);color:var(--accent-ink);border-color:transparent}
+.ib.s{width:28px;height:28px;border-radius:9px} .ib.s svg{width:15px;height:15px}
+.dis{opacity:.4}
+.badge{position:absolute;top:-5px;right:-5px;background:var(--bad);color:#fff;font-size:10px;font-weight:700;min-width:16px;height:16px;border-radius:8px;display:grid;place-items:center;padding:0 4px}
+.tab{padding:7px 14px;border-radius:999px;font-weight:600;color:var(--mute);white-space:nowrap}
+.tab.on{background:var(--accent);color:var(--accent-ink)}
+.seg{display:flex;gap:2px;background:rgba(0,0,0,.25);border-radius:999px;padding:2px;flex:none}
+.seg .tab{padding:4px 10px;font-size:11.5px}
+.bar{height:7px;border-radius:4px;background:rgba(255,255,255,.1);overflow:hidden}
+.bar i{display:block;height:100%;border-radius:4px;background:var(--good)}
+.bar i.w{background:var(--warn)} .bar i.r{background:var(--bad)} .bar i.a{background:var(--accent)}
+.chat{font-family:SimDialogue,'Comic Neue',cursive;font-size:13px;line-height:17px}
+.chat b{color:var(--gold);font-weight:400} .chat .sys{color:var(--mute)}
+.field{background:rgba(0,0,0,.28);border:1px solid var(--line);border-radius:10px;padding:7px 10px;color:var(--mute)}
+.field.v{color:var(--ink)}
+.btn{background:var(--accent);color:var(--accent-ink);font-weight:700;border-radius:10px;padding:8px 16px;text-align:center;white-space:nowrap}
+.btn.ghost{background:var(--panel2);color:var(--ink);border:1px solid var(--line);font-weight:600}
+.btn.s{padding:5px 11px;font-size:11.5px;border-radius:9px}
+.avatar{border-radius:50%;background:radial-gradient(circle at 50% 38%,#d9b48f 0 22%,transparent 23%),radial-gradient(circle at 50% 105%,#3b6a8f 0 46%,transparent 47%),#1c3550;flex:none}
+.avatar.pet{background:radial-gradient(circle at 50% 45%,#c08a52 0 26%,transparent 27%),radial-gradient(circle at 34% 28%,#c08a52 0 9%,transparent 10%),radial-gradient(circle at 66% 28%,#c08a52 0 9%,transparent 10%),#1c3550}
+.ring{padding:3px;border-radius:50%;background:conic-gradient(var(--good) 0 78%,rgba(255,255,255,.12) 0);flex:none}
+.ring.friend{background:var(--good)} .ring.off{background:rgba(255,255,255,.18)}
+.card{min-width:0;background:var(--panel2);border:1px solid var(--line);border-radius:12px;padding:8px}
+.card.sel{border-color:var(--accent);box-shadow:0 0 0 2px rgba(63,217,208,.28)}
+.thumb{height:54px;border-radius:8px;background:linear-gradient(135deg,rgba(255,255,255,.10),rgba(255,255,255,.02));display:grid;place-items:center;color:var(--mute);font-size:10px}
+.detail>*{flex:none}
+.vis{display:flex;align-items:center;gap:7px;background:var(--panel2);border:1px solid var(--line);border-radius:999px;padding:2px 9px 2px 3px;min-width:0;white-space:nowrap;overflow:hidden;height:32px}
+.vis .role{margin-left:auto;font-size:10px;color:var(--accent)}
+.cat{padding:7px 10px;border-radius:9px;color:var(--mute);font-weight:500;white-space:nowrap}
+.cat.on{background:rgba(63,217,208,.16);color:var(--accent)}
+.cats .cat{padding:5px 10px}
+.chip{background:var(--panel2);border:1px solid var(--line);border-radius:999px;padding:5px 10px;white-space:nowrap}
+.chip.on{background:rgba(63,217,208,.16);border-color:rgba(63,217,208,.5);color:var(--accent)}
+.pips{display:flex;gap:3px} .pips i{width:9px;height:9px;border-radius:50%;background:rgba(255,255,255,.14)} .pips i.f{background:var(--accent)}
+.sw{width:30px;height:17px;border-radius:9px;background:rgba(255,255,255,.18);position:relative;flex:none}
+.sw::after{content:"";position:absolute;top:2px;left:2px;width:13px;height:13px;border-radius:50%;background:#cfd8e2}
+.sw.on{background:var(--accent)} .sw.on::after{left:15px;background:var(--accent-ink)}
+.sl{position:relative;height:5px;border-radius:3px;background:rgba(255,255,255,.12);flex:1}
+.sl i{display:block;height:100%;border-radius:3px;background:var(--accent)}
+.sl b{position:absolute;top:-5px;width:15px;height:15px;border-radius:50%;background:#eaf2f8;margin-left:-7px}
+.lk{display:flex;align-items:center;gap:3px;justify-content:flex-end;color:var(--mute);font-size:11px}
+.lk svg{width:12px;height:12px;stroke:currentColor;fill:none;stroke-width:2}
+.lk.on{color:var(--gold)}
+.ti{width:22px;height:22px;border-radius:7px;display:grid;place-items:center;font-size:10px;font-weight:700;color:#06211f;flex:none}
+.t-letter{background:#9fd3ff}.t-vote{background:#ffd36a}.t-nh{background:#8fe08a}.t-prop{background:#f6a3c8}.t-game{background:#3fd9d0}.t-csr{background:#ffb07a}
+.trow{display:grid;grid-template-columns:30px 120px minmax(0,1fr) 78px;gap:8px;align-items:center;padding:6px 8px;border-radius:9px}
+.trow.unread{font-weight:600} .trow.sel{background:rgba(63,217,208,.14)}
+.pin{position:absolute;display:flex;flex-direction:column;align-items:center;gap:3px;transform:translate(-50%,-100%)}
+.pin i{width:14px;height:14px;border-radius:50% 50% 50% 0;transform:rotate(-45deg);background:var(--accent);border:2px solid #06211f}
+.grip{width:14px;align-self:stretch;flex:none;border-radius:5px;background:radial-gradient(circle,rgba(255,255,255,.35) 1.2px,transparent 1.6px) 0 0/7px 7px;cursor:grab}
+.eodcard{min-width:0;background:var(--panel2);border:1px solid var(--line);border-radius:12px;padding:8px;display:flex;flex-direction:column;align-items:center;gap:5px}
+/* interaction motion: short colour fades on hover, a small dip on press (plan: Motion) */
+.ib,.tab,.btn,.cat,.chip,.card,.vis,.trow,.sw,.sw::after{transition:background-color .15s ease,color .15s ease,border-color .15s ease,transform .12s ease,box-shadow .15s ease,left .15s ease}
+.ib:hover,.btn.ghost:hover,.chip:hover,.vis:hover{background:rgba(40,80,120,.85);border-color:rgba(140,190,230,.35)}
+.tab:not(.on):hover,.cat:not(.on):hover,.trow:hover{color:var(--ink);background:rgba(255,255,255,.06)}
+.btn:not(.ghost):hover,.ib.on:hover{filter:brightness(1.08)}
+.card:hover{border-color:rgba(63,217,208,.45)}
+.ib:active,.btn:active,.tab:active,.chip:active,.card:active{transform:scale(.96)}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+</style></head><body>
+<svg width="0" height="0" style="position:absolute"><defs>
+<symbol id="i-mail" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 7l9 6 9-6"/></symbol>
+<symbol id="i-star" viewBox="0 0 24 24"><path d="M12 3l2.7 5.6 6.1.8-4.5 4.3 1.1 6.1L12 16.9 6.6 19.8l1.1-6.1L3.2 9.4l6.1-.8z"/></symbol>
+<symbol id="i-people" viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.2"/><path d="M3 20c0-3.3 2.7-6 6-6s6 2.7 6 6"/><circle cx="17" cy="9" r="2.5"/><path d="M16 14.2c2.8.2 5 2.6 5 5.8"/></symbol>
+<symbol id="i-map" viewBox="0 0 24 24"><path d="M9 4L3 6v14l6-2 6 2 6-2V4l-6 2z"/><path d="M9 4v14M15 6v14"/></symbol>
+<symbol id="i-gear" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M19 5l-2 2M7 17l-2 2"/></symbol>
+<symbol id="i-help" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.7.3-1 .9-1 1.7"/><path d="M12 17h.01"/></symbol>
+<symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+<symbol id="i-minus" viewBox="0 0 24 24"><path d="M5 12h14"/></symbol>
+<symbol id="i-rotl" viewBox="0 0 24 24"><path d="M4 12a8 8 0 1 0 3-6.2"/><path d="M4 4v5h5"/></symbol>
+<symbol id="i-rotr" viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-3-6.2"/><path d="M20 4v5h-5"/></symbol>
+<symbol id="i-up" viewBox="0 0 24 24"><path d="M6 14l6-6 6 6"/></symbol>
+<symbol id="i-down" viewBox="0 0 24 24"><path d="M6 10l6 6 6-6"/></symbol>
+<symbol id="i-left" viewBox="0 0 24 24"><path d="M14 6l-6 6 6 6"/></symbol>
+<symbol id="i-right" viewBox="0 0 24 24"><path d="M10 6l6 6-6 6"/></symbol>
+<symbol id="i-wall" viewBox="0 0 24 24"><path d="M3 20V9l9-5 9 5v11"/><path d="M3 14h18"/></symbol>
+<symbol id="i-cube" viewBox="0 0 24 24"><path d="M12 3l8 4.5v9L12 21l-8-4.5v-9z"/><path d="M4 7.5l8 4.5 8-4.5M12 12v9"/></symbol>
+<symbol id="i-hand" viewBox="0 0 24 24"><path d="M8 13V5.5a1.5 1.5 0 0 1 3 0V12"/><path d="M11 11V4.5a1.5 1.5 0 0 1 3 0V12"/><path d="M14 11.5V6a1.5 1.5 0 0 1 3 0v7c0 4-2.5 7-6 7-2.5 0-4-1.2-5.2-3.2L4 13.5a1.5 1.5 0 0 1 2.6-1.5L8 14"/></symbol>
+<symbol id="i-drop" viewBox="0 0 24 24"><path d="M14 4l6 6M15 9l-8 8-3 1 1-3 8-8"/><path d="M13 5l6 6"/></symbol>
+<symbol id="i-hammer" viewBox="0 0 24 24"><path d="M14 4l6 6-3 3-6-6z"/><path d="M12 9L4 17l3 3 8-8"/></symbol>
+<symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6"/><path d="M20 20l-4.5-4.5"/></symbol>
+<symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></symbol>
+<symbol id="i-send" viewBox="0 0 24 24"><path d="M4 12l16-8-6 16-3-6z"/></symbol>
+<symbol id="i-lock" viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></symbol>
+<symbol id="i-min" viewBox="0 0 24 24"><path d="M6 17h12"/></symbol>
+<symbol id="i-trash" viewBox="0 0 24 24"><path d="M4 7h16M10 7V4h4v3M6 7l1 13h10l1-13"/></symbol>
+<symbol id="i-pin" viewBox="0 0 24 24"><path d="M12 21s-6-6-6-11a6 6 0 0 1 12 0c0 5-6 11-6 11z"/><circle cx="12" cy="10" r="2.2"/></symbol>
+<symbol id="i-home" viewBox="0 0 24 24"><path d="M4 11l8-7 8 7v9H4z"/><path d="M10 20v-6h4v6"/></symbol>
+<symbol id="i-edit" viewBox="0 0 24 24"><path d="M4 20l4-1 11-11-3-3L5 16z"/></symbol>
+<symbol id="i-web" viewBox="0 0 24 24"><circle cx="12" cy="5" r="2.2"/><circle cx="5" cy="18" r="2.2"/><circle cx="19" cy="18" r="2.2"/><path d="M11 7l-5 9M13 7l5 9M7.2 18h9.6"/></symbol>
+</defs></svg>
+
+<h1>OpenSO UI overhaul: mock-ups</h1>
+<p class="note">Eleven screens at the game's 1024×768 window size, drawn over a real lot screenshot (the old panels are painted out, so the backdrop has a few smears) or, for the map screens, a drawn stand-in for the city view. Sim portraits and object thumbnails are placeholders. Names and numbers are invented; nothing here is built in the game. Buttons, tabs, list rows and cards respond to hover and press, as a sample of the interaction motion in the plan. Screens 1 to 3 were corrected in Phase 0 against the real panels (see <code>inventory.md</code>); 4 to 11 are new.</p>
+<ol class="toc">
+<li><a href="#s1">Live mode</a></li><li><a href="#s2">Buy mode</a></li><li><a href="#s3">Sim panel (your own)</a></li><li><a href="#s4">Build mode</a></li><li><a href="#s5">House mode</a></li><li><a href="#s6">Person page (another Sim)</a></li><li><a href="#s7">Lot page</a></li><li><a href="#s8">Inbox and messages</a></li><li><a href="#s9">Map view and search</a></li><li><a href="#s10">Options</a></li><li><a href="#s11">Object plug-in (pizza maker)</a></li>
+</ol>
+
+<!-- ============================================================ 1 -->
+<h2 id="s1">1. Live mode</h2>
+<p class="note">The round control panel becomes anchored groups: your Sim, needs and the other Sims on the lot at the bottom, camera at the bottom right, chat docked on the left (it can be dragged free and snapped back), navigation at the top right. The tabs are the game's real modes; Options is the gear. "On this lot" lists everyone except you, pets included, with their role, paged like the original 9×2 grid.</p>
+<div class="stage">
+  <div class="p pill row" style="left:14px;top:14px;padding:7px 14px"><span class="b">9:15 am</span><span class="mute sm">Tuesday</span></div>
+  <div class="row" style="position:absolute;left:14px;top:56px">
+    <div class="p row" style="position:static;padding:6px 10px 6px 6px;border-radius:12px"><div class="avatar" style="width:24px;height:24px"></div>Throw away trash<span class="mute"> ✕</span></div>
+    <div class="p row" style="position:static;padding:6px 10px;border-radius:12px;opacity:.75">Go here<span class="mute"> ✕</span></div>
+  </div>
+  <div class="p pill row" style="left:377px;top:14px;width:270px;padding:7px 8px 7px 16px;justify-content:space-between">
+    <div><span class="b">empty_lot_fso</span> <span class="mute sm">· Residence</span></div>
+    <div class="chip sm row" style="gap:5px;padding:3px 9px"><svg width="13" height="13" style="stroke:currentColor;fill:none;stroke-width:2"><use href="#i-people"/></svg>6</div>
+  </div>
+  <div class="row" style="position:absolute;right:14px;top:14px">
+    <div class="ib" title="Inbox"><svg><use href="#i-mail"/></svg><span class="badge">2</span></div>
+    <div class="ib" title="Bookmarks"><svg><use href="#i-star"/></svg></div>
+    <div class="ib" title="Friendship web"><svg><use href="#i-web"/></svg></div>
+    <div class="ib" title="City map"><svg><use href="#i-map"/></svg></div>
+    <div class="ib" title="Help"><svg><use href="#i-help"/></svg></div>
+    <div class="ib" title="Options"><svg><use href="#i-gear"/></svg></div>
+  </div>
+  <!-- chat -->
+  <div class="p" style="left:14px;top:318px;width:300px;height:250px;padding:10px;display:flex;flex-direction:column;gap:8px">
+    <div class="row" style="justify-content:space-between"><div class="seg"><div class="tab on">Chat</div><div class="tab">Roommates</div></div><div class="row" style="gap:4px"><div class="ib s" title="Add channel"><svg><use href="#i-plus"/></svg></div><div class="ib s on" title="Docked to the left edge (drag the title to float)"><svg><use href="#i-pin"/></svg></div></div></div>
+    <div class="chat" style="flex:1;overflow:hidden">
+      <div class="sys">Dana has entered the property.</div>
+      <div><b>Tori Sim:</b> welcome to the new place!</div>
+      <div><b>Dana:</b> it's very... empty</div>
+      <div><b>Tori Sim:</b> that's what Buy mode is for</div>
+      <div><b>Dana:</b> ok the chat font is still Comic Sans, good</div>
+    </div>
+    <div class="row"><div class="field" style="flex:1">Say something…</div><div class="ib on"><svg><use href="#i-send"/></svg></div></div>
+  </div>
+  <!-- sim card -->
+  <div class="p row" style="left:14px;bottom:14px;width:232px;padding:10px;gap:10px">
+    <div class="ring"><div class="avatar" style="width:50px;height:50px"></div></div>
+    <div><div class="b" style="font-size:14px">Tori Sim</div><div class="gold">§1,000,000</div><div class="mute sm">Mayor · in a good mood</div></div>
+  </div>
+  <!-- modes, needs, on this lot -->
+  <div class="p" style="left:258px;bottom:14px;width:606px;padding:8px 12px 12px">
+    <div class="row" style="justify-content:center;gap:2px;margin-bottom:8px">
+      <div class="tab on">Live</div><div class="tab">Buy</div><div class="tab">Build</div><div class="tab">House</div>
+    </div>
+    <div style="display:grid;grid-template-columns:minmax(0,1fr) 1px minmax(0,1.05fr);gap:14px">
+      <div style="display:grid;grid-template-columns:repeat(2,1fr);gap:7px 14px;align-content:start">
+        <div><div class="sm mute">Hunger</div><div class="bar"><i style="width:82%"></i></div></div><div><div class="sm mute">Comfort</div><div class="bar"><i style="width:64%"></i></div></div><div><div class="sm mute">Hygiene</div><div class="bar"><i class="w" style="width:38%"></i></div></div><div><div class="sm mute">Bladder</div><div class="bar"><i style="width:71%"></i></div></div>
+        <div><div class="sm mute">Energy</div><div class="bar"><i class="r" style="width:17%"></i></div></div><div><div class="sm mute">Fun</div><div class="bar"><i style="width:58%"></i></div></div><div><div class="sm mute">Social</div><div class="bar"><i style="width:90%"></i></div></div><div><div class="sm mute">Room</div><div class="bar"><i class="w" style="width:33%"></i></div></div>
+      </div>
+      <div style="background:var(--line)"></div>
+      <div>
+        <div class="row" style="justify-content:space-between;margin-bottom:6px"><span class="sm mute">On this lot · 6</span><span class="row sm mute" style="gap:4px"><svg width="13" height="13" style="stroke:currentColor;fill:none;stroke-width:2"><use href="#i-left"/></svg>1 / 1<svg width="13" height="13" style="stroke:currentColor;fill:none;stroke-width:2"><use href="#i-right"/></svg></span></div>
+        <div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px 8px">
+          <div class="vis"><div class="avatar" style="width:26px;height:26px"></div><span>Dana</span><span class="role">Owner</span></div>
+          <div class="vis"><div class="avatar" style="width:26px;height:26px"></div><span>Mort</span><span class="role">Builder</span></div>
+          <div class="vis"><div class="avatar" style="width:26px;height:26px"></div><span>Bella</span><span class="role">Roommate</span></div>
+          <div class="vis"><div class="avatar pet" style="width:26px;height:26px"></div><span>Biscuit</span><span class="role" style="color:var(--mute)">Pet</span></div>
+          <div class="vis"><div class="avatar" style="width:26px;height:26px"></div><span><span class="gold">★</span> Bob Newbie</span></div>
+          <div class="vis"><div class="avatar" style="width:26px;height:26px"></div><span>Kim</span></div>
+        </div>
+      </div>
+    </div>
+  </div>
+  <!-- camera -->
+  <div class="p" style="right:14px;bottom:14px;padding:10px;display:grid;grid-template-columns:repeat(3,34px);gap:6px">
+    <div class="ib" title="Rotate left"><svg><use href="#i-rotl"/></svg></div><div class="ib" title="Zoom in"><svg><use href="#i-plus"/></svg></div><div class="ib" title="Rotate right"><svg><use href="#i-rotr"/></svg></div>
+    <div class="ib" title="Floor up"><svg><use href="#i-up"/></svg></div><div class="ib" title="Zoom out"><svg><use href="#i-minus"/></svg></div><div class="ib" title="Walls: down, cutaway, up, roof"><svg><use href="#i-wall"/></svg></div>
+    <div class="ib" title="Floor down"><svg><use href="#i-down"/></svg></div><div class="ib on" title="2D / 3D (F12)"><svg><use href="#i-cube"/></svg></div><div class="ib" title="Direct control (F10)"><svg><use href="#i-hand"/></svg></div>
+    <div class="sm mute" style="grid-column:span 3;text-align:center">Floor 1 · Cutaway</div>
+  </div>
+</div>
+
+<!-- ============================================================ 2 -->
+<h2 id="s2">2. Buy mode</h2>
+<p class="note">The catalogue becomes a drawer: categories on the left (by function or by room), the catalogue or your inventory in the middle with search, page controls, the eyedropper and sledgehammer and the object counter, and the selected object's details on the right. Picking an item picks the object up; there is no Place button. The camera cluster folds into a strip above the drawer.</p>
+<div class="stage">
+  <div class="p pill row" style="left:14px;top:14px;padding:7px 14px"><span class="b">9:15 am</span><span class="mute sm">Tuesday</span></div>
+  <div class="p pill row" style="left:377px;top:14px;width:270px;padding:7px 16px;justify-content:center"><span class="b">empty_lot_fso</span> <span class="mute sm">· Residence</span></div>
+  <div class="p pill row" style="right:14px;top:14px;padding:7px 14px"><span class="mute sm">Budget</span><span class="gold">§1,000,000</span></div>
+  <div class="p pill row" style="left:14px;bottom:322px;padding:3px;gap:2px"><div class="tab">Live</div><div class="tab on">Buy</div><div class="tab">Build</div><div class="tab">House</div></div>
+  <div class="p pill row" style="right:14px;bottom:322px;padding:4px;gap:4px">
+    <div class="ib s"><svg><use href="#i-rotl"/></svg></div><div class="ib s"><svg><use href="#i-rotr"/></svg></div><div class="ib s"><svg><use href="#i-plus"/></svg></div><div class="ib s"><svg><use href="#i-minus"/></svg></div><div class="ib s"><svg><use href="#i-up"/></svg></div><div class="ib s"><svg><use href="#i-down"/></svg></div><div class="ib s"><svg><use href="#i-wall"/></svg></div><span class="sm mute" style="padding:0 8px 0 2px">Floor 1</span>
+  </div>
+  <div class="p" style="left:14px;right:14px;bottom:14px;height:300px;padding:10px 12px;display:grid;grid-template-columns:150px minmax(0,1fr) 236px;gap:12px">
+    <div class="col cats" style="gap:2px">
+      <div class="seg" style="margin-bottom:6px"><div class="tab on">Function</div><div class="tab">Room</div></div>
+      <div class="cat on">Seating</div><div class="cat">Surfaces</div><div class="cat">Appliances</div><div class="cat">Electronics</div><div class="cat">Skill</div><div class="cat">Decorative</div><div class="cat">Misc</div><div class="cat">Lighting</div><div class="cat">Pets</div>
+    </div>
+    <div class="col" style="gap:8px">
+      <div class="row">
+        <div class="seg"><div class="tab on">Catalogue</div><div class="tab">Inventory · 4</div></div>
+        <div class="field row" style="flex:1;gap:6px;padding:5px 10px"><svg width="14" height="14" style="stroke:currentColor;fill:none;stroke-width:2"><use href="#i-search"/></svg>Search objects</div>
+        <div class="ib s" title="Eyedropper"><svg><use href="#i-drop"/></svg></div><div class="ib s" title="Sledgehammer"><svg><use href="#i-hammer"/></svg></div>
+      </div>
+      <div style="display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px">
+        <div class="card sel"><div class="thumb" style="height:44px">object</div><div class="b ell" style="margin-top:5px">Werkbunnst Chair</div><div class="gold sm">§80</div></div>
+        <div class="card"><div class="thumb" style="height:44px">object</div><div class="b ell" style="margin-top:5px">Tub Chair</div><div class="gold sm">§150</div></div>
+        <div class="card"><div class="thumb" style="height:44px">object</div><div class="b ell" style="margin-top:5px">Parisienne Chair</div><div class="gold sm">§220</div></div>
+        <div class="card"><div class="thumb" style="height:44px">object</div><div class="b ell" style="margin-top:5px">Contempto Sofa</div><div class="gold sm">§340</div></div>
+        <div class="card"><div class="thumb" style="height:44px">object</div><div class="b ell" style="margin-top:5px">Recliner</div><div class="gold sm">§450</div></div>
+        <div class="card"><div class="thumb" style="height:44px">object</div><div class="b ell" style="margin-top:5px">Country Class Sofa</div><div class="gold sm">§680</div></div>
+        <div class="card"><div class="thumb" style="height:44px">object</div><div class="b ell" style="margin-top:5px">Park Bench</div><div class="gold sm">§750</div></div>
+        <div class="card"><div class="thumb" style="height:44px">object</div><div class="b ell" style="margin-top:5px">Deiter Sofa</div><div class="gold sm">§1,450</div></div>
+      </div>
+      <div class="row" style="justify-content:space-between;margin-top:auto">
+        <span class="chip sm">142 / 250 objects</span>
+        <span class="row sm mute" style="gap:6px"><div class="ib s dis"><svg><use href="#i-left"/></svg></div>Page 1 of 3<div class="ib s"><svg><use href="#i-right"/></svg></div></span>
+      </div>
+    </div>
+    <div class="card detail" style="display:flex;flex-direction:column;gap:7px;padding:10px 12px">
+      <div class="seg" style="align-self:flex-start"><div class="tab on">General</div><div class="tab dis">This object</div></div>
+      <div class="row" style="justify-content:space-between"><span class="b" style="font-size:14px">Werkbunnst Chair</span><span class="gold">§80</span></div>
+      <div class="mute sm" style="line-height:1.45">A sturdy, no-nonsense seat. Not the comfiest thing in the catalogue, but it will hold a Sim up at the dinner table.</div>
+      <div class="row" style="gap:6px"><span class="chip sm">Comfort 2</span><span class="chip sm">Room 1</span></div>
+      <div class="sm"><span class="mute">Suits</span> Welcome, Residence</div>
+      <div class="sm"><span class="mute">Builds</span> no skill</div>
+      <div class="mute sm" style="margin-top:auto">Click the lot to place. <span class="b" style="color:var(--ink)">,</span> and <span class="b" style="color:var(--ink)">.</span> rotate, Esc cancels.</div>
+    </div>
+  </div>
+</div>
+
+<!-- ============================================================ 3 -->
+<h2 id="s3">3. Sim panel (your own)</h2>
+<p class="note">The person page as a side sheet. Tabs follow the real page: Bio, Skills, Jobs, Relationships (only for other Sims, so greyed here) and Options. Skill locks sit on each skill's own row and count against a total that grows with age.</p>
+<div class="stage dim">
+  <div class="p" style="right:14px;top:14px;bottom:14px;width:380px;padding:16px;display:flex;flex-direction:column;gap:12px">
+    <div class="row" style="gap:12px">
+      <div class="ring"><div class="avatar" style="width:58px;height:58px"></div></div>
+      <div style="flex:1;min-width:0"><div class="row" style="gap:6px"><span class="b" style="font-size:17px">Tori Sim</span><span class="chip sm" style="padding:2px 8px">Founder</span></div><div class="mute">Mayor of Pinewood</div><div class="mute sm">Sim since 12 Mar 2025 · 633 days</div></div>
+      <div class="ib"><svg><use href="#i-x"/></svg></div>
+    </div>
+    <div class="row" style="gap:0"><div class="tab sm">Bio</div><div class="tab on sm">Skills</div><div class="tab sm">Jobs</div><div class="tab sm dis">Relationships</div><div class="tab sm">Options</div></div>
+    <div class="row" style="justify-content:space-between"><span class="b">Skills</span><span class="sm"><span class="gold">12</span><span class="mute"> of 20 lock points used</span></span></div>
+    <div class="card" style="display:grid;grid-template-columns:82px 1fr 30px 44px;gap:10px 10px;align-items:center;padding:12px">
+      <span>Mechanical</span><div class="bar"><i class="a" style="width:31%"></i></div><span class="b" style="text-align:right">3.1</span><span class="lk"><svg><use href="#i-lock"/></svg>0</span>
+      <span>Cooking</span><div class="bar"><i class="a" style="width:62%"></i></div><span class="b" style="text-align:right">6.2</span><span class="lk on"><svg><use href="#i-lock"/></svg>4</span>
+      <span>Charisma</span><div class="bar"><i class="a" style="width:88%"></i></div><span class="b" style="text-align:right">8.8</span><span class="lk on"><svg><use href="#i-lock"/></svg>8</span>
+      <span>Logic</span><div class="bar"><i class="a" style="width:47%"></i></div><span class="b" style="text-align:right">4.7</span><span class="lk"><svg><use href="#i-lock"/></svg>0</span>
+      <span>Body</span><div class="bar"><i class="a" style="width:20%"></i></div><span class="b" style="text-align:right">2.0</span><span class="lk"><svg><use href="#i-lock"/></svg>0</span>
+      <span>Creativity</span><div class="bar"><i class="a" style="width:74%"></i></div><span class="b" style="text-align:right">7.4</span><span class="lk"><svg><use href="#i-lock"/></svg>0</span>
+    </div>
+    <div class="mute sm" style="line-height:1.45">Click a lock to set how many levels of that skill are protected from decay. You earn more lock points as your Sim ages.</div>
+    <div class="card row" style="padding:10px 12px;justify-content:space-between"><div><div class="b">Show me in Find Sim</div><div class="mute sm">Others can locate you on the map</div></div><div class="sw on"></div></div>
+    <div class="row" style="margin-top:auto"><div class="btn ghost" style="flex:1">Friendship web</div><div class="btn ghost dis" style="flex:1">Message</div></div>
+  </div>
+</div>
+
+<!-- ============================================================ 4 -->
+<h2 id="s4">4. Build mode</h2>
+<p class="note">Same drawer as Buy. Twelve categories (Debug appears only with the debug flag). Roof is shown selected because it is the one category with its own control, the pitch slider; Terrain swaps the grid for its three tools (raise/lower, flatten, grass), and Walls lists wall and fence types.</p>
+<div class="stage">
+  <div class="p pill row" style="left:14px;top:14px;padding:7px 14px"><span class="b">9:15 am</span><span class="mute sm">Tuesday</span></div>
+  <div class="p pill row" style="left:377px;top:14px;width:270px;padding:7px 16px;justify-content:center"><span class="b">empty_lot_fso</span> <span class="mute sm">· Residence</span></div>
+  <div class="p pill row" style="right:14px;top:14px;padding:7px 14px"><span class="mute sm">Budget</span><span class="gold">§1,000,000</span></div>
+  <div class="p pill row" style="left:14px;bottom:322px;padding:3px;gap:2px"><div class="tab">Live</div><div class="tab">Buy</div><div class="tab on">Build</div><div class="tab">House</div></div>
+  <div class="p pill row" style="right:14px;bottom:322px;padding:4px;gap:4px">
+    <div class="ib s"><svg><use href="#i-rotl"/></svg></div><div class="ib s"><svg><use href="#i-rotr"/></svg></div><div class="ib s"><svg><use href="#i-plus"/></svg></div><div class="ib s"><svg><use href="#i-minus"/></svg></div><div class="ib s"><svg><use href="#i-up"/></svg></div><div class="ib s"><svg><use href="#i-down"/></svg></div><div class="ib s on"><svg><use href="#i-wall"/></svg></div><span class="sm mute" style="padding:0 8px 0 2px">Floor 2 · Roof</span>
+  </div>
+  <div class="p" style="left:14px;right:14px;bottom:14px;height:300px;padding:10px 12px;display:grid;grid-template-columns:196px minmax(0,1fr) 236px;gap:12px">
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:3px 4px;align-content:start" class="cats">
+      <div class="cat">Terrain</div><div class="cat">Water</div><div class="cat">Walls</div><div class="cat">Wallpaper</div><div class="cat">Floors</div><div class="cat on">Roof</div><div class="cat">Stairs</div><div class="cat">Fireplaces</div><div class="cat">Doors</div><div class="cat">Windows</div><div class="cat">Plants</div><div class="cat">Move</div>
+      <div class="mute sm" style="grid-column:span 2;margin-top:10px;line-height:1.45">Move picks up objects already on the lot (the old hand tool).</div>
+    </div>
+    <div class="col" style="gap:8px">
+      <div class="row">
+        <div class="field row" style="flex:1;gap:6px;padding:5px 10px"><svg width="14" height="14" style="stroke:currentColor;fill:none;stroke-width:2"><use href="#i-search"/></svg>Search build items</div>
+        <div class="ib s" title="Eyedropper"><svg><use href="#i-drop"/></svg></div><div class="ib s" title="Sledgehammer"><svg><use href="#i-hammer"/></svg></div>
+      </div>
+      <div style="display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px">
+        <div class="card sel"><div class="thumb" style="height:44px">roof</div><div class="b ell" style="margin-top:5px">Slate Shingles</div><div class="mute sm">Roof style</div></div>
+        <div class="card"><div class="thumb" style="height:44px">roof</div><div class="b ell" style="margin-top:5px">Terracotta Tile</div><div class="mute sm">Roof style</div></div>
+        <div class="card"><div class="thumb" style="height:44px">roof</div><div class="b ell" style="margin-top:5px">Cedar Shake</div><div class="mute sm">Roof style</div></div>
+        <div class="card"><div class="thumb" style="height:44px">roof</div><div class="b ell" style="margin-top:5px">Tar Paper</div><div class="mute sm">Roof style</div></div>
+        <div class="card"><div class="thumb" style="height:44px">roof</div><div class="b ell" style="margin-top:5px">Copper Sheet</div><div class="mute sm">Roof style</div></div>
+        <div class="card"><div class="thumb" style="height:44px">roof</div><div class="b ell" style="margin-top:5px">Blue Shingles</div><div class="mute sm">Roof style</div></div>
+        <div class="card"><div class="thumb" style="height:44px">roof</div><div class="b ell" style="margin-top:5px">Thatch</div><div class="mute sm">Roof style</div></div>
+        <div class="card"><div class="thumb" style="height:44px">roof</div><div class="b ell" style="margin-top:5px">Mission Tile</div><div class="mute sm">Roof style</div></div>
+      </div>
+      <div class="row" style="justify-content:space-between;margin-top:auto">
+        <span class="chip sm">142 / 250 objects</span>
+        <span class="row sm mute" style="gap:6px"><div class="ib s dis"><svg><use href="#i-left"/></svg></div>Page 1 of 2<div class="ib s"><svg><use href="#i-right"/></svg></div></span>
+      </div>
+    </div>
+    <div class="card detail" style="display:flex;flex-direction:column;gap:9px;padding:12px">
+      <div class="row" style="justify-content:space-between"><span class="b" style="font-size:14px">Slate Shingles</span><span class="mute sm">Whole lot</span></div>
+      <div class="mute sm" style="line-height:1.45">Roof style and pitch apply to every roof on the lot. Roofs are drawn over any room with walls on all sides.</div>
+      <div class="hd" style="margin-top:4px">Pitch</div>
+      <div class="row" style="gap:10px"><span class="sm mute">Shallow</span><div class="sl"><i style="width:56%"></i><b style="left:56%"></b></div><span class="sm mute">Steep</span></div>
+      <div class="row" style="gap:6px"><div class="btn ghost s" style="flex:1">Shallower</div><div class="btn ghost s" style="flex:1">Steeper</div></div>
+      <div class="mute sm" style="margin-top:auto">Changes are sent to everyone on the lot as you drag.</div>
+    </div>
+  </div>
+</div>
+
+<!-- ============================================================ 5 -->
+<h2 id="s5">5. House mode</h2>
+<p class="note">Lot settings for the owner, in the same drawer. The eight pages of the old House panel become a list; four of them have no content on <code>main</code> and are shown greyed (whether to keep them is an open question). Admit and ban is shown: who may enter, and the two lists.</p>
+<div class="stage">
+  <div class="p pill row" style="left:14px;top:14px;padding:7px 14px"><span class="b">9:15 am</span><span class="mute sm">Tuesday</span></div>
+  <div class="p pill row" style="left:377px;top:14px;width:270px;padding:7px 16px;justify-content:center"><span class="b">empty_lot_fso</span> <span class="mute sm">· Residence</span></div>
+  <div class="p pill row" style="right:14px;top:14px;padding:7px 14px"><span class="mute sm">Budget</span><span class="gold">§1,000,000</span></div>
+  <div class="p pill row" style="left:14px;bottom:322px;padding:3px;gap:2px"><div class="tab">Live</div><div class="tab">Buy</div><div class="tab">Build</div><div class="tab on">House</div></div>
+  <div class="p" style="left:14px;right:14px;bottom:14px;height:300px;padding:10px 12px;display:grid;grid-template-columns:170px minmax(0,1fr) 260px;gap:14px">
+    <div class="col cats" style="gap:2px">
+      <div class="cat">Roommates</div><div class="cat on">Admit &amp; ban</div><div class="cat">Environment</div><div class="cat">Lot size</div>
+      <div class="hd" style="margin:10px 0 2px 10px">Not built yet</div>
+      <div class="cat dis">House info</div><div class="cat dis">Statistics</div><div class="cat dis">Log</div><div class="cat dis">Bills</div>
+    </div>
+    <div class="col" style="gap:10px">
+      <div class="row" style="justify-content:space-between"><span class="b" style="font-size:14px">Who can visit</span><span class="mute sm">Old labels: Admit all, Ban list, Admit list, Ban all</span></div>
+      <div class="seg" style="align-self:flex-start"><div class="tab">Everyone</div><div class="tab on">Everyone but ban list</div><div class="tab">Admit list only</div><div class="tab">Nobody</div></div>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;flex:1;min-height:0">
+        <div class="card col" style="gap:6px;padding:10px">
+          <div class="row" style="justify-content:space-between"><span class="b">Admit list</span><span class="mute sm">3</span></div>
+          <div class="row"><div class="avatar" style="width:22px;height:22px"></div><span style="flex:1">Mort</span><span class="mute">✕</span></div>
+          <div class="row"><div class="avatar" style="width:22px;height:22px"></div><span style="flex:1">Bella</span><span class="mute">✕</span></div>
+          <div class="row"><div class="avatar" style="width:22px;height:22px"></div><span style="flex:1">Kim</span><span class="mute">✕</span></div>
+          <div class="field sm" style="margin-top:auto;padding:5px 9px">Add a Sim…</div>
+        </div>
+        <div class="card col" style="gap:6px;padding:10px">
+          <div class="row" style="justify-content:space-between"><span class="b">Ban list</span><span class="mute sm">1</span></div>
+          <div class="row"><div class="avatar" style="width:22px;height:22px"></div><span style="flex:1">Griefer McGee</span><span class="mute">✕</span></div>
+          <div class="field sm" style="margin-top:auto;padding:5px 9px">Add a Sim…</div>
+        </div>
+      </div>
+    </div>
+    <div class="card col" style="gap:9px;padding:12px">
+      <div class="b">This lot</div>
+      <div class="row sm" style="justify-content:space-between"><span class="mute">Owner</span><span>Tori Sim</span></div>
+      <div class="row sm" style="justify-content:space-between"><span class="mute">Roommates</span><span>Dana, Mort, Bella</span></div>
+      <div class="row sm" style="justify-content:space-between"><span class="mute">Size</span><span>Level 3 · 2 floors</span></div>
+      <div class="row sm" style="justify-content:space-between"><span class="mute">Ambience</span><span>Birds, light rain</span></div>
+      <div class="mute sm" style="line-height:1.45;margin-top:auto">Sims can also be admitted or banned from their person page (Options tab).</div>
+    </div>
+  </div>
+</div>
+
+<!-- ============================================================ 6 -->
+<h2 id="s6">6. Person page (another Sim)</h2>
+<p class="note">The same sheet for someone else. The rim colour shows the relationship (green friend, red enemy, grey neutral, dimmed when offline). Relationships shows your feelings and theirs, daily and lifetime. The old Options tab's actions (message, find, visit their lot, bookmark, ignore, admit, ban, invite) become the sheet's footer and a "Your lot" card, because they are what people open the page for.</p>
+<div class="stage dim">
+  <div class="p" style="right:14px;top:14px;bottom:14px;width:380px;padding:16px;display:flex;flex-direction:column;gap:12px">
+    <div class="row" style="gap:12px">
+      <div class="ring friend"><div class="avatar" style="width:58px;height:58px"></div></div>
+      <div style="flex:1;min-width:0"><div class="b" style="font-size:17px">Dana</div><div class="row sm" style="gap:5px"><span style="width:7px;height:7px;border-radius:50%;background:var(--good)"></span><span class="mute">Online</span></div><div class="mute sm">Sim since 3 Jan 2026 · 336 days</div></div>
+      <div class="ib on" title="Bookmarked"><svg><use href="#i-star"/></svg></div>
+      <div class="ib"><svg><use href="#i-x"/></svg></div>
+    </div>
+    <div class="row" style="gap:0"><div class="tab sm">Bio</div><div class="tab sm">Skills</div><div class="tab sm">Jobs</div><div class="tab on sm">Relationships</div></div>
+    <div class="seg" style="align-self:flex-start"><div class="tab on">How you feel</div><div class="tab">How Dana feels</div></div>
+    <div class="card col" style="gap:10px;padding:12px">
+      <div class="row" style="justify-content:space-between"><span class="b">Friend</span><span class="mute sm">you → Dana</span></div>
+      <div><div class="row sm" style="justify-content:space-between;margin-bottom:4px"><span class="mute">Daily</span><span>42</span></div><div class="bar"><i style="width:71%"></i></div></div>
+      <div><div class="row sm" style="justify-content:space-between;margin-bottom:4px"><span class="mute">Lifetime</span><span>78</span></div><div class="bar"><i style="width:89%"></i></div></div>
+    </div>
+    <div class="card col" style="gap:9px;padding:12px">
+      <div class="b">Your lot</div>
+      <div class="row" style="justify-content:space-between"><span>Admit</span><div class="sw on"></div></div>
+      <div class="row" style="justify-content:space-between"><span>Ban</span><div class="sw"></div></div>
+      <div class="btn ghost s" style="align-self:flex-start">Invite to move in</div>
+    </div>
+    <div class="row sm mute" style="gap:6px"><svg width="13" height="13" style="stroke:currentColor;fill:none;stroke-width:2"><use href="#i-web"/></svg><span class="acc">Friendship web</span><span style="margin-left:auto" class="acc">Ignore</span></div>
+    <div class="row" style="margin-top:auto"><div class="btn" style="flex:1">Message</div><div class="btn ghost" style="flex:1">Find on map</div><div class="btn ghost" style="flex:1">Visit lot</div></div>
+  </div>
+</div>
+
+<!-- ============================================================ 7 -->
+<h2 id="s7">7. Lot page</h2>
+<p class="note">Opens over the map when you click a lot. Everything on the old page: thumbnail, name, neighbourhood link, category, value, owner and roommates, who is there now (by name only for Sims whose privacy setting lets you find them; the rest are just counted), skill gameplay mode, description and Join. The owner sees edit buttons on the name, category, skill mode and description.</p>
+<div class="stage city">
+  <div class="p pill row" style="left:480px;top:14px;width:240px;padding:7px 16px;justify-content:center"><span class="b">Genesis</span> <span class="mute sm">· Pinewood</span></div>
+  <div class="row" style="position:absolute;right:14px;top:14px">
+    <div class="ib"><svg><use href="#i-mail"/></svg></div><div class="ib"><svg><use href="#i-star"/></svg></div><div class="ib"><svg><use href="#i-web"/></svg></div><div class="ib on"><svg><use href="#i-map"/></svg></div><div class="ib"><svg><use href="#i-help"/></svg></div><div class="ib"><svg><use href="#i-gear"/></svg></div>
+  </div>
+  <div class="pin" style="left:640px;top:360px"><span class="chip sm" style="background:var(--panel)">Sunny Side Diner</span><i></i></div>
+  <div class="p" style="left:14px;top:14px;bottom:14px;width:390px;padding:14px;display:flex;flex-direction:column;gap:11px">
+    <div style="position:relative;height:150px;border-radius:12px;background:linear-gradient(160deg,#5c86b4,#2c4a3a 60%,#1d3325);display:grid;place-items:center;color:rgba(255,255,255,.6);font-size:11px">lot thumbnail
+      <div class="ib s" style="position:absolute;right:8px;top:8px"><svg><use href="#i-x"/></svg></div>
+    </div>
+    <div class="row" style="justify-content:space-between;align-items:flex-start">
+      <div style="min-width:0"><div class="b" style="font-size:17px">Sunny Side Diner</div><div class="sm"><span class="acc">Pinewood ›</span></div></div>
+      <span class="chip sm on">Entertainment</span>
+    </div>
+    <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:8px">
+      <div class="card" style="padding:8px 10px"><div class="mute sm">Value</div><div class="gold">§48,200</div></div>
+      <div class="card" style="padding:8px 10px"><div class="mute sm">Roommates</div><div class="b">3 of 8</div></div>
+      <div class="card" style="padding:8px 10px"><div class="mute sm">Status</div><div class="b" style="color:var(--good)">Open</div></div>
+    </div>
+    <div class="hd">Owner and roommates</div>
+    <div class="row" style="gap:10px">
+      <div class="col" style="align-items:center;gap:3px"><div class="ring friend"><div class="avatar" style="width:36px;height:36px"></div></div><span class="sm">Dana</span></div>
+      <div class="col" style="align-items:center;gap:3px"><div class="ring off"><div class="avatar" style="width:36px;height:36px"></div></div><span class="sm mute">Mort</span></div>
+      <div class="col" style="align-items:center;gap:3px"><div class="ring off"><div class="avatar" style="width:36px;height:36px"></div></div><span class="sm mute">Bella</span></div>
+      <span class="chip sm" style="margin-left:auto">Skill gameplay on</span>
+    </div>
+    <div class="row" style="justify-content:space-between"><span class="hd">Here now · 7</span><span class="sm mute">Only Sims who can be found are named</span></div>
+    <div class="row" style="flex-wrap:wrap;gap:5px"><span class="chip sm row" style="gap:5px;padding:2px 9px 2px 2px"><span class="avatar" style="width:18px;height:18px"></span>Kim</span><span class="chip sm row" style="gap:5px;padding:2px 9px 2px 2px"><span class="avatar" style="width:18px;height:18px"></span>Bob Newbie</span><span class="chip sm row" style="gap:5px;padding:2px 9px 2px 2px"><span class="avatar" style="width:18px;height:18px"></span>Dana</span><span class="chip sm mute">+ 4 hidden</span></div>
+    <div class="hd">About</div>
+    <div class="mute" style="line-height:1.5">Pancakes all day, a jukebox that only plays one song, and the best booth seats in Pinewood. Staff wanted for the morning rush.</div>
+    <div class="row" style="margin-top:auto"><div class="btn" style="flex:1">Join</div><div class="btn ghost" style="flex:1">Show on map</div></div>
+  </div>
+</div>
+
+<!-- ============================================================ 8 -->
+<h2 id="s8">8. Inbox and messages</h2>
+<p class="note">The inbox keeps its sortable columns (type, from, subject, received) and colours by type. New message starts with a name search. Letters and IM calls open as floating windows; minimised ones collect in a tray at the bottom left, like the old message tray.</p>
+<div class="stage dim">
+  <div class="p" style="left:14px;top:14px;width:560px;height:560px;padding:14px;display:flex;flex-direction:column;gap:10px">
+    <div class="row"><span class="b" style="font-size:16px">Inbox</span><span class="mute sm">12 messages · 3 unread</span><div style="flex:1"></div><div class="ib s"><svg><use href="#i-x"/></svg></div></div>
+    <div class="row"><div class="btn s">New message</div><div class="btn ghost s row" style="gap:5px"><svg width="13" height="13" style="stroke:currentColor;fill:none;stroke-width:2"><use href="#i-trash"/></svg>Delete</div></div>
+    <div class="trow sm mute" style="padding-top:0;padding-bottom:0"><span>Type</span><span>From</span><span>Subject</span><span class="acc">Received ↓</span></div>
+    <div class="col" style="gap:2px">
+      <div class="trow unread"><span class="ti t-letter">✉</span><span class="ell">Mort</span><span class="ell">About the roof…</span><span class="mute sm">10:02 am</span></div>
+      <div class="trow unread sel"><span class="ti t-vote">✓</span><span class="ell">Pinewood</span><span class="ell">You have been nominated for mayor</span><span class="mute sm">9:40 am</span></div>
+      <div class="trow unread"><span class="ti t-prop">⌂</span><span class="ell">Sunny Side Diner</span><span class="ell">Roommate request from Kim</span><span class="mute sm">Yesterday</span></div>
+      <div class="trow"><span class="ti t-letter">✉</span><span class="ell">Bella</span><span class="ell">thanks for the party!!</span><span class="mute sm">Yesterday</span></div>
+      <div class="trow"><span class="ti t-nh">N</span><span class="ell">Pinewood</span><span class="ell">New bulletin post: Garden club</span><span class="mute sm">2 Dec</span></div>
+      <div class="trow"><span class="ti t-game">★</span><span class="ell">OpenSO</span><span class="ell">Visitor bonus paid: §1,240</span><span class="mute sm">2 Dec</span></div>
+      <div class="trow"><span class="ti t-letter">✉</span><span class="ell">Dana</span><span class="ell">Re: pancakes</span><span class="mute sm">1 Dec</span></div>
+      <div class="trow"><span class="ti t-csr">!</span><span class="ell">Moderators</span><span class="ell">Maintenance tonight at 3 am</span><span class="mute sm">30 Nov</span></div>
+      <div class="trow"><span class="ti t-nh">N</span><span class="ell">Pinewood</span><span class="ell">Election results</span><span class="mute sm">28 Nov</span></div>
+    </div>
+  </div>
+  <!-- letter -->
+  <div class="p" style="left:590px;top:14px;width:420px;height:330px;padding:14px;display:flex;flex-direction:column;gap:9px">
+    <div class="row"><span class="ti t-vote">✓</span><span class="b ell" style="flex:1">Pinewood: Nomination</span><div class="ib s"><svg><use href="#i-min"/></svg></div><div class="ib s"><svg><use href="#i-x"/></svg></div></div>
+    <div class="field v b">You have been nominated for mayor</div>
+    <div style="flex:1;line-height:1.5;color:#cfdbe7">Dana, a resident of Pinewood, has nominated you to run for mayor. Accept the nomination to appear on the ballot when voting opens on Monday. You can decline now, or let it lapse.</div>
+    <div class="row"><div class="btn" style="flex:1">Accept nomination</div><div class="btn ghost">Respond</div></div>
+  </div>
+  <!-- IM -->
+  <div class="p" style="left:590px;top:358px;width:420px;height:300px;padding:14px;display:flex;flex-direction:column;gap:9px">
+    <div class="row"><div class="avatar" style="width:26px;height:26px"></div><span class="b" style="flex:1">Dana</span><span class="sm" style="color:var(--good)">● Online</span><div class="ib s"><svg><use href="#i-min"/></svg></div><div class="ib s"><svg><use href="#i-x"/></svg></div></div>
+    <div class="chat" style="flex:1;overflow:hidden;background:rgba(0,0,0,.2);border-radius:10px;padding:8px 10px">
+      <div><b>Dana:</b> are you coming to the diner?</div>
+      <div><b>Tori Sim:</b> after this build, the roof is fighting me</div>
+      <div><b>Dana:</b> lol ok, saving you a booth</div>
+    </div>
+    <div class="row"><div class="field" style="flex:1">Write to Dana…</div><div class="btn s">Send</div></div>
+  </div>
+  <!-- tray -->
+  <div class="row" style="position:absolute;left:14px;bottom:14px">
+    <div class="p pill row" style="position:static;padding:4px 12px 4px 4px"><div class="avatar" style="width:26px;height:26px"></div><span>Bella</span><span class="badge" style="position:static">1</span></div>
+    <div class="p pill row" style="position:static;padding:4px 12px 4px 4px"><div class="avatar" style="width:26px;height:26px"></div><span>Mort</span></div>
+    <div class="p pill row" style="position:static;padding:6px 12px"><span class="ti t-letter" style="width:18px;height:18px">✉</span><span>Draft to Kim</span></div>
+  </div>
+</div>
+
+<!-- ============================================================ 9 -->
+<h2 id="s9">9. Map view and search</h2>
+<p class="note">The city view. The old gizmo becomes a search panel (People, Property, Neighbourhood; wide or exact) with Top 100 as a third tab, and the property filters become always-visible chips that highlight lots on the map. Zoom is +/- with a dropdown that keeps the original five steps: World, Neighbourhood, then far, medium and close on your lot.</p>
+<div class="stage city">
+  <div class="p pill row" style="left:377px;top:14px;width:270px;padding:7px 16px;justify-content:center"><span class="b">Genesis</span> <span class="mute sm">· 1,204 online</span></div>
+  <div class="row" style="position:absolute;right:14px;top:14px">
+    <div class="ib"><svg><use href="#i-mail"/></svg><span class="badge">2</span></div><div class="ib"><svg><use href="#i-star"/></svg></div><div class="ib"><svg><use href="#i-web"/></svg></div><div class="ib on"><svg><use href="#i-map"/></svg></div><div class="ib"><svg><use href="#i-help"/></svg></div><div class="ib"><svg><use href="#i-gear"/></svg></div>
+  </div>
+  <div class="p" style="left:14px;top:14px;width:310px;padding:12px;display:flex;flex-direction:column;gap:9px">
+    <div class="row" style="justify-content:space-between"><div class="seg"><div class="tab on">Search</div><div class="tab">Top 100</div></div><div class="ib s" title="Collapse"><svg><use href="#i-up"/></svg></div></div>
+    <div class="seg" style="align-self:flex-start"><div class="tab">People</div><div class="tab on">Property</div><div class="tab">Neighbourhood</div></div>
+    <div class="row"><div class="field v row" style="flex:1;gap:6px;padding:6px 10px"><svg width="14" height="14" style="stroke:currentColor;fill:none;stroke-width:2"><use href="#i-search"/></svg>diner</div><div class="btn s">Search</div></div>
+    <div class="row sm mute" style="gap:6px"><div class="sw"></div>Exact name only</div>
+    <div class="col" style="gap:2px">
+      <div class="row" style="padding:6px 8px;border-radius:9px;background:rgba(63,217,208,.14)"><span class="b ell" style="flex:1">Sunny Side Diner</span><span class="mute sm">Pinewood</span></div>
+      <div class="row" style="padding:6px 8px"><span class="ell" style="flex:1">Diner 24/7</span><span class="mute sm">Lakeview</span></div>
+      <div class="row" style="padding:6px 8px"><span class="ell" style="flex:1">The Last Diner</span><span class="mute sm">Old Town</span></div>
+      <div class="row" style="padding:6px 8px"><span class="ell" style="flex:1">Dinerama</span><span class="mute sm">Pinewood</span></div>
+      <div class="row" style="padding:6px 8px"><span class="ell" style="flex:1">Mom's Diner &amp; Pie</span><span class="mute sm">Riverside</span></div>
+    </div>
+  </div>
+  <div class="p" style="left:14px;top:404px;width:310px;padding:12px;display:flex;flex-direction:column;gap:8px">
+    <div class="row" style="justify-content:space-between"><span class="hd">Highlight on map</span><span class="sm acc">Clear</span></div>
+    <div class="row" style="flex-wrap:wrap;gap:5px">
+      <span class="chip sm">Welcome</span><span class="chip sm on">Money</span><span class="chip sm">Skills</span><span class="chip sm">Services</span><span class="chip sm on">Entertainment</span><span class="chip sm">Shopping</span><span class="chip sm">Romance</span><span class="chip sm">Games</span><span class="chip sm">Offbeat</span><span class="chip sm">Residence</span><span class="chip sm">Community</span><span class="chip sm">Where I've been</span>
+    </div>
+  </div>
+  <div class="pin" style="left:640px;top:360px"><span class="chip sm" style="background:var(--panel)">Sunny Side Diner · 7</span><i></i></div>
+  <div class="pin" style="left:520px;top:520px"><span class="chip sm" style="background:var(--panel)">Your house</span><i style="background:var(--gold)"></i></div>
+  <div class="pin" style="left:760px;top:250px"><span class="chip sm" style="background:var(--panel)">You are here</span><i style="background:#fff"></i></div>
+  <div class="p row" style="left:14px;bottom:14px;width:232px;padding:10px;gap:10px">
+    <div class="ring"><div class="avatar" style="width:50px;height:50px"></div></div>
+    <div><div class="b" style="font-size:14px">Tori Sim</div><div class="gold">§1,000,000</div><div class="mute sm">9:15 am · Tuesday</div></div>
+  </div>
+  <div class="p row" style="right:14px;bottom:14px;padding:10px;gap:6px">
+    <div class="ib"><svg><use href="#i-minus"/></svg></div>
+    <div class="field v row" style="width:150px;justify-content:space-between;padding:7px 10px" title="World, Neighbourhood, Lot far, Lot medium, Lot close"><span>World</span><span class="mute">▾</span></div>
+    <div class="ib"><svg><use href="#i-plus"/></svg></div><div class="ib"><svg><use href="#i-rotr"/></svg></div><div class="ib" title="Go home"><svg><use href="#i-home"/></svg></div>
+  </div>
+</div>
+
+<!-- ============================================================ 10 -->
+<h2 id="s10">10. Options</h2>
+<p class="note">One settings window. The graphics dialog's pages (Display, Performance, Quality, Effects, World) join the Sound and Chat pages from the Options strip, with Select Sim and Exit at the bottom of the list. A help line explains the hovered setting, as the current graphics dialog does.</p>
+<div class="stage dim">
+  <div class="p" style="left:152px;top:104px;width:720px;height:560px;padding:0;display:grid;grid-template-columns:190px minmax(0,1fr);overflow:hidden">
+    <div class="col" style="gap:2px;padding:16px 10px;background:rgba(0,0,0,.18);border-right:1px solid var(--line)">
+      <div class="b" style="font-size:16px;padding:0 10px 10px">Settings</div>
+      <div class="cat">Display</div><div class="cat">Performance</div><div class="cat on">Quality</div><div class="cat">Effects</div><div class="cat">World</div>
+      <div style="height:1px;background:var(--line);margin:8px 6px"></div>
+      <div class="cat">Sound</div><div class="cat">Chat</div>
+      <div style="flex:1"></div>
+      <div class="cat">Select Sim</div><div class="cat" style="color:var(--bad)">Exit game</div>
+    </div>
+    <div class="col" style="padding:16px 20px;gap:0">
+      <div class="row" style="margin-bottom:14px"><span class="b" style="font-size:16px;flex:1">Quality</span><div class="ib s"><svg><use href="#i-x"/></svg></div></div>
+      <div class="row" style="justify-content:space-between;padding:10px 0;border-bottom:1px solid var(--line)"><span>Anti-aliasing</span><div class="field v row" style="width:170px;justify-content:space-between;padding:5px 10px"><span>SMAA</span><span class="mute">▾</span></div></div>
+      <div class="row" style="justify-content:space-between;padding:10px 0;border-bottom:1px solid var(--line)"><span>Shadow detail</span><div class="seg"><div class="tab">Low</div><div class="tab on">Medium</div><div class="tab">High</div></div></div>
+      <div class="row" style="justify-content:space-between;padding:10px 0;border-bottom:1px solid var(--line)"><span>Advanced lighting</span><div class="seg"><div class="tab">Off</div><div class="tab">FSO</div><div class="tab on">+ Walls</div><div class="tab">+ Objects</div></div></div>
+      <div class="row" style="justify-content:space-between;padding:10px 0;border-bottom:1px solid var(--line)"><span>Directional lighting</span><div class="sw on"></div></div>
+      <div class="row" style="justify-content:space-between;padding:10px 0;border-bottom:1px solid var(--line)"><span>Complex shaders</span><div class="sw"></div></div>
+      <div class="row" style="justify-content:space-between;padding:10px 0;border-bottom:1px solid var(--line)"><span>Texture compression <span class="chip sm" style="padding:1px 7px;margin-left:4px">Restart</span></span><div class="sw"></div></div>
+      <div class="card" style="margin-top:auto;padding:10px 12px;line-height:1.45"><span class="b">Texture compression.</span> <span class="mute">Uses a quarter of the video memory for walls, floors and objects at some cost to quality. Helps on Intel HD Graphics and older cards.</span></div>
+      <div class="row" style="justify-content:flex-end;margin-top:12px"><div class="btn ghost">Reset page</div><div class="btn">Done</div></div>
+    </div>
+  </div>
+</div>
+
+<!-- ============================================================ 11 -->
+<h2 id="s11">11. Object plug-in interface: pizza maker</h2>
+<p class="note">Object plug-ins dock above the live-mode bar instead of replacing part of it, so needs and the Sims on the lot stay in view, and can be dragged by the grip to anywhere on screen (in the original you had to hide the panel to see your needs). Shared chrome: object name, tip line, timer, help, hide and close (close cancels the interaction). The pizza maker is the representative job object: four player slots with the skill each role needs and what they put in, and your three ingredient cards.</p>
+<div class="stage">
+  <div class="p pill row" style="left:14px;top:14px;padding:7px 14px"><span class="b">2:40 pm</span><span class="mute sm">Tuesday</span></div>
+  <div class="row" style="position:absolute;left:14px;top:56px">
+    <div class="p row" style="position:static;padding:6px 10px 6px 6px;border-radius:12px"><div class="avatar" style="width:24px;height:24px"></div>Make pizza<span class="mute"> ✕</span></div>
+  </div>
+  <div class="p pill row" style="left:377px;top:14px;width:270px;padding:7px 16px;justify-content:center"><span class="b">Pizza Job</span> <span class="mute sm">· Level 3</span></div>
+  <div class="row" style="position:absolute;right:14px;top:14px">
+    <div class="ib"><svg><use href="#i-mail"/></svg></div><div class="ib"><svg><use href="#i-star"/></svg></div><div class="ib"><svg><use href="#i-web"/></svg></div><div class="ib"><svg><use href="#i-map"/></svg></div><div class="ib"><svg><use href="#i-help"/></svg></div><div class="ib"><svg><use href="#i-gear"/></svg></div>
+  </div>
+  <!-- chat, shorter -->
+  <div class="p" style="left:14px;top:110px;width:230px;height:210px;padding:10px;display:flex;flex-direction:column;gap:8px">
+    <div class="seg" style="align-self:flex-start"><div class="tab on">Chat</div></div>
+    <div class="chat" style="flex:1;overflow:hidden">
+      <div><b>Mort:</b> who has the dough</div>
+      <div><b>Kim:</b> me, large</div>
+      <div><b>Tori Sim:</b> putting cheese in</div>
+    </div>
+    <div class="field">Say something…</div>
+  </div>
+  <!-- plug-in -->
+  <div class="p" style="left:258px;bottom:186px;width:606px;padding:10px 12px 12px;display:flex;flex-direction:column;gap:10px">
+    <div class="row">
+      <div class="grip" title="Drag to move"></div>
+      <div class="thumb" style="width:34px;height:34px;flex:none;font-size:8px">obj</div>
+      <div style="flex:1;min-width:0"><div class="b">Pizza Maker</div><div class="sm acc ell">Waiting for everyone to add an ingredient…</div></div>
+      <span class="chip b" style="font-variant-numeric:tabular-nums">0:42</span>
+      <div class="ib s" title="Help"><svg><use href="#i-help"/></svg></div><div class="ib s" title="Hide"><svg><use href="#i-down"/></svg></div><div class="ib s" title="Close (stops the interaction)"><svg><use href="#i-x"/></svg></div>
+    </div>
+    <div style="display:grid;grid-template-columns:minmax(0,1fr) 1px 200px;gap:14px">
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px 10px">
+        <div class="vis" style="height:40px"><div class="avatar" style="width:32px;height:32px"></div><div style="min-width:0"><div class="b ell">Tori Sim</div><div class="sm mute">Cooking</div></div><span class="role" style="color:var(--gold)">Cheese · L</span></div>
+        <div class="vis" style="height:40px"><div class="avatar" style="width:32px;height:32px"></div><div style="min-width:0"><div class="b ell">Kim</div><div class="sm mute">Body</div></div><span class="role" style="color:var(--gold)">Dough · L</span></div>
+        <div class="vis" style="height:40px"><div class="avatar" style="width:32px;height:32px"></div><div style="min-width:0"><div class="b ell">Mort</div><div class="sm mute">Charisma</div></div><span class="role mute">thinking…</span></div>
+        <div class="vis mute" style="height:40px;justify-content:center">Free slot</div>
+      </div>
+      <div style="background:var(--line)"></div>
+      <div class="col" style="gap:6px">
+        <span class="sm mute">Your ingredients</span>
+        <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:6px">
+          <div class="eodcard dis"><div class="thumb" style="height:34px;width:100%">used</div><span class="sm ell">Cheese</span></div>
+          <div class="eodcard" style="border-color:var(--accent)"><div class="thumb" style="height:34px;width:100%">card</div><span class="sm ell">Sauce</span></div>
+          <div class="eodcard"><div class="thumb" style="height:34px;width:100%">card</div><span class="sm ell">Pepperoni</span></div>
+        </div>
+      </div>
+    </div>
+  </div>
+  <!-- sim card -->
+  <div class="p row" style="left:14px;bottom:14px;width:232px;padding:10px;gap:10px">
+    <div class="ring"><div class="avatar" style="width:50px;height:50px"></div></div>
+    <div><div class="b" style="font-size:14px">Tori Sim</div><div class="gold">§1,000,000</div><div class="mute sm">At work · Pizza</div></div>
+  </div>
+  <!-- live bar -->
+  <div class="p" style="left:258px;bottom:14px;width:606px;padding:8px 12px 12px">
+    <div class="row" style="justify-content:center;gap:2px;margin-bottom:8px">
+      <div class="tab on">Live</div><div class="tab">Buy</div><div class="tab">Build</div><div class="tab">House</div>
+    </div>
+    <div style="display:grid;grid-template-columns:minmax(0,1fr) 1px minmax(0,1.05fr);gap:14px">
+      <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:7px 10px;align-content:start">
+        <div><div class="sm mute">Hunger</div><div class="bar"><i style="width:72%"></i></div></div><div><div class="sm mute">Comfort</div><div class="bar"><i style="width:54%"></i></div></div><div><div class="sm mute">Hygiene</div><div class="bar"><i class="w" style="width:38%"></i></div></div><div><div class="sm mute">Bladder</div><div class="bar"><i style="width:61%"></i></div></div>
+        <div><div class="sm mute">Energy</div><div class="bar"><i class="w" style="width:37%"></i></div></div><div><div class="sm mute">Fun</div><div class="bar"><i style="width:58%"></i></div></div><div><div class="sm mute">Social</div><div class="bar"><i style="width:90%"></i></div></div><div><div class="sm mute">Room</div><div class="bar"><i style="width:63%"></i></div></div>
+      </div>
+      <div style="background:var(--line)"></div>
+      <div class="row" style="gap:6px;flex-wrap:wrap;align-content:flex-start">
+        <span class="sm mute" style="width:100%">On this lot · 5</span>
+        <div class="avatar" style="width:28px;height:28px"></div><div class="avatar" style="width:28px;height:28px"></div><div class="avatar" style="width:28px;height:28px"></div><div class="avatar" style="width:28px;height:28px"></div><div class="avatar" style="width:28px;height:28px"></div>
+      </div>
+    </div>
+  </div>
+  <div class="p" style="right:14px;bottom:14px;padding:10px;display:grid;grid-template-columns:repeat(3,34px);gap:6px">
+    <div class="ib"><svg><use href="#i-rotl"/></svg></div><div class="ib"><svg><use href="#i-plus"/></svg></div><div class="ib"><svg><use href="#i-rotr"/></svg></div>
+    <div class="ib"><svg><use href="#i-up"/></svg></div><div class="ib"><svg><use href="#i-minus"/></svg></div><div class="ib"><svg><use href="#i-wall"/></svg></div>
+  </div>
+</div>
+</body></html>

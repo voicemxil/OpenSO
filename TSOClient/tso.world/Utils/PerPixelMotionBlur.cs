@@ -66,6 +66,8 @@ namespace FSO.LotView.Utils
             // cap the blur length at 4% of the screen height (never under two tiles' worth of pixels)
             effect.Parameters["MaxBlurPx"]?.SetValue(System.Math.Max(2f * PPXDepthEngine.MB_TILE_SIZE, 0.04f * gd.Viewport.Height));
             effect.Parameters["TileJitter"]?.SetValue(TileJitter);
+            // the scene's part of the velocity/tile targets (all of them unless dynamic resolution draws into part)
+            effect.Parameters["VelUVScale"]?.SetValue(PPXDepthEngine.RenderUVScale);
             ApplyAndDraw(gd, effect, "Reconstruction", verts);
         }
 
