@@ -245,6 +245,16 @@ namespace FSO.LotView.Components
             AddressW = TextureAddressMode.Wrap,
         };
 
+        // The same state as a second object, for the alternate frame (see the workaround in the floor draw).
+        private SamplerState CustomWrapAlt = new SamplerState()
+        {
+            Filter = TextureFilter.Anisotropic,
+            MaxAnisotropy = 16,
+            AddressU = TextureAddressMode.Wrap,
+            AddressV = TextureAddressMode.Wrap,
+            AddressW = TextureAddressMode.Wrap,
+        };
+
         public DepthStencilState NoDS = new DepthStencilState()
         {
             DepthBufferWriteEnable = false
@@ -490,12 +500,12 @@ namespace FSO.LotView.Components
                     {
                         pass.Apply();
                     }
-                    if (Alt && !FSOEnvironment.DirectX)
-                    {
-                        //opengl bug workaround. For some reason, the texture is set to clamp mode by some outside force on first draw. 
-                        //Monogame then thinks the texture is wrapping.
-                        gd.SamplerStates[buggedTex] = CustomWrap;
-                    }
+                    //opengl bug workaround. For some reason, the texture is set to clamp mode by some outside force on first draw. 
+                    //Monogame then thinks the texture is wrapping.
+                    // OpenSO: a different sampler object each frame makes MonoGame apply it again. Both are the
+                    // same anisotropic state: setting it on alternate frames only (as upstream did, when it
+                    // matched the default filter) flickered the floors between trilinear and anisotropic.
+                    if (!FSOEnvironment.DirectX) gd.SamplerStates[buggedTex] = Alt ? CustomWrap : CustomWrapAlt;
                     gd.DrawIndexedPrimitives(PrimitiveType.TriangleList, 0, 0, type.Value.GeomForOffset.Count * 2);
                     drewAny = true;
 
