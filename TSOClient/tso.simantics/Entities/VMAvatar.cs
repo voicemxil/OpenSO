@@ -760,6 +760,76 @@ namespace FSO.SimAntics
             }
         }
 
+        // Render-side animation transitions. TSO switches animations instantly, so a Sim snaps from the
+        // end of one animation to the start of the next (idle gestures, interactions). On a new animation
+        // set, the pose eases from the last drawn pose to the new animation over ANIM_BLEND_MS of real
+        // time. Visual only: the sim tick never reads bone poses (it uses SilentFrameProgress), so this
+        // can't affect simulation or multiplayer sync.
+        private const double ANIM_BLEND_MS = 200.0;
+        private VMAnimationState[] _BlendLastStates = Array.Empty<VMAnimationState>();
+        private VMAnimationState _BlendLastCarry;
+        private Vector3[] _BlendLastTrans, _BlendFromTrans;
+        private Quaternion[] _BlendLastRot, _BlendFromRot;
+        private long _BlendStart;
+        private bool _Blending;
+
+        private bool AnimationSetChanged()
+        {
+            if (Animations.Count != _BlendLastStates.Length || CarryAnimationState != _BlendLastCarry) return true;
+            for (int i = 0; i < _BlendLastStates.Length; i++)
+                if (Animations[i] != _BlendLastStates[i]) return true;
+            return false;
+        }
+
+        private void BlendFromLastPose(Bone[] bones)
+        {
+            bool changed = AnimationSetChanged();
+            if (changed)
+            {
+                _BlendLastStates = Animations.ToArray();
+                _BlendLastCarry = CarryAnimationState;
+                // only from a pose this skeleton actually drew (none yet, or a new skeleton: no blend)
+                if (_BlendLastRot != null && _BlendLastRot.Length == bones.Length)
+                {
+                    if (_BlendFromRot == null || _BlendFromRot.Length != bones.Length)
+                    {
+                        _BlendFromRot = new Quaternion[bones.Length];
+                        _BlendFromTrans = new Vector3[bones.Length];
+                    }
+                    Array.Copy(_BlendLastRot, _BlendFromRot, bones.Length);
+                    Array.Copy(_BlendLastTrans, _BlendFromTrans, bones.Length);
+                    _BlendStart = System.Diagnostics.Stopwatch.GetTimestamp();
+                    _Blending = true;
+                }
+            }
+            if (!_Blending) return;
+            if (_BlendFromRot.Length != bones.Length) { _Blending = false; return; }
+
+            double ms = (System.Diagnostics.Stopwatch.GetTimestamp() - _BlendStart) * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
+            if (ms >= ANIM_BLEND_MS) { _Blending = false; return; }
+            float t = (float)(ms / ANIM_BLEND_MS);
+            float w = t * t * (3f - 2f * t); // smoothstep: no velocity jump at either end
+            for (int i = 0; i < bones.Length; i++)
+            {
+                bones[i].Rotation = Quaternion.Slerp(_BlendFromRot[i], bones[i].Rotation, w);
+                bones[i].Translation = Vector3.Lerp(_BlendFromTrans[i], bones[i].Translation, w);
+            }
+        }
+
+        private void RememberDrawnPose(Bone[] bones)
+        {
+            if (_BlendLastRot == null || _BlendLastRot.Length != bones.Length)
+            {
+                _BlendLastRot = new Quaternion[bones.Length];
+                _BlendLastTrans = new Vector3[bones.Length];
+            }
+            for (int i = 0; i < bones.Length; i++)
+            {
+                _BlendLastRot[i] = bones[i].Rotation;
+                _BlendLastTrans[i] = bones[i].Translation;
+            }
+        }
+
         public void FractionalAnim(float fraction)
         {
             var avatar = (VMAvatar)this;
@@ -777,7 +847,10 @@ namespace FSO.SimAntics
                 }
             }
             if (avatar.CarryAnimationState != null) Animator.RenderFrame(avatar.Avatar, avatar.CarryAnimationState.Anim, (int)avatar.CarryAnimationState.CurrentFrame, 0.0f, 1f);
+            var bones = avatar.Avatar.Skeleton?.Bones;
+            if (bones != null) BlendFromLastPose(bones);
             ApplyHeadSeek(fraction);
+            if (bones != null) RememberDrawnPose(bones);
 
             //TODO: if this gets changed to run at variable framerate need to "remember" visual position
             avatar.Avatar.ReloadSkeleton();
