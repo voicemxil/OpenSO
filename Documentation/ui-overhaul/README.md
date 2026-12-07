@@ -109,7 +109,8 @@ The owner's answers to the first round of questions:
     - Accent #3FD9D0 becomes #34C6E3; the ring gradient #6FF0E6 to #2FB8C4 becomes #7BE6F7 to #1FA6D8.
     - The navy tile and ink move towards the interface's slate: #16314F, #0E2138 and #0A1626 become
       #22375A, #16253F and #0E1828.
-    - The login map is hue-rotated 12 degrees and slightly desaturated (88%) to match.
+    - The login map (also behind Select a Sim) is hue-rotated 24 degrees and desaturated to 70%, so its water sits
+      in the slate's grey-blue instead of teal (first tried at 12 degrees and 88%, which still read teal).
     - The game's login wordmark and map are recoloured on the UI-kit branch. Recoloured copies of the brand
       files are drafted for review; the branding repository itself changes only once they are approved.
 
