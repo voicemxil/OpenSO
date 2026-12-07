@@ -1,0 +1,165 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>OpenSO Select a Sim: layout concept</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Rubik:wght@400;500;600&family=Space+Grotesk:wght@700&display=swap" rel="stylesheet">
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#0d0f13;color:#e8eaee;font:14px/1.5 Rubik,system-ui,sans-serif}
+.page{max-width:1240px;margin:0 auto;padding:32px 28px 80px}
+h1{font-size:26px;font-weight:500;margin:0 0 6px}
+h2{font-size:20px;font-weight:500;margin:34px 0 6px}
+p.lead{color:#a3abb6;max-width:900px;margin:0 0 16px}
+ul.notes{color:#a3abb6;max-width:900px;margin:0 0 16px;padding-left:20px}
+ul.notes li{margin:3px 0}
+ul.notes b{color:#e8eaee;font-weight:500}
+.ctl{display:flex;gap:12px;flex-wrap:wrap;margin:0 0 14px}
+.seg{display:inline-flex;background:#1b1f27;border-radius:20px;padding:3px}
+.seg span{padding:4px 14px;border-radius:16px;font-size:12px;cursor:pointer;color:#a3abb6;user-select:none}
+.seg span.on{background:#34C6E3;color:#04263C}
+/* ---- Modern slate tokens (Documentation/ui-overhaul README, decision 11) ---- */
+.screen{--panel:#42618C;--tray:#354F75;--field:#2C4366;--raised:#50719C;--raised-top:#5B7EAA;--track:#22344F;--ring:#22344F;--well:rgba(16,28,48,.28);
+ --ink:#F6F4E8;--mute:#C3CEE0;--title:#EAE899;--accent:#05A3D8;--accent-top:#1BB1E2;--accent-ink:#04263C;--accent-text:#7DD6F5;
+ --second:#145FA9;--second-top:#2370BC;--bad:#FF8B74;--good:#7BE06A;
+ --bg0:#2A4267;--bg1:#1C2E4C;--bg2:#121E33;
+ --lit:inset 0 1px 0 rgba(200,225,255,.30),inset 0 -2px 0 rgba(12,22,40,.30),0 0 0 2px var(--ring);
+ --fieldlit:inset 0 2px 4px rgba(8,15,32,.45)}
+.screen.dark{--panel:#27395A;--tray:#1B2944;--field:#16213A;--raised:#34507A;--raised-top:#3E5D89;--track:#121B2E;--ring:#101A2C;--well:rgba(4,8,18,.40);
+ --mute:#A9B7CF;--second:#12549A;--second-top:#1D62AA;
+ --bg0:#1B2A45;--bg1:#121C31;--bg2:#0B1222;
+ --lit:inset 0 1px 0 rgba(160,190,240,.20),inset 0 -2px 0 rgba(4,8,18,.35),0 0 0 2px var(--ring);--fieldlit:inset 0 2px 4px rgba(2,6,16,.55)}
+
+
+/* buttons: raised slate face in a well, crisp tinted top rim (decision 11) */
+.btn,.ib{position:relative;border:none;border-radius:10px;display:inline-flex;align-items:center;justify-content:center;font:500 13px Rubik,sans-serif;cursor:pointer;
+ color:var(--title);background:linear-gradient(var(--raised-top),var(--raised) 70%);--hl:rgba(176,200,232,.60);
+ box-shadow:0 0 0 2px var(--well),inset 0 0 0 1px rgba(255,255,255,.06),0 2px 4px rgba(6,12,26,.22)}
+.btn:after,.ib:after{content:"";position:absolute;inset:0;border-radius:inherit;border-top:1.5px solid var(--hl);
+ -webkit-mask-image:linear-gradient(#000 0,#000 30%,transparent 60%);mask-image:linear-gradient(#000 0,#000 30%,transparent 60%);pointer-events:none}
+.btn{height:32px;padding:0 20px}
+.btn.p{color:var(--accent-ink);background:linear-gradient(var(--accent-top),var(--accent) 70%);--hl:rgba(110,212,240,.85)}
+.btn.p.off{opacity:.5;cursor:default}
+.ib{width:34px;height:34px;padding:0;font-size:15px}
+.ib.sm{width:28px;height:28px;font-size:13px}
+.ib.on{background:linear-gradient(var(--accent-top),var(--accent) 70%);color:var(--accent-ink);--hl:rgba(110,212,240,.85)}
+
+/* the game window */
+.fit{width:100%;overflow:hidden;border-radius:14px}
+.screen{position:relative;width:var(--W);height:var(--H);transform-origin:0 0;overflow:hidden;font-size:13.5px;color:var(--ink);
+ background:radial-gradient(70% 60% at 50% 55%,rgba(52,198,227,.10),rgba(52,198,227,0) 70%),linear-gradient(140deg,var(--bg0),var(--bg1) 55%,var(--bg2))}
+.top{position:absolute;left:24px;right:24px;top:18px;display:flex;align-items:center;gap:14px}
+.mark{font:700 20px "Space Grotesk",sans-serif;color:#fff;display:flex;align-items:center;gap:8px}
+.mark i{width:26px;height:26px;border-radius:7px;background:linear-gradient(135deg,#22375A,#0E1828);display:grid;place-items:center}
+.mark i:after{content:"";width:14px;height:14px;border-radius:50%;border:2.5px solid #34C6E3;border-top-color:transparent}
+.mark span{color:#34C6E3}
+.crumb{color:var(--title);font-size:17px;font-weight:500}
+.top .sp{flex:1}
+.top .btn{height:28px;padding:0 14px;font-size:12.5px}
+.btn.danger{color:var(--bad)}
+
+/* the three slots */
+.slots{position:absolute;left:0;right:0;top:64px;bottom:24px;display:flex;justify-content:center;align-items:center;gap:var(--gap)}
+.card{position:relative;width:var(--cw);height:min(500px,100%);border-radius:18px;background:var(--panel);box-shadow:var(--lit),0 18px 40px rgba(0,0,0,.45);display:flex;flex-direction:column;padding:10px}
+.stage{position:relative;flex:0 0 46%;border-radius:12px;background:radial-gradient(60% 22% at 50% 88%,rgba(52,198,227,.28),rgba(52,198,227,0) 100%),linear-gradient(var(--tray),var(--field));
+ box-shadow:inset 0 2px 5px rgba(6,12,26,.40),inset 0 -1px 0 rgba(170,200,245,.10)}
+.stage svg{position:absolute;left:50%;bottom:9%;height:84%;transform:translateX(-50%)}
+.plate{position:absolute;left:50%;bottom:-1px;transform:translate(-50%,50%);padding:4px 16px;border-radius:11px;background:var(--panel);box-shadow:0 0 0 2px var(--ring);color:var(--title);font-weight:500;white-space:nowrap;z-index:2}
+.tabs{display:flex;margin:22px 4px 0;padding:3px;border-radius:11px;background:var(--track);box-shadow:var(--fieldlit)}
+.tabs span{flex:1;text-align:center;padding:4px 0;border-radius:8px;color:var(--mute);cursor:pointer;font-weight:500;font-size:12.5px;user-select:none}
+.tabs span.on{position:relative;color:var(--accent-ink);background:linear-gradient(var(--accent-top),var(--accent) 70%);box-shadow:0 1px 3px rgba(6,12,26,.35)}
+.pane{flex:1;display:flex;flex-direction:column;min-height:0;margin-top:10px}
+.place{display:flex;align-items:center;gap:10px;padding:7px;border-radius:10px;background:var(--tray);box-shadow:inset 0 2px 4px rgba(6,12,26,.35);margin-bottom:8px;cursor:pointer}
+.place:hover{box-shadow:inset 0 2px 4px rgba(6,12,26,.35),0 0 0 1.5px rgba(125,214,245,.45)}
+.thumb{width:58px;height:40px;border-radius:7px;flex:0 0 auto;box-shadow:inset 0 0 0 1px rgba(0,0,0,.35)}
+.place small{display:block;color:var(--mute);font-size:11px;line-height:1.2}
+.place b{font-weight:500;font-size:13px}
+.place .none{color:var(--mute);font-style:italic;font-weight:400}
+.pane .sp{flex:1;min-height:6px}
+.pane .go{height:34px;width:100%}
+.bio{flex:1;border-radius:10px;background:var(--field);box-shadow:var(--fieldlit),0 0 0 1px rgba(10,18,34,.45);padding:8px 10px;display:flex;gap:8px;font-size:12.5px;line-height:1.5;min-height:0}
+.bio p{margin:0;flex:1;overflow:hidden}
+.sb{width:6px;border-radius:3px;background:var(--track);position:relative}
+.sb:after{content:"";position:absolute;left:-2px;right:-2px;top:6%;height:40%;border-radius:5px;background:linear-gradient(var(--raised-top),var(--raised))}
+.row2{display:flex;gap:10px;margin-top:10px}
+.row2 .btn{flex:1;height:30px}
+.empty .slot{flex:1;border-radius:12px;border:2px dashed rgba(169,183,207,.28);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;color:var(--mute)}
+.plus{width:56px;height:56px;border-radius:50%;background:var(--track);box-shadow:var(--fieldlit);display:grid;place-items:center;font-size:30px;color:var(--accent-text);font-weight:300}
+.empty .go{height:34px;width:100%;margin-top:10px}
+.annot{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:12px;margin-top:14px}
+.annot div{background:#151922;border:1px solid rgba(255,255,255,.06);border-radius:10px;padding:10px 12px;font-size:13px;color:#a3abb6}
+.annot b{display:block;color:#e8eaee;font-weight:500;margin-bottom:2px}
+
+</style>
+</head>
+<body><div class="page">
+
+<h1>Select a Sim: layout concept</h1>
+<p class="lead">The Select a Sim screen on the Modern slate theme, with the same header, windows and controls as Create a Sim and Settings. The behaviour stays as it is now: the screen keeps the old slot logic and server calls, and only the view changes. The sims and thumbnails are placeholder drawings.</p>
+
+<div class="ctl">
+ <span class="seg" id="sizeseg"><span class="on" data-s="1024x768">1024 × 768 (smallest)</span><span data-s="1440x900">1440 × 900</span><span data-s="1920x1080">1920 × 1080</span></span>
+ <span class="seg" id="themeseg"><span class="on" data-d="1">Dark</span><span data-d="0">Light</span></span>
+</div>
+
+<div class="fit" id="fit"><div class="screen dark" id="scr">
+ <div class="top">
+  <div class="mark"><i></i>Open<span>SO</span></div>
+  <div class="crumb">Select a Sim</div>
+  <div class="sp"></div>
+  <span class="btn">Credits</span><span class="btn">Exit</span>
+ </div>
+ <div class="slots" id="slots"></div>
+</div></div>
+
+<div class="annot">
+ <div><b>Three cards, one per slot</b>Each slot is a window card from the kit: frame, ring and tray, side by side and centred. They fit three across at 1024 × 768 and widen on bigger screens.</div>
+ <div><b>The sim on a little stage</b>The sim stands in a recessed stage with the same floor glow as Create a Sim, and their name sits on a plate across its lower edge.</div>
+ <div><b>Play or Bio</b>The old Enter and Description tabs become one small segmented control: <i>Play</i> and <i>Bio</i>.</div>
+ <div><b>Where they live</b>Play shows the city and the home lot as two rows with their thumbnails. Clicking either enters, as clicking the city or house does now.</div>
+ <div><b>One clear way in</b>A full-width cyan "Enter Sunrise Crater" button sits at the bottom of the card, so it's obvious how to start playing.</div>
+ <div><b>Bio, Edit and Delete together</b>The Bio tab shows the description with the modern scrollbar, with Edit and Delete beneath it. Delete is in coral and still asks first.</div>
+ <div><b>Empty slots invite you in</b>An empty slot shows a dashed outline with a plus and a cyan "Create a Sim" button.</div>
+ <div><b>Credits and Exit up top</b>They move from the corners of the old art into the header, as small raised buttons on the right.</div>
+</div>
+
+<h2>What changes from the current screen</h2>
+<ul class="notes">
+ <li><b>Art:</b> the 2002 sprite panels, tab art and arrow buttons become kit shapes, sharp at any interface scale and following Light and Dark.</li>
+ <li><b>Layout:</b> the cards are laid out from the window size instead of fixed positions in a 1024 × 768 picture.</li>
+ <li><b>Entering:</b> the city and house buttons stay, and an explicit Enter button is added.</li>
+ <li><b>Edit:</b> the small Edit button added beside Delete becomes a proper button in the Bio footer.</li>
+</ul>
+
+</div>
+<script>
+const $=s=>document.querySelector(s),$$=s=>[...document.querySelectorAll(s)];
+const sims=[
+ {name:'Marisol Vega',city:'Sunrise Crater',home:'Karaoke Palace',bio:'Night owl, karaoke regular and part-time skill-lot landlord. Ask me about the best pizza in Blazing Falls.',shirt:'#3E6FA8',hair:'#4A2E1C',skin:'#D9A57E',c1:'#3d7a4a',c2:'#5c8f3a',l1:'#7a5a3a',l2:'#b98a5a'},
+ {name:'Toe Jamison',city:'Sunrise Crater',home:null,bio:'New in town. Looking for a roommate and a job that pays in simoleons and snacks.',shirt:'#A8443E',hair:'#D8B060',skin:'#E8C09A',c1:'#3d7a4a',c2:'#5c8f3a'},
+ null];
+function simSvg(s){return `<svg viewBox="0 0 120 300"><ellipse cx="60" cy="30" rx="17" ry="20" fill="${s.skin}"/><path d="M43 22c2-14 30-16 34 0-6-6-26-7-34 0z" fill="${s.hair}"/><rect x="54" y="47" width="12" height="9" fill="${s.skin}"/><path d="M30 60q30-10 60 0l6 70-14 2-2 18H40l-2-18-14-2z" fill="${s.shirt}"/><path d="M24 64l-8 66 10 2 8-60zM96 64l8 66-10 2-8-60z" fill="${s.skin}"/><path d="M40 150h40l4 130H66l-6-110-6 110H36z" fill="#2B3445"/><path d="M34 280h22v8H30zM64 280h22l4 8H64z" fill="#1A1E27"/></svg>`}
+function card(s,i){
+ if(!s) return `<div class="card empty"><div class="slot"><div class="plus">+</div><div>Empty slot</div></div><span class="btn p go">Create a Sim</span></div>`;
+ const first=s.name.split(' ')[0];
+ return `<div class="card" data-i="${i}"><div class="stage">${simSvg(s)}<div class="plate">${s.name}</div></div>
+ <div class="tabs"><span class="on" data-t="play">Play</span><span data-t="bio">Bio</span></div>
+ <div class="pane play"><div class="place"><span class="thumb" style="background:linear-gradient(135deg,${s.c1},${s.c2})"></span><span><small>City</small><b>${s.city}</b></span></div>
+ <div class="place"><span class="thumb" style="background:${s.home?`linear-gradient(135deg,${s.l1},${s.l2})`:'var(--field)'}"></span><span><small>Home</small>${s.home?`<b>${s.home}</b>`:'<b class="none">No home yet</b>'}</span></div>
+ <div class="sp"></div><span class="btn p go">Enter ${s.city}</span></div>
+ <div class="pane bio" style="display:none"><div class="bio"><p>${s.bio}</p><span class="sb"></span></div><div class="row2"><span class="btn">Edit</span><span class="btn danger">Delete</span></div></div></div>`}
+function render(){$('#slots').innerHTML=sims.map(card).join('');
+ $$('.card .tabs span').forEach(t=>t.onclick=()=>{const c=t.closest('.card');c.querySelectorAll('.tabs span').forEach(x=>x.classList.toggle('on',x===t));
+  c.querySelector('.pane.play').style.display=t.dataset.t==='play'?'flex':'none';c.querySelector('.pane.bio').style.display=t.dataset.t==='bio'?'flex':'none'})}
+function size(s){const [w,h]=s.split('x').map(Number),scr=$('#scr');
+ const cw=w>=1400?(w>=1800?340:310):296, gap=w>=1400?28:20;
+ scr.style.setProperty('--W',w+'px');scr.style.setProperty('--H',h+'px');scr.style.setProperty('--cw',cw+'px');scr.style.setProperty('--gap',gap+'px');
+ const k=Math.min(1,$('#fit').clientWidth/w);scr.style.transform=`scale(${k})`;$('#fit').style.height=(h*k)+'px';}
+let cur='1024x768';
+$$('#sizeseg span').forEach(s=>s.onclick=()=>{cur=s.dataset.s;$$('#sizeseg span').forEach(x=>x.classList.toggle('on',x===s));size(cur)});
+$$('#themeseg span').forEach(s=>s.onclick=()=>{$('#scr').classList.toggle('dark',s.dataset.d==='1');$$('#themeseg span').forEach(x=>x.classList.toggle('on',x===s))});
+addEventListener('resize',()=>size(cur));
+size(cur);render();
+</script>
+</body></html>
