@@ -414,8 +414,11 @@ void main()
             {
                 minHd9 = min(minHd9, hd.x);
                 maxHd9 = max(maxHd9, hd.x);
-                minHd3 = min(minHd3, hd.xyz);
-                maxHd3 = max(maxHd3, hd.xyz);
+                if (dx == 0 || dy == 0) // centre + cross only, so a tile 3 render pixels wide still qualifies
+                {
+                    minHd3 = min(minHd3, hd.xyz);
+                    maxHd3 = max(maxHd3, hd.xyz);
+                }
                 float dzN = abs(nz - zSelf) / zTol;
                 float dvN = length(nv - vel) / lfVelTol;
                 float sameSurf = exp(-0.5 * (dzN * dzN + dvN * dvN));
@@ -1362,42 +1365,7 @@ void main()
     vec4 evidBil = mix(mix(ev00, ev10, f2.x), mix(ev01, ev11, f2.x), f2.y);
     float zOwn = azCenter.w;
     float zTolOwn = DepthTol * zOwn + 0.03;
-    // OpenSO (Vista designer, moving silhouettes): across a depth edge, take disocclusion only from cells on this pixel's own
-    // surface, so a revealed background cell does not strip the foreground edge's history (worst at 3x).
-    float disocc;
-    if ((zFar2 - zNear2) > DepthTol * zNear2 + 0.02)
-    {
-        float w00 = (1.0 - f2.x) * (1.0 - f2.y) * float(abs(z00 - zOwn) <= zTolOwn);
-        float w10 = f2.x         * (1.0 - f2.y) * float(abs(z10 - zOwn) <= zTolOwn);
-        float w01 = (1.0 - f2.x) * f2.y         * float(abs(z01 - zOwn) <= zTolOwn);
-        float w11 = f2.x         * f2.y         * float(abs(z11 - zOwn) <= zTolOwn);
-        float wSum = w00 + w10 + w01 + w11;
-        float dBil = wSum > 1e-4 ? (w00 * ev00.x + w10 * ev10.x + w01 * ev01.x + w11 * ev11.x) / wSum : evCenter.x;
-        disocc = max(dBil, evCenter.x);
-    }
-    else
-    {
-        disocc = max(evidBil.x, evCenter.x);
-    }
-    float gapCorr = evidBil.y;
-    float sdColor = max(sd.x, length(sd.yz) * 0.85);
-    float contrastPeak = max(sdColor, max(evCenter.z, evidBil.z));
-
-    float translucentRaw = Sat(max(-evidBil.w, -evCenter.w * 0.75));
-    float translucent = translucentRaw * mix(0.92, 0.55, Sat((maxScale - 1.0) * 0.5));
-    float sm00 = (z00 <= zOwn + zTolOwn) ? max(0.0, ev00.w) : 0.0;
-    float sm10 = (z10 <= zOwn + zTolOwn) ? max(0.0, ev10.w) : 0.0;
-    float sm01 = (z01 <= zOwn + zTolOwn) ? max(0.0, ev01.w) : 0.0;
-    float sm11 = (z11 <= zOwn + zTolOwn) ? max(0.0, ev11.w) : 0.0;
-    float smBil = mix(mix(sm00, sm10, f2.x), mix(sm01, sm11, f2.x), f2.y);
-    float staticMix = translucentRaw > 0.005 ? 0.0 : Sat(max(evCenter.w, smBil));
-
-    // 2x2 sign coherence of gapCorr.
-    float gapSumSigned = ev00.y + ev10.y + ev01.y + ev11.y;
-    float gapSumAbs = abs(ev00.y) + abs(ev10.y) + abs(ev01.y) + abs(ev11.y);
-    float signCoh = SStep(0.20, 0.70, abs(gapSumSigned) / max(gapSumAbs, 1e-4));
-
-    // Velocity selection: bilinear on smooth surfaces; tight 2x2 foreground dilation on depth edges.
+    float splitZ2 = sqrt(zNear2 * zFar2);
     bool depthEdge2x2 = (zFar2 - zNear2) > DepthTol * zNear2 + 0.02;
     bool solidTrailingEdge = false;
     vec2 velocity = velBilinear;
@@ -1416,7 +1384,6 @@ void main()
         float ownGapPx = length(relVel);
         vec2 dFromNear = (grid - vec2(qNear2)) * scale;
         float nearDistPx = length(dFromNear);
-        float splitZ2 = sqrt(zNear2 * zFar2);
         int nNear2 = int(z00 < splitZ2) + int(z10 < splitZ2) + int(z01 < splitZ2) + int(z11 < splitZ2);
         bool isBgCell = (zOwn - zN) > DepthTol * zN + 0.02;
         bool solidTrailing = (nNear2 >= 2) && ownGapPx > 0.35 && (dot(dFromNear, relVel) > 0.0 || evCenter.x > 0.35);
@@ -1426,6 +1393,50 @@ void main()
             velocity = velOwn;
         }
     }
+    // OpenSO (Vista designer, moving silhouettes): across a depth edge, which side a display pixel is on comes
+    // from the bilinear foreground coverage (sub-cell), not from its render cell's single sample, and both
+    // disocclusion and the gap evidence are taken only from cells on that side. This stops revealed background
+    // stripping the foreground edge's history, in a strip that moved with the jitter (worst at 3x).
+    float disocc  = max(evidBil.x, evCenter.x);
+    float gapCorr = evidBil.y;
+    bool onFgEdge = false;
+    if (depthEdge2x2)
+    {
+        float fg00 = float(z00 < splitZ2), fg10 = float(z10 < splitZ2);
+        float fg01 = float(z01 < splitZ2), fg11 = float(z11 < splitZ2);
+        float fgCov = mix(mix(fg00, fg10, f2.x), mix(fg01, fg11, f2.x), f2.y);
+        onFgEdge = !solidTrailingEdge && (fgCov >= 0.45);
+        float zRef    = onFgEdge ? zNear2 : zFar2;
+        float zTolRef = DepthTol * zRef + 0.03;
+        float w00 = (1.0 - f2.x) * (1.0 - f2.y) * float(abs(z00 - zRef) <= zTolRef);
+        float w10 = f2.x         * (1.0 - f2.y) * float(abs(z10 - zRef) <= zTolRef);
+        float w01 = (1.0 - f2.x) * f2.y         * float(abs(z01 - zRef) <= zTolRef);
+        float w11 = f2.x         * f2.y         * float(abs(z11 - zRef) <= zTolRef);
+        float wSum = w00 + w10 + w01 + w11;
+        bool centerMatchesRef = abs(zOwn - zRef) <= zTolRef;
+        float dBil = wSum > 1e-4 ? (w00 * ev00.x + w10 * ev10.x + w01 * ev01.x + w11 * ev11.x) / wSum : (centerMatchesRef ? evCenter.x : 0.0);
+        float gBil = wSum > 1e-4 ? (w00 * ev00.y + w10 * ev10.y + w01 * ev01.y + w11 * ev11.y) / wSum : (centerMatchesRef ? evCenter.y : 0.0);
+        disocc  = centerMatchesRef ? max(dBil, evCenter.x) : dBil;
+        gapCorr = gBil;
+    }
+    float sdColor = max(sd.x, length(sd.yz) * 0.85);
+    float contrastPeak = max(sdColor, max(evCenter.z, evidBil.z));
+
+    float translucentRaw = Sat(max(-evidBil.w, -evCenter.w * 0.75));
+    float translucent = translucentRaw * mix(0.92, 0.55, Sat((maxScale - 1.0) * 0.5));
+    float sm00 = (z00 <= zOwn + zTolOwn) ? max(0.0, ev00.w) : 0.0;
+    float sm10 = (z10 <= zOwn + zTolOwn) ? max(0.0, ev10.w) : 0.0;
+    float sm01 = (z01 <= zOwn + zTolOwn) ? max(0.0, ev01.w) : 0.0;
+    float sm11 = (z11 <= zOwn + zTolOwn) ? max(0.0, ev11.w) : 0.0;
+    float smBil = mix(mix(sm00, sm10, f2.x), mix(sm01, sm11, f2.x), f2.y);
+    float staticMix = translucentRaw > 0.005 ? 0.0 : Sat(max(evCenter.w, smBil));
+
+    // 2x2 sign coherence of gapCorr.
+    float gapSumSigned = ev00.y + ev10.y + ev01.y + ev11.y;
+    float gapSumAbs = abs(ev00.y) + abs(ev10.y) + abs(ev01.y) + abs(ev11.y);
+    float signCoh = SStep(0.20, 0.70, abs(gapSumSigned) / max(gapSumAbs, 1e-4));
+
+    // Velocity selection: bilinear on smooth surfaces; tight 2x2 foreground dilation on depth edges.
     float speedPx = length(velocity);
     float motionNoise = 0.0;
     if (speedPx >= 0.25)
@@ -1523,6 +1534,15 @@ void main()
             }
             float changeScore = rawChange * ChangeStrength;
             float sustainedChg = rawSustained * ChangeStrength;
+            // OpenSO (Vista designer): on a moving foreground depth silhouette (already protected by geometric
+            // disocc), binary render samples against anti-aliased history leave a residual that activeBias cannot
+            // track in motion; damp the change score so it neither flushes the edge nor collapses the clip gamma.
+            if (onFgEdge && speedPx > 0.01)
+            {
+                float edgeDamp = SStep(0.01, 0.15, speedPx) * (1.0 - disocc);
+                changeScore  *= mix(1.0, 0.25, edgeDamp);
+                sustainedChg *= mix(1.0, 0.25, edgeDamp);
+            }
 
             float biasLearn = Sat(2.60 - changeScore) * (1.0 - disocc) * (1.0 - translucent) * Sat(storedM / 2.0);
             nextBias = clamp(mix(activeBias, gapCorr, min(0.15, BiasRate * 3.0) * biasLearn), -biasBound, biasBound);
@@ -1612,7 +1632,7 @@ void main()
             float shearBoost = depthEdge2x2 ? 1.0 : mix(1.0, 2.5, SStep(0.35, 1.50, velShear));
             float stepBlur = (fracOff.x * (1.0 - fracOff.x) + fracOff.y * (1.0 - fracOff.y)) * ResampleBlur * shearBoost;
             float blur = hStat.x + stepBlur;
-            float budget = BlurBudget * mix(1.0, area, steady) * mix(1.0, 14.0, motionNoise);
+            float budget = BlurBudget * mix(1.0, area * maxScale, steady) * mix(1.0, 14.0, motionNoise);
             float blurTrust = exp(-blur / max(budget, 1e-4));
 
             float geoTrust = 1.0 - disocc;

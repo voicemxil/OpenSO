@@ -414,8 +414,11 @@ void PrepCS(uint3 tid : SV_DispatchThreadID, uint3 gid : SV_GroupID, uint lane :
             {
                 minHd9 = min(minHd9, hd.x);
                 maxHd9 = max(maxHd9, hd.x);
-                minHd3 = min(minHd3, hd.xyz);
-                maxHd3 = max(maxHd3, hd.xyz);
+                if (dx == 0 || dy == 0) // centre + cross only, so a tile 3 render pixels wide still qualifies
+                {
+                    minHd3 = min(minHd3, hd.xyz);
+                    maxHd3 = max(maxHd3, hd.xyz);
+                }
                 float dzN = abs(nz - zSelf) / zTol;
                 float dvN = length(nv - vel) / lfVelTol;
                 float sameSurf = exp(-0.5 * (dzN * dzN + dvN * dvN));
@@ -1511,24 +1514,63 @@ void ResolveCS(uint3 tid : SV_DispatchThreadID, uint3 gid : SV_GroupID, uint lan
     // at 2x Perf) and sharp scroll/flash boundaries without bilinearly diluting them in half.
     float zOwn = azCenter.w;
     float zTolOwn = DepthTol * zOwn + 0.03;
-    // OpenSO (Vista designer, moving silhouettes): across a depth edge, take disocclusion only from cells on this pixel's own
-    // surface, so a revealed background cell does not strip the foreground edge's history (worst at 3x).
-    float disocc;
-    if ((zFar2 - zNear2) > DepthTol * zNear2 + 0.02)
+    float splitZ2 = sqrt(zNear2 * zFar2);
+    bool depthEdge2x2 = (zFar2 - zNear2) > DepthTol * zNear2 + 0.02;
+    bool solidTrailingEdge = false;
+    float2 velocity = velBilinear;
+    if (depthEdge2x2)
     {
-        float w00 = (1.0 - f2.x) * (1.0 - f2.y) * float(abs(z00 - zOwn) <= zTolOwn);
-        float w10 = f2.x         * (1.0 - f2.y) * float(abs(z10 - zOwn) <= zTolOwn);
-        float w01 = (1.0 - f2.x) * f2.y         * float(abs(z01 - zOwn) <= zTolOwn);
-        float w11 = f2.x         * f2.y         * float(abs(z11 - zOwn) <= zTolOwn);
-        float wSum = w00 + w10 + w01 + w11;
-        float dBil = wSum > 1e-4 ? (w00 * ev00.x + w10 * ev10.x + w01 * ev01.x + w11 * ev11.x) / wSum : evCenter.x;
-        disocc = max(dBil, evCenter.x);
+        float2 velNear2 = v00;
+        int2 qNear2 = base;
+        float zN = z00;
+        if (z10 < zN) { zN = z10; velNear2 = v10; qNear2 = base + int2(1, 0); }
+        if (z01 < zN) { zN = z01; velNear2 = v01; qNear2 = base + int2(0, 1); }
+        if (z11 < zN) { zN = z11; velNear2 = v11; qNear2 = base + int2(1, 1); }
+
+        velocity = velNear2;
+        float2 velOwn = TileVel[center];
+        float2 relVel = velNear2 - velOwn;
+        float ownGapPx = length(relVel);
+        float2 dFromNear = (grid - float2(qNear2)) * scale;
+        float nearDistPx = length(dFromNear);
+        int nNear2 = int(z00 < splitZ2) + int(z10 < splitZ2) + int(z01 < splitZ2) + int(z11 < splitZ2);
+        bool isBgCell = (zOwn - zN) > DepthTol * zN + 0.02;
+        // On solid moving silhouettes (nNear2 >= 2, e.g. walking pedestrians), never drag
+        // foreground velocity backward into the trailing disocclusion wake; isolated 1-px
+        // thin swaying grass blades (nNear2 == 1) keep full 0.72*maxScale dilation!
+        bool solidTrailing = (nNear2 >= 2) && ownGapPx > 0.35 && (dot(dFromNear, relVel) > 0.0 || evCenter.x > 0.35);
+        solidTrailingEdge = isBgCell && solidTrailing;
+        if (solidTrailingEdge || (isBgCell && ownGapPx > 0.75 && nearDistPx > 0.72 * maxScale))
+        {
+            velocity = velOwn;
+        }
     }
-    else
-    {
-        disocc = max(evidBil.x, evCenter.x);
-    }
+    // OpenSO (Vista designer, moving silhouettes): across a depth edge, which side a display pixel is on comes
+    // from the bilinear foreground coverage (sub-cell), not from its render cell's single sample, and both
+    // disocclusion and the gap evidence are taken only from cells on that side. This stops revealed background
+    // stripping the foreground edge's history, in a strip that moved with the jitter (worst at 3x).
+    float disocc  = max(evidBil.x, evCenter.x);
     float gapCorr = evidBil.y;
+    bool onFgEdge = false;
+    if (depthEdge2x2)
+    {
+        float fg00 = float(z00 < splitZ2), fg10 = float(z10 < splitZ2);
+        float fg01 = float(z01 < splitZ2), fg11 = float(z11 < splitZ2);
+        float fgCov = lerp(lerp(fg00, fg10, f2.x), lerp(fg01, fg11, f2.x), f2.y);
+        onFgEdge = !solidTrailingEdge && (fgCov >= 0.45);
+        float zRef    = onFgEdge ? zNear2 : zFar2;
+        float zTolRef = DepthTol * zRef + 0.03;
+        float w00 = (1.0 - f2.x) * (1.0 - f2.y) * float(abs(z00 - zRef) <= zTolRef);
+        float w10 = f2.x         * (1.0 - f2.y) * float(abs(z10 - zRef) <= zTolRef);
+        float w01 = (1.0 - f2.x) * f2.y         * float(abs(z01 - zRef) <= zTolRef);
+        float w11 = f2.x         * f2.y         * float(abs(z11 - zRef) <= zTolRef);
+        float wSum = w00 + w10 + w01 + w11;
+        bool centerMatchesRef = abs(zOwn - zRef) <= zTolRef;
+        float dBil = wSum > 1e-4 ? (w00 * ev00.x + w10 * ev10.x + w01 * ev01.x + w11 * ev11.x) / wSum : (centerMatchesRef ? evCenter.x : 0.0);
+        float gBil = wSum > 1e-4 ? (w00 * ev00.y + w10 * ev10.y + w01 * ev01.y + w11 * ev11.y) / wSum : (centerMatchesRef ? evCenter.y : 0.0);
+        disocc  = centerMatchesRef ? max(dBil, evCenter.x) : dBil;
+        gapCorr = gBil;
+    }
     float sdColor = max(sd.x, length(sd.yz) * 0.85);
     float contrastPeak = max(sdColor, max(evCenter.z, evidBil.z));
 
@@ -1555,37 +1597,6 @@ void ResolveCS(uint3 tid : SV_DispatchThreadID, uint3 gid : SV_GroupID, uint lan
 
     // Velocity selection: bilinear on smooth surfaces; tight 2x2 foreground dilation on
     // depth edges (no 3x3 over-dilation or invalid half-velocity lerp on moving silhouettes).
-    bool depthEdge2x2 = (zFar2 - zNear2) > DepthTol * zNear2 + 0.02;
-    bool solidTrailingEdge = false;
-    float2 velocity = velBilinear;
-    if (depthEdge2x2)
-    {
-        float2 velNear2 = v00;
-        int2 qNear2 = base;
-        float zN = z00;
-        if (z10 < zN) { zN = z10; velNear2 = v10; qNear2 = base + int2(1, 0); }
-        if (z01 < zN) { zN = z01; velNear2 = v01; qNear2 = base + int2(0, 1); }
-        if (z11 < zN) { zN = z11; velNear2 = v11; qNear2 = base + int2(1, 1); }
-
-        velocity = velNear2;
-        float2 velOwn = TileVel[center];
-        float2 relVel = velNear2 - velOwn;
-        float ownGapPx = length(relVel);
-        float2 dFromNear = (grid - float2(qNear2)) * scale;
-        float nearDistPx = length(dFromNear);
-        float splitZ2 = sqrt(zNear2 * zFar2);
-        int nNear2 = int(z00 < splitZ2) + int(z10 < splitZ2) + int(z01 < splitZ2) + int(z11 < splitZ2);
-        bool isBgCell = (zOwn - zN) > DepthTol * zN + 0.02;
-        // On solid moving silhouettes (nNear2 >= 2, e.g. walking pedestrians), never drag
-        // foreground velocity backward into the trailing disocclusion wake; isolated 1-px
-        // thin swaying grass blades (nNear2 == 1) keep full 0.72*maxScale dilation!
-        bool solidTrailing = (nNear2 >= 2) && ownGapPx > 0.35 && (dot(dFromNear, relVel) > 0.0 || evCenter.x > 0.35);
-        solidTrailingEdge = isBgCell && solidTrailing;
-        if (solidTrailingEdge || (isBgCell && ownGapPx > 0.75 && nearDistPx > 0.72 * maxScale))
-        {
-            velocity = velOwn;
-        }
-    }
     float speedPx = length(velocity);
     // Disjoint decode of Evidence.w: +staticMix when stationary (speed < 0.20),
     // +motionNoise when moving (speed >= 0.25), -translucent for reactive masks.
@@ -1693,6 +1704,15 @@ void ResolveCS(uint3 tid : SV_DispatchThreadID, uint3 gid : SV_GroupID, uint lan
             }
             float changeScore = rawChange * ChangeStrength;
             float sustainedChg = rawSustained * ChangeStrength;
+            // OpenSO (Vista designer): on a moving foreground depth silhouette (already protected by geometric
+            // disocc), binary render samples against anti-aliased history leave a residual that activeBias cannot
+            // track in motion; damp the change score so it neither flushes the edge nor collapses the clip gamma.
+            if (onFgEdge && speedPx > 0.01)
+            {
+                float edgeDamp = smoothstep(0.01, 0.15, speedPx) * (1.0 - disocc);
+                changeScore  *= lerp(1.0, 0.25, edgeDamp);
+                sustainedChg *= lerp(1.0, 0.25, edgeDamp);
+            }
 
             // Learn jitter-bias baseline cleanly so high-contrast static barcodes, text charts
             // & specular lattices never deadlock, while hard cuts (changeScore > 2.6) pause learning.
@@ -1808,7 +1828,7 @@ void ResolveCS(uint3 tid : SV_DispatchThreadID, uint3 gid : SV_GroupID, uint lan
             float shearBoost = depthEdge2x2 ? 1.0 : lerp(1.0, 2.5, smoothstep(0.35, 1.50, velShear));
             float stepBlur = (fracOff.x * (1.0 - fracOff.x) + fracOff.y * (1.0 - fracOff.y)) * ResampleBlur * shearBoost;
             float blur = hStat.x + stepBlur;
-            float budget = BlurBudget * lerp(1.0, area, steady) * lerp(1.0, 14.0, motionNoise);
+            float budget = BlurBudget * lerp(1.0, area * maxScale, steady) * lerp(1.0, 14.0, motionNoise);
             float blurTrust = exp(-blur / max(budget, 1e-4));
 
             float geoTrust = 1.0 - disocc;
