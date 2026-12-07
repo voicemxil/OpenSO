@@ -626,11 +626,17 @@ void main()
     float matchChg = SStep(0.050 * lumaScale, 0.145 * lumaScale, matchGap - 1.4 * matchPeak) * matchSpdGate * ChangeStrength;
     float globalFlash = SStep(0.10, 0.24, commonGapAll - 1.4 * crossMinPeak) * matchSpdGate * ChangeStrength;
     float edgeFlash = max(max(globalFlash, matchChg), layerFlash) * ChangeStrength;
-    float lightChg = max(smoothLightChg, edgeFlash);
+    // OpenSO (Vista designer's patch for this game): all nine taps stepping the same way is a lighting change (lamp, day/night) even on
+    // high-contrast texture; static texture aliasing is bipolar (minHd9 < 0 < maxHd9) and never passes.
+    float uniformStep = SStep(0.030 * lumaScale, 0.095 * lumaScale, max(0.0, max(minHd9, -maxHd9))) *
+                        coplanarSupport * matchSpdGate * ChangeStrength;
+    float lightChg = max(max(smoothLightChg, edgeFlash), uniformStep);
 
     // Coplanar planar-quad structural-correlation texture-motion detector (see HLSL for the rationale).
     float scrollChg = 0.0;
-    uint nextScroll = prevScroll > 0u ? (prevScroll - 1u) : 0u;
+    // OpenSO (Vista designer's patch for this game): scrollMem is off (false triggers on oblique patterned walls, and a third of
+    // Prep's cost). Restore the decay below and drop the 'false &&' to bring it back.
+    uint nextScroll = 0u; // prevScroll > 0u ? (prevScroll - 1u) : 0u;
     float dCurvX = abs(0.5 * (PrepZ(p + ivec2(-1, 0)) + PrepZ(p + ivec2(1, 0))) - zSelf);
     float dCurvY = abs(0.5 * (PrepZ(p + ivec2(0, -1)) + PrepZ(p + ivec2(0, 1))) - zSelf);
     float flatTol = 0.006 * zSelf + 0.008;
@@ -653,7 +659,7 @@ void main()
     float bestPair = max(min(posTaps3.x, negTaps3.x), max(min(posTaps3.y, negTaps3.y), min(posTaps3.z, negTaps3.z)));
     float bestTotal = max(posTaps3.x + negTaps3.x, max(posTaps3.y + negTaps3.y, posTaps3.z + negTaps3.z));
     bool tapCond = screenConfirmed ? (bestTotal >= 1.5) : (bestPair >= 1.5 && bestTotal >= 4.5);
-    if (!Reset && translucent < 0.05 && disocc < 0.35 && maxSpd3 < 0.25 && screenGeoOk && tapCond)
+    if (false && !Reset && translucent < 0.05 && disocc < 0.35 && maxSpd3 < 0.25 && screenGeoOk && tapCond)
     {
         float invN = 1.0 / coplanarCount;
         float avgHMass = sumHMass * invN;
@@ -989,7 +995,8 @@ void main()
 
     // 3b) Stochastic motion-noise estimator (curSpd >= 0.25 only).
     float motionNoise = 0.0;
-    if (!Reset && curSpd >= 0.25 && disocc < 0.45 && translucent <= 0.005 && (maxHd9 - minHd9) > 0.030)
+    // OpenSO (Vista designer's patch for this game): the motion-noise estimator is off (the game is not stochastically sampled).
+    if (false && !Reset && curSpd >= 0.25 && disocc < 0.45 && translucent <= 0.005 && (maxHd9 - minHd9) > 0.030)
     {
         vec3 hdSum = vec3(0.0), hdSq = vec3(0.0);
         float mnN = 0.0;
@@ -1401,7 +1408,7 @@ void main()
     // -----------------------------------------------------------------------
     // 2) Separable narrow jittered splat.
     float sigmaBase = mix(SigmaMin, max(SigmaMin, 0.40), Sat(maxScale - 1.0));
-    float sigmaMove = max(sigmaBase, 0.24 * maxScale);
+    float sigmaMove = max(sigmaBase, 0.32 * maxScale); // OpenSO (designer's patch): 0.24, wider for moving-edge AA
     float sigmaSplat = mix(sigmaBase, sigmaMove, Sat(speedPx / 1.0));
     float inv2Sig2 = -0.5 / (sigmaSplat * sigmaSplat);
     vec3 sxD = mxD * scale.x;
@@ -1542,7 +1549,8 @@ void main()
             vec3 lo = mu - gamma * sd - 0.0002;
             vec3 hi = mu + gamma * sd + 0.0002;
 
-            float boundWeight = max(Sat(speedPx / BoundSpeed) * Sat(1.0 - 1.5 * steady) * (1.0 - noiseIncoh),
+            // OpenSO (Vista designer's patch for this game): the signCoh gate, so incoherent aliasing in camera motion is not snapped to the hull
+            float boundWeight = max(Sat(speedPx / BoundSpeed) * Sat(1.0 - 1.5 * steady) * SStep(0.25, 0.70, signCoh) * (1.0 - noiseIncoh),
                                     SStep(0.85, 1.85, changeScore) * SStep(0.55, 0.85, signCoh));
             if (boundWeight > 0.01)
             {
@@ -1562,7 +1570,8 @@ void main()
             float clipDist = length((histToneYcc - clipped) / (sd + 0.012));
             float clipTrust = 1.0 / (1.0 + ClipTrustK * (1.0 - 0.85 * steady) * clipDist * clipDist);
 
-            float shearBoost = mix(1.0, 3.6, SStep(0.04, 0.45, velShear));
+            // OpenSO (Vista designer's patch for this game): 0.04..0.45, so rigid zoom / orbit velocity gradients keep their history
+            float shearBoost = mix(1.0, 3.6, SStep(0.35, 1.50, velShear));
             float stepBlur = (fracOff.x * (1.0 - fracOff.x) + fracOff.y * (1.0 - fracOff.y)) * ResampleBlur * shearBoost;
             float blur = hStat.x + stepBlur;
             float budget = BlurBudget * mix(1.0, area, steady) * mix(1.0, 14.0, motionNoise);
