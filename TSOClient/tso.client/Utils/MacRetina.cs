@@ -151,29 +151,5 @@ namespace FSO.Client.Utils
             }
             catch { }
         }
-
-        /// <summary>Drawable (pixel) size of the GL surface — for diagnostics.</summary>
-        public static (int w, int h) DrawableSize(IntPtr sdlWindow)
-        {
-            try { SDL_GL_GetDrawableSize(sdlWindow, out int w, out int h); return (w, h); } catch { return (0, 0); }
-        }
-
-        /// <summary>Window (point) size.</summary>
-        public static (int w, int h) WindowSize(IntPtr sdlWindow)
-        {
-            try { SDL_GetWindowSize(sdlWindow, out int w, out int h); return (w, h); } catch { return (0, 0); }
-        }
-
-        /// <summary>Set the window (point) size - shrinks the window back after GraphicsDevice.Reset grows it.</summary>
-        public static void SetWindowSize(IntPtr sdlWindow, int w, int h)
-        {
-            try { SDL_SetWindowSize(sdlWindow, w, h); } catch { }
-        }
-
-        /// <summary>Best-effort diagnostic line appended to &lt;dir&gt;/openso-dpi.log.</summary>
-        public static void Log(string dir, string line)
-        {
-            try { File.AppendAllText(Path.Combine(dir, "openso-dpi.log"), line + "\n"); } catch { }
-        }
     }
 }

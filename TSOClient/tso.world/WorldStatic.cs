@@ -127,9 +127,15 @@ namespace FSO.LotView
                 Dome.BP = Bp;
                 Dome.Draw(gd, state);
 
-                // The city backdrop is not in the velocity prepass yet: it keeps the sky's velocity.
-                if (!FSO.Common.Utils.PPXDepthEngine.InPrepass)
-                    World.Surroundings?.DrawSurrounding(gd, state.Camera, Bp.Weather.FogColor, (Bp.SubWorlds.Count > 0) ? 1 : 0, state.TAAJitter);
+                // The city backdrop (surrounding terrain and trees) also goes into the velocity prepass:
+                // left out, it kept the sky's velocity and far depth, so a moving camera reprojected its
+                // trees as distant sky and temporal AA left their outlines burnt in behind them.
+                var ppx = FSO.Common.Utils.PPXDepthEngine.InPrepass;
+                if (World.Surroundings != null && (!ppx || FSO.Common.Utils.PPXDepthEngine.BeginPrepassBackdrop(gd)))
+                {
+                    World.Surroundings.DrawSurrounding(gd, state.Camera, Bp.Weather.FogColor, (Bp.SubWorlds.Count > 0) ? 1 : 0, state.TAAJitter);
+                    if (ppx) FSO.Common.Utils.PPXDepthEngine.EndPrepassBackdrop(gd);
+                }
             }
             gd.Clear(ClearOptions.DepthBuffer, Color.White, 1, 0);
 

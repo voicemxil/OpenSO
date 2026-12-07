@@ -347,6 +347,68 @@ namespace FSO.LotView.Components
         // previous-frame dome MVP for the velocity output (camera-rotation reprojection)
         private Matrix _prevSkyMVP;
         private bool _prevSkyMVPValid;
+        // previous-frame star and sun/moon MVPs: they turn with the time of day on top of the camera,
+        // so they need their own velocity or temporal AA reprojects them as fixed to the dome (trails)
+        private Matrix _prevStarMVP, _prevSunMVP;
+        private bool _prevCelestialValid;
+
+        /// <summary>World transforms of the star field and the sun/moon billboard for this time of day.</summary>
+        private void GetCelestialWorlds(double tod, Vector3 sunVector, bool night, out Matrix starWorld, out Matrix sunWorld)
+        {
+            starWorld = GetStarRotationAxis(tod) * StarsBasis;
+            starWorld.Translation = Vector3.Zero;
+
+            var pos = sunVector;
+            var z = -pos.X;
+            pos.X = pos.Z;
+            pos.Z = z;
+            var dist = 0.5f + pos.Y * 2;
+            dist *= dist;
+            dist += 0.5f;
+            if (night) dist = 35;
+            sunWorld = Matrix.CreateTranslation(0, 0, dist) * Matrix.CreateBillboard(pos, new Vector3(0, 0.4f, 0), Vector3.Up, null);
+        }
+
+        /// <summary>
+        /// Velocity for the stars and sun/moon, drawn with SkyVelocity's velocity-only prepass technique
+        /// into whatever velocity target is bound as COLOR0. Depth stays FAR like the dome.
+        /// </summary>
+        private void DrawCelestialVelocity(GraphicsDevice gd, Effect skyVel, Matrix view, Matrix projJit, Matrix projection,
+            Vector2 jitter, Matrix starWorld, Matrix sunWorld, bool stars)
+        {
+            var tech = skyVel.Techniques["DrawSkyPrepass"];
+            if (tech == null) return;
+            var starUnjit = starWorld * view * projection;
+            var sunUnjit = sunWorld * view * projection;
+            if (!_prevCelestialValid) { _prevStarMVP = starUnjit; _prevSunMVP = sunUnjit; }
+
+            gd.BlendState = BlendState.Opaque;
+            skyVel.CurrentTechnique = tech;
+            skyVel.Parameters["JitterNDC"]?.SetValue(jitter);
+            if (stars && StarVerts != null && StarInds != null)
+            {
+                skyVel.Parameters["MVP"]?.SetValue(starWorld * view * projJit);
+                skyVel.Parameters["PrevMVP"]?.SetValue(_prevStarMVP);
+                foreach (var pass in tech.Passes)
+                {
+                    pass.Apply();
+                    gd.Indices = StarInds;
+                    gd.SetVertexBuffer(StarVerts);
+                    gd.DrawIndexedPrimitives(PrimitiveType.TriangleList, 0, 0, StarInds.IndexCount / 3);
+                }
+            }
+            skyVel.Parameters["MVP"]?.SetValue(sunWorld * view * projJit);
+            skyVel.Parameters["PrevMVP"]?.SetValue(_prevSunMVP);
+            foreach (var pass in tech.Passes)
+            {
+                pass.Apply();
+                gd.SetVertexBuffer(WorldContent.GetTextureVerts(gd));
+                gd.DrawPrimitives(PrimitiveType.TriangleStrip, 0, 2);
+            }
+            _prevStarMVP = starUnjit;
+            _prevSunMVP = sunUnjit;
+            _prevCelestialValid = true;
+        }
         private float GetStarOpacity(Color outsideColor)
         {
             var avg = (outsideColor.R + outsideColor.G + outsideColor.B) / (3 * 255f);
@@ -448,8 +510,13 @@ namespace FSO.LotView.Components
                     }
                     _prevSkyMVP = domeMVPUnjit;
                     _prevSkyMVPValid = true;
+
+                    // stars and sun/moon: their own velocity (time-of-day rotation); colour comes later
+                    GetCelestialWorlds(tod, sunVector, night, out var starW, out var sunW);
+                    bool starsOn = GetStarOpacity(outsideColor) * skyboxOpacity > 0;
+                    if (starsOn) EnsureStarGeo(gd, FinaleUtils.GetStarMultiplier(time));
+                    DrawCelestialVelocity(gd, skyVel, view, projJit, projection, jitter, starW, sunW, starsOn);
                 }
-                // stars, sun and moon are colour only
                 gd.BlendState = BlendState.NonPremultiplied;
                 return;
             }
@@ -478,8 +545,17 @@ namespace FSO.LotView.Components
                     gd.SetVertexBuffer(Verts);
                     gd.DrawIndexedPrimitives(PrimitiveType.TriangleList, 0, 0, PrimCount);
                 }
-                // the sun/moon below use BasicEffect (colour only)
+                // stars and sun/moon: velocity alone into the velocity target (their colour is drawn with
+                // BasicEffect below); the prepass technique writes velocity to COLOR0
+                gd.SetRenderTarget(velRT);
+                FSO.Common.Utils.PPXDepthEngine.ApplyRenderViewport(gd);
+                gd.DepthStencilState = DepthStencilState.None;
+                GetCelestialWorlds(tod, sunVector, night, out var cStarW, out var cSunW);
+                bool cStarsOn = GetStarOpacity(outsideColor) * skyboxOpacity > 0;
+                if (cStarsOn) EnsureStarGeo(gd, FinaleUtils.GetStarMultiplier(time));
+                DrawCelestialVelocity(gd, skyVel, view, projJit, projection, jitter, cStarW, cSunW, cStarsOn);
                 gd.SetRenderTargets(savedRTs);
+                FSO.Common.Utils.PPXDepthEngine.ApplyRenderViewport(gd);
                 gd.BlendState = BlendState.AlphaBlend;
                 _prevSkyMVP = domeMVPUnjit;
                 _prevSkyMVPValid = true;
@@ -488,7 +564,7 @@ namespace FSO.LotView.Components
             {
                 // no velocity this frame: drop the cached prev-MVP so turning a temporal effect back on
                 // doesn't replay a stale matrix as a one-frame velocity smear
-                if (PPXDepthEngine.GetVelocityTarget() == null) _prevSkyMVPValid = false;
+                if (PPXDepthEngine.GetVelocityTarget() == null) { _prevSkyMVPValid = false; _prevCelestialValid = false; }
 
                 foreach (var pass in effect.CurrentTechnique.Passes)
                 {
@@ -504,10 +580,7 @@ namespace FSO.LotView.Components
 
             // Draw the stars
 
-            var pos = sunVector;
-            var z = -pos.X;
-            pos.X = pos.Z;
-            pos.Z = z;
+            GetCelestialWorlds(tod, sunVector, night, out var starWorld, out var sunWorld);
 
             float starAlpha = GetStarOpacity(outsideColor) * skyboxOpacity;
 
@@ -519,9 +592,7 @@ namespace FSO.LotView.Components
                 effect.Texture = TextureGenerator.GetStar(gd);
                 gd.BlendState = BlendState.Additive;
 
-                var starMat = GetStarRotationAxis(tod) * StarsBasis;
-                starMat.Translation = Vector3.Zero;
-                effect.World = starMat;
+                effect.World = starWorld;
 
                 foreach (var pass in effect.CurrentTechnique.Passes)
                 {
@@ -536,11 +607,7 @@ namespace FSO.LotView.Components
             }
 
             //draw the sun or moon
-            var dist = 0.5f + pos.Y * 2;
-            dist *= dist;
-            dist += 0.5f;
-            if (night) dist = 35;
-            var sunMat = Matrix.CreateTranslation(0, 0, dist) * Matrix.CreateBillboard(pos, new Vector3(0, 0.4f, 0), Vector3.Up, null);
+            var sunMat = sunWorld;
 
             var geom = WorldContent.GetTextureVerts(gd);
             effect.World = sunMat;

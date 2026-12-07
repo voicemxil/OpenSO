@@ -170,9 +170,10 @@ namespace FSO.LotView.Platform
         {
             //var sPos = new Vector3(((float)x / state.WorldSpace.WorldPxWidth) * 2 - 1, 1 - ((float)y / state.WorldSpace.WorldPxHeight) * 2, 0);
             var sPos = new Vector3(x, y, 0);
-            var p1 = gd.Viewport.Unproject(sPos, state.Projection, state.View, Matrix.Identity);
+            // OpenSO: un-jittered (see WorldState.CameraRayAtScreenPos)
+            var p1 = gd.Viewport.Unproject(sPos, state.ProjectionUnjittered, state.View, Matrix.Identity);
             sPos.Z = 1;
-            var p2 = gd.Viewport.Unproject(sPos, state.Projection, state.View, Matrix.Identity);
+            var p2 = gd.Viewport.Unproject(sPos, state.ProjectionUnjittered, state.View, Matrix.Identity);
             var dir = p2 - p1;
             dir.Normalize();
             var ray = new Ray(p1, p2 - p1);

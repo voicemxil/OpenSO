@@ -1,7 +1,7 @@
 # OpenSO Deployment Runbook
 
 How to stand up a public OpenSO server (game server + database + HTTPS API), the website, and
-email-verification registration. Nothing here is live yet — this is the from-zero recipe.
+email-verification registration. This is the from-zero recipe.
 
 > Hosting model: a single Linux box runs everything via Docker. The website is static (GitHub Pages).
 > Cloudflare provides DNS. Domains used below: **`openso.org`** (website), **`api.openso.org`** (HTTPS
@@ -132,11 +132,6 @@ services:
           memory: 3g
 ```
 
-> **Already-running box?** If your box predates the `freeso-server` → `openso-server` service rename or the
-> untracking of `docker/config.json` (both landed together), do NOT just `git pull` — follow the one-visit
-> migration in §9b (["One-time: migrate an existing box"](#one-time-migrate-an-existing-box-service-rename--untracked-config)),
-> which applies both changes safely without leaking or losing your local config.
-
 ---
 
 ## 5. Bring it up
@@ -195,23 +190,6 @@ docker compose -f docker/docker-compose.yml exec mariadb \
 
 That account can then use the admin webapp (`TSOClient/FSO.Server/Admin`, separate build) to manage
 shards, users, events, and — later — updates.
-
----
-
-## 7. Website (GitHub Pages)
-
-The site is in `…/continuation/website/` and is **already wired** for this server: `OPENSO_API_BASE` is
-`https://api.openso.org` and registration defaults to the email-verification flow.
-
-1. Put the `website/` contents in a repo (its own repo, or `voicemxil/OpenSO` under `website/`). It already
-   contains `CNAME` = `openso.org`.
-2. Move `website/deploy-pages.yml` to `.github/workflows/deploy-pages.yml`. If the site is at the repo
-   root rather than `website/`, drop the `paths: ["website/**"]` filter and change `path: website` → `path: .`.
-3. Repo **Settings → Pages**: Source = **GitHub Actions**, Custom domain = `openso.org`, tick **Enforce HTTPS**.
-4. Push → the workflow deploys. Confirm `https://openso.org` loads and the download links point to your
-   GitHub Releases.
-
-If your SMTP sender/domain differs, also double-check `website/assets/openso.js` `OPENSO_API_BASE`.
 
 ---
 
@@ -349,136 +327,13 @@ To **force** a plain restart (no image swap) off-schedule, use the same dialog w
 
 ### Client updates (through the launcher)
 
-At login the client compares its `version.txt` to the version the **shard advertises**. If they differ it
-hands off to the OpenSO Launcher, which installs the release the server is running (a hash-verified delta
-on Windows where one exists, otherwise the full package) and relaunches the game. The client no longer
-patches itself and `update.exe` is no longer shipped. Clients from before that change still use their own
-`update.exe` once, to reach the first release without it, so the `updateUrl` and delta chain described
-below stay in place for them.
-
-**The advertised version tracks the running server automatically — never set it by hand.** On every boot
-the city server writes its own `version.txt` into the shard row (`CityServer.cs` → `Shards.UpdateStatus`),
-so `fso_shards.version_name`/`version_number` always equals the build the server actually is. That's why
-stamping the image (`VERSION` arg → `version.txt`) is essential: deploy the `v0.2.2` image and the shard
-advertises `v0.2.2` the moment it boots. A hand-set version that doesn't match the running build would tell
-clients to "update" to a build the server isn't on — a patch loop. So patching needs only:
-
-- **The update URL** — already in `docker/config.json` (`userApi.updateUrl` →
-  `…/releases/latest/download/OpenSO-client-win-x64.zip`), advertised as `FSOUpdateUrl`.
-- **A published release** matching the deployed image, so `releases/latest` actually serves that version's
-  client zip. (Deploy the image and publish the release together — if the server advertises `v0.2.2` but
-  `releases/latest` is still `v0.2.1`, outdated clients download `v0.2.1` and never catch up.)
-
-A client already on the advertised version sees no prompt. The launcher's per-platform packages are
-described in [update-manifest.md](../Documentation/update-manifest.md).
-
-**Delta patches are automatic, no admin step needed.** At every UserApi startup, `UpdateReconciler` scans
-this repo's GitHub Releases for semver (`vX.Y.Z`) tags and populates the `fso_updates` chain (full zip +
-win-x64 incremental + manifest, all attached by `release.yml`'s `client-delta`/`client-manifest` jobs) that
-`GET /userapi/update` serves — so a Windows client several versions behind downloads only the incremental
-diffs, not a fresh full zip each time. This replaces FreeSO's old admin-webapp/GitHub-OAuth update-generator
-flow (still described in [Updates.md](../Documentation/Updates.md) for reference) — GitHub Releases are now
-the sole source of truth, nothing to configure beyond publishing releases normally.
-
-That reconciled chain lives under an **update branch** named by `updateBranch` in `docker/config.json`
-(shipped as `"dev"`). This is **not a git branch** — it's just the label of the `fso_update_branch` DB row
-the chain is stored under. Leave it as `dev` unless you specifically want to run more than one independent
-chain (e.g. to test a build against a subset of clients); renaming it starts a fresh chain from the next
-reconcile.
-
-### One-time: migrate an existing box (service rename + untracked config)
-
-Two box-affecting changes landed together and are applied in **one visit** (one `git pull`):
-
-1. **Service rename:** the compose game-server service `freeso-server` became **`openso-server`**. The
-   image, the database, and every volume are unchanged — only the service (and therefore its
-   container/DNS) name moves.
-2. **Untracked box config:** the tracked `docker/config.json` became the template
-   `docker/config.example.json`; your real `docker/config.json` (plus `docker/.env` and
-   `docker/docker-compose.override.yml`) is now **gitignored** (§4), so future pulls can never collide
-   with it again.
-
-⚠️ **Do NOT plain-`git pull` over local `config.json` edits, and do NOT hand-resolve a config.json
-conflict if one appears.** Git detects the `config.json → config.example.json` rename and will three-way
-merge your local edits — dragging your real secrets *into* the tracked `docker/config.example.json`
-(leaking them into a tracked file) while deleting your real `config.json`. The sequence below parks your
-secrets **outside** the repo, neutralizes the local edit so the pull is conflict-free, then drops the real
-file back in — verified end-to-end. Run it on the box (assumes the usual case: your local edits are
-*uncommitted*, e.g. you've been stashing them across pulls):
-
-```bash
-cd /root/OpenSO
-
-# 0. Record every local edit OUTSIDE the repo (reference copy), and back up the real config.
-git diff > ~/openso-local-edits.patch
-cp docker/config.json ~/openso-config.backup.json
-
-# 1. Neutralize the local config.json edit FIRST (see warning above), then stash any OTHER local edits.
-git checkout -- docker/config.json
-git stash push -m "box-local edits pre-migration"    # says "No local changes to save" if config was all
-
-# 2. Pull both changes — with the tree clean this fast-forwards, NO conflicts.
-git pull --no-rebase
-
-# 3. Put the real config back. It's gitignored now: git will never touch it again.
-cp ~/openso-config.backup.json docker/config.json
-git check-ignore docker/config.json                  # must print docker/config.json
-
-# 4. Re-express your OTHER local edits the untracked way (skip if step 1 said "No local changes to save").
-git stash pop
-#    Edits on lines the rename didn't touch re-apply (staged); edits that hit renamed lines report a
-#    CONFLICT (e.g. in docker-compose.yml or a script). Either way do NOT keep them in tracked files —
-#    that's what used to break every pull. Re-create the values you still want the untracked way (§4):
-#    compose tweaks in docker/docker-compose.override.yml or docker/.env; script/path tweaks via the
-#    OPENSO_DIR / OPENSO_SERVICE env vars. Your full original diff is in ~/openso-local-edits.patch.
-#    Then reset ALL tracked files to the pulled state — this clears conflicts and staged re-applies in one
-#    shot, and does not touch untracked/ignored files (your config.json, .env, override are safe):
-git checkout HEAD -- .
-git stash drop        # only if pop reported a conflict (a conflicted pop keeps the stash; a clean pop drops it)
-git status --porcelain                               # must print nothing: tree clean, box files invisible
-
-# 5. Swap the running stack onto the new service name (+ any newer :release image).
-#    --remove-orphans deletes the now-orphaned `freeso-server` container FIRST, freeing the game ports
-#    (33100-35101) so the new openso-server can bind them. mariadb and caddy keep running.
-cd docker
-docker compose pull
-docker compose up -d --remove-orphans
-
-# 6. Reload Caddy so it re-resolves the reverse-proxy upstream to the NEW service DNS name
-#    (openso-server:9000). Step 5 does NOT recreate caddy — its service definition is unchanged; only the
-#    bind-mounted Caddyfile *content* changed — so caddy still holds the dead `freeso-server` upstream and
-#    the API 502s until it reloads (zero-downtime; `docker compose restart caddy` also works, ~1s blip):
-docker compose exec caddy caddy reload --config /etc/caddy/Caddyfile
-
-# 7. Refresh the systemd unit whose tracked text changed (openso-deploy.path — comment-only, but keeps
-#    /etc in sync). The .service/.timer units and both .sh scripts run from the git checkout, so the pull
-#    already updated them — nothing else to re-copy.
-sudo cp systemd/openso-deploy.path /etc/systemd/system/ && sudo systemctl daemon-reload
-
-# 8. Idempotent DB migration pass (safe no-op when the schema didn't change).
-docker compose exec openso-server dotnet FSO.Server.Core.dll db-init
-
-# 9. Verify.
-docker compose ps                                    # openso-server + mariadb + caddy Up; NO freeso-server left
-git -C .. status --porcelain                         # clean — your config.json is invisible (ignored)
-grep -o 'pwd=[^;]*' config.example.json              # -> pwd=CHANGE_ME  (your real secret was NOT leaked)
-curl -s https://api.openso.org/cityselector/app/InitialConnectServlet | head   # API answers through Caddy
-```
-
-Delete `~/openso-config.backup.json` and `~/openso-local-edits.patch` once everything checks out.
-
-*If the box had **committed** local edits instead:* first restore the tracked config.json to its upstream
-base and commit that — `git checkout "$(git merge-base HEAD origin/main)" -- docker/config.json && git
-commit -m "restore config.json to base before untracking"` — then continue from step 2 (the pull becomes a
-merge; resolve any non-config conflicts keeping the openso-server naming; **never** hand-merge
-config.json/config.example.json).
-
-**No data is lost by the rename.** The database lives in the named volume `openso_mariadb_data` (attached
-to the *mariadb* service, not the renamed one), and lots/objects live in the `./nfs` **bind mount** (a host
-path). Neither is keyed to the game server's name, so a service rename cannot touch them; the other named
-volumes (`openso_caddy_data`, `openso_caddy_config`) belong to caddy and are likewise untouched. The game
-server itself mounts only bind mounts (`./tso/TSOClient`, `./nfs`, `./config.json`,
-`./deploy-trigger`, `./certs`) — all host paths, all name-independent.
+Clients are updated by the OpenSO Launcher, not in-game: at login a client whose `version.txt` differs
+from the version the shard advertises hands off to the launcher. The advertised version tracks the running
+server automatically (the server writes its own `version.txt` into `fso_shards` on every boot), so never
+set it by hand, and publish the GitHub Release together with the image it matches. The `fso_updates` delta
+chain is reconciled from GitHub Releases at UserApi startup (no admin step); `updateBranch` in
+`docker/config.json` is only the label of that DB row, not a git branch. Details:
+[Updates.md](../Documentation/Updates.md) and [update-manifest.md](../Documentation/update-manifest.md).
 
 ---
 

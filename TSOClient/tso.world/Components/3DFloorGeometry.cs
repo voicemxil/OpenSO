@@ -235,9 +235,11 @@ namespace FSO.LotView.Components
             return dat.IndexCount/3;
         }
 
+        // OpenSO: anisotropic, as the roads and the build grid - floor tiles are mostly seen at a grazing angle
         public SamplerState CustomWrap = new SamplerState()
         {
-            Filter = TextureFilter.Linear,
+            Filter = TextureFilter.Anisotropic,
+            MaxAnisotropy = 16,
             AddressU = TextureAddressMode.Wrap,
             AddressV = TextureAddressMode.Wrap,
             AddressW = TextureAddressMode.Wrap,

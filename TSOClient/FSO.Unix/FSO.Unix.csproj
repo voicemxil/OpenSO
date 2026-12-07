@@ -48,6 +48,12 @@
 
     <Import Project="Sdk.targets" Sdk="Microsoft.NET.Sdk" />
 
+    <!-- Compiled effect shaders aren't committed; fail early if the set this client loads is missing. -->
+    <PropertyGroup>
+      <OpenSOShaderSets>OGL</OpenSOShaderSets>
+    </PropertyGroup>
+    <Import Project="..\tso.content\CompiledShaders.targets" />
+
     <!-- Override SDK target to prevent it from deleting native dylibs on repeated publishes -->
     <Target Name="_IncrementalCleanPublishDirectory" />
 

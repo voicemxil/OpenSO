@@ -10,13 +10,19 @@ namespace FSO.Client
         public override string HeadingComment => "OpenSO Settings File. Properties are self explanatory.";
         private static GlobalSettings defaultInstance;
 
+        /// <summary>True when there was no config.ini at startup (first launch of a fresh install).</summary>
+        public static bool IsNewInstall { get; private set; }
+
         public static GlobalSettings Default
         {
             get
             {
                 if (defaultInstance == null)
                 {
-                    defaultInstance = new GlobalSettings(Path.Combine(FSOEnvironment.UserDir, "config.ini"));
+                    var path = Path.Combine(FSOEnvironment.UserDir, "config.ini");
+                    // no config yet: a brand-new install (TSOGame picks a graphics preset by hardware)
+                    IsNewInstall = !File.Exists(path);
+                    defaultInstance = new GlobalSettings(path);
                     if (defaultInstance.DPIScaleFactor > 4 || defaultInstance.DPIScaleFactor == 0)
                         defaultInstance.DPIScaleFactor = 1; //sanity check
                     if (defaultInstance.ChatWindowsOpacity == 0 || defaultInstance.ChatWindowsOpacity > 1)
@@ -78,6 +84,27 @@ namespace FSO.Client
                         }
                         defaultInstance.Save();
                     }
+
+                    // One-shot: split the old single render scale into output resolution + temporal ratio.
+                    // Upscaler 1 used to mean "temporal upscale to the window", which is now output 100% with
+                    // the render scale as the temporal ratio; any other upscale becomes a lower output.
+                    if (!defaultInstance.OutputResMigrated)
+                    {
+                        var d = defaultInstance;
+                        float rs = d.RenderScale > 0f ? d.RenderScale : 1f;
+                        if (d.TAA && rs < 0.999f && d.Upscaler == 1)
+                        {
+                            d.OutputScale = 1f; d.TemporalScale = rs;
+                        }
+                        else
+                        {
+                            d.OutputScale = rs; d.TemporalScale = 1f;
+                        }
+                        if (d.Upscaler == 1) d.Upscaler = 0;
+                        d.SyncRenderScale();
+                        d.OutputResMigrated = true;
+                        d.Save();
+                    }
                 }
                 return defaultInstance;
             }
@@ -110,6 +137,9 @@ namespace FSO.Client
             { "SuperSampling", "1"},     //legacy supersample factor: 1 (off) or 2; superseded by RenderScale, kept in sync
             { "RenderScale", "1"},       //render-scale slider: <1 upscales (FSR/EASU), >1 supersamples (downsample resolve)
             { "MacRenderScaleDefaulted", "false" }, //one-shot macOS 0.5x default applied (see Default getter)
+            { "OutputScale", "1"},       //output resolution, fraction of the window: <1 spatial upscale to the window, >1 supersample
+            { "TemporalScale", "1"},     //temporal AA input/output ratio (1 = native AA, 0.667 = Quality, ...); TAA only
+            { "OutputResMigrated", "false" }, //one-shot RenderScale -> OutputScale/TemporalScale migration applied
             { "World2xScale", "false" }, //opt-in 2x 2D world enlargement; only honoured at UI scale >= 2 (integer, crisp)
             { "PostAA", "0"},            //post-process AA: 0=Off, 1=FXAA, 2=SMAA-Low, 3=SMAA-High (shader pass; built on Windows)
             { "Sharpen", "0"},           //resolve sharpening: 0=Bilinear, 1=FSR (EASU+RCAS) (shader pass; built on Windows)
@@ -127,7 +157,7 @@ namespace FSO.Client
             { "VelocityDebug", "false"}, //diagnostic: render the MRT1 velocity buffer to screen (3D only)
             { "VelocityDebugDepth", "false"}, //diagnostic: velocity debug shows packed DEPTH (v.b) instead of hue
             { "TAADebug", "false"},      //diagnostic: TAA meta/trust debug view (TAA dropdown "On + Debug")
-            { "Upscaler", "1"},          //render scale < 1 upscaler: 0 = FSR 1 (EASU), 1 = Cosmic TAAU (needs TAA on)
+            { "Upscaler", "0"},          //spatial upscaler (output < window): 0 = FSR 1 (EASU), 2 = sharp bilinear
             { "EdgeScroll", "true"},
             { "Lighting", "true"},
             { "FXVolume", "10"},
@@ -229,7 +259,40 @@ namespace FSO.Client
         public bool VelocityDebug { get; set; } //diagnostic: visualize MRT1 velocity buffer to screen
         public bool VelocityDebugDepth { get; set; } //diagnostic: velocity debug shows packed DEPTH (v.b) instead of hue
         public bool TAADebug { get; set; } //diagnostic: TAA meta/trust debug view (TAA dropdown "On + Debug")
-        public int Upscaler { get; set; } //render scale < 1 upscaler: 0 = FSR 1 (EASU), 1 = Cosmic TAAU (needs TAA on)
+        public int Upscaler { get; set; } //spatial upscaler: 0 = FSR 1 (EASU), 2 = sharp bilinear
+        public float OutputScale { get; set; } //output resolution as a fraction of the window
+        public float TemporalScale { get; set; } //temporal AA input/output ratio (TAA only)
+        public bool OutputResMigrated { get; set; } //one-shot RenderScale -> OutputScale/TemporalScale migration applied
+
+        /// <summary>
+        /// The 3D scene's render (input) scale. Without temporal AA it is the output resolution. With
+        /// temporal AA it is output x temporal ratio; above 100% output the temporal ratio does not apply
+        /// (supersampling plus native-resolution temporal AA).
+        /// </summary>
+        public float GetInputScale()
+        {
+            float o = OutputScale > 0f ? OutputScale : 1f;
+            if (!TAA || o > 1.001f) return o;
+            float t = (TemporalScale > 0f && TemporalScale <= 1f) ? TemporalScale : 1f;
+            return o * t;
+        }
+
+        /// <summary>
+        /// Where temporal AA accumulates, as a fraction of the window (1 = window size). Only below 100%
+        /// output with temporal AA; the spatial upscaler then takes it to the window.
+        /// </summary>
+        public float GetTemporalOutputScale()
+        {
+            float o = OutputScale > 0f ? OutputScale : 1f;
+            return (TAA && o < 0.999f) ? o : 1f;
+        }
+
+        /// <summary>Keep the legacy RenderScale/SuperSampling fields in step with the output settings.</summary>
+        public void SyncRenderScale()
+        {
+            RenderScale = GetInputScale();
+            SuperSampling = RenderScale >= 2f ? 2 : 1;
+        }
         public bool EdgeScroll { get; set; }
         public bool Lighting { get; set; }
         public byte FXVolume { get; set; }

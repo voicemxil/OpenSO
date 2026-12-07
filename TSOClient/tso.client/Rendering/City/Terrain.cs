@@ -1468,7 +1468,7 @@ namespace FSO.Client.Rendering.City
             // is un-jittered, so the velocity buffer is jitter-free - JitterDeltaUV must stay zero or
             // TAAResolve would double-correct.
             bool cityTAA = usePPX && FSO.Common.Utils.PPXDepthEngine.TAAFunc != null
-                           && FSO.Common.Utils.PPXDepthEngine.GetHistoryPrev() != null;
+                           && FSO.Common.Utils.PPXDepthEngine.TemporalHistoryReady;
             Vector2 ndcJitter = Vector2.Zero;
             if (cityTAA)
             {
@@ -1485,8 +1485,9 @@ namespace FSO.Client.Rendering.City
                 float hx = r2.X;
                 float hy = r2.Y;
                 var jbb = FSO.Common.Utils.PPXDepthEngine.GetBackbuffer();
-                int jw = jbb?.Width ?? m_GraphicsDevice.Viewport.Width;
-                int jh = jbb?.Height ?? m_GraphicsDevice.Viewport.Height;
+                var jrs = FSO.Common.Utils.PPXDepthEngine.RenderSize; // the rendered part under dynamic resolution
+                int jw = jbb != null ? jrs.X : m_GraphicsDevice.Viewport.Width;
+                int jh = jbb != null ? jrs.Y : m_GraphicsDevice.Viewport.Height;
                 // Jitter = ±0.5px of the grid TAA resolves on: under supersampling TAA runs at native res
                 // after the downsample, so scale the render-px jitter by SSAA; upscaling/native need none.
                 float jscale = System.Math.Max(1f, FSO.Common.Utils.PPXDepthEngine.SSAA);
@@ -1627,7 +1628,7 @@ namespace FSO.Client.Rendering.City
             if (SubdivGeometry.Ready != -1) SubdivGeometry.DrawAll(m_GraphicsDevice, Content, VertexShader, PixelShader, terrPass, terrPass);
             Geometry.DrawSlice(m_GraphicsDevice, Content, VertexShader, PixelShader, terrPass, terrPass, SubdivGeometry.Ready, 16);
 
-            if (cityUseVel && savedCityRTs != null) m_GraphicsDevice.SetRenderTargets(savedCityRTs);
+            if (cityUseVel && savedCityRTs != null) { m_GraphicsDevice.SetRenderTargets(savedCityRTs); FSO.Common.Utils.PPXDepthEngine.ApplyRenderViewport(m_GraphicsDevice); }
             // this frame's un-jittered BaseMatrix becomes next frame's previous
             m_PrevMainMov = mvpUnjit; m_PrevMainValid = true;
 
@@ -1715,7 +1716,7 @@ namespace FSO.Client.Rendering.City
                 : FSO.Common.Utils.PPXDepthEngine.GetBackbuffer();
             FSO.Common.Utils.PPXDepthEngine.BindVelocityMRT(m_GraphicsDevice, colorRT, velRT);
             draw();
-            if (saved != null) m_GraphicsDevice.SetRenderTargets(saved);
+            if (saved != null) { m_GraphicsDevice.SetRenderTargets(saved); FSO.Common.Utils.PPXDepthEngine.ApplyRenderViewport(m_GraphicsDevice); }
         }
 
         private void DrawModifications(SpriteBatch batch)
@@ -2129,6 +2130,8 @@ namespace FSO.Client.Rendering.City
             var velRT = FSO.Common.Utils.PPXDepthEngine.GetMRTVelocityTarget();
             bool useVel = velRT != null;
             int cityPass = useVel ? 5 : 3;
+            // the lot's velocity prepass only needs the backdrop's motion and depth (pass 7: no city shading)
+            int cityPsPass = (useVel && FSO.Common.Utils.PPXDepthEngine.PrepassBackdrop) ? 7 : cityPass;
             RenderTargetBinding[] savedSurrRTs = null;
             if (useVel)
             {
@@ -2146,13 +2149,13 @@ namespace FSO.Client.Rendering.City
             // the lot) renders as missing terrain at any downward camera. The backdrop is distant
             // scenery; standard mesh detail is fine, and drawing the subdiv on top when it IS valid
             // just adds detail.
-            if (SubdivGeometry.Ready != -1) SubdivGeometry.DrawAll(m_GraphicsDevice, Content, VertexShader, PixelShader, cityPass, cityPass);
-            Geometry.DrawSlice(m_GraphicsDevice, Content, VertexShader, PixelShader, cityPass, cityPass, -1, 16);
+            if (SubdivGeometry.Ready != -1) SubdivGeometry.DrawAll(m_GraphicsDevice, Content, VertexShader, PixelShader, cityPass, cityPsPass);
+            Geometry.DrawSlice(m_GraphicsDevice, Content, VertexShader, PixelShader, cityPass, cityPsPass, -1, 16);
 
             Foliage.Draw(this, m_GraphicsDevice, Content, VertexShader, PixelShader, 3, 1, frustum);
             DrawFacades(new Vector2(id >> 16, id & 0xFFFF), 3, true, frustum);
 
-            if (useVel && savedSurrRTs != null) gfx.SetRenderTargets(savedSurrRTs);
+            if (useVel && savedSurrRTs != null) { gfx.SetRenderTargets(savedSurrRTs); FSO.Common.Utils.PPXDepthEngine.ApplyRenderViewport(gfx); }
             gfx.DepthStencilState = DepthStencilState.Default;
 
             

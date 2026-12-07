@@ -186,8 +186,16 @@ namespace FSO.LotView.Components
                         lightChangeType = 1;
 
                         updateColor = true;
-                        State.Light?.BuildOutdoorsLight(Blueprint.OutsideTime);
-                        State.Light?.InvalidateOutdoors();
+                        {
+                            long t0 = System.Diagnostics.Stopwatch.GetTimestamp();
+                            State.Light?.BuildOutdoorsLight(Blueprint.OutsideTime);
+                            long t1 = System.Diagnostics.Stopwatch.GetTimestamp();
+                            State.Light?.InvalidateOutdoors();
+                            long t2 = System.Diagnostics.Stopwatch.GetTimestamp();
+                            if (FSO.Common.Utils.GfxStats.Enabled)
+                                FSO.Common.Utils.GfxStats.Event("sub-outdoors build " + ((t1 - t0) * 1000.0 / System.Diagnostics.Stopwatch.Frequency).ToString("0.0")
+                                    + "ms inval " + ((t2 - t1) * 1000.0 / System.Diagnostics.Stopwatch.Frequency).ToString("0.0") + "ms");
+                        }
 
                         //TicksSinceLight = 0;
                         break;
@@ -400,6 +408,7 @@ namespace FSO.LotView.Components
                 {
                     State.AmbientLight?.Dispose();
                     State.AmbientLight = null;
+                    State.DisposeLightingSpares();
                     Light?.Dispose();
                     Light = new LMapBatch(gd, 6);
                     if (Blueprint != null)

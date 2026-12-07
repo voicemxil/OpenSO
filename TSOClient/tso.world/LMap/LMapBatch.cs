@@ -266,6 +266,14 @@ namespace FSO.LotView.LMap
         /// <param name="floorLimit">Floor to render lighting up to</param>
         /// <param name="state">World state</param>
         /// <returns>True if there are still rooms in the unimportant lighting queue</returns>
+        // OpenSO: unimportant room redraws (outdoor light following the time of day) are spread over frames
+        // across EVERY light map - the lot's and each surrounding lot's. Each map already drew only one per
+        // call, but an outdoor change dirties them all at once, and a room redraw is thousands of draws, so a
+        // camera move that happened to land on one hitched by 60-100 ms. Important rooms are never held back.
+        private static readonly System.Diagnostics.Stopwatch BudgetClock = System.Diagnostics.Stopwatch.StartNew();
+        private static double LastUnimportantMs = -1000;
+        private const double UnimportantSpacingMs = 15;
+
         public bool ParseInvalidated(sbyte floorLimit, WorldState state)
         {
             GD.BlendState = BlendState.AlphaBlend;
@@ -273,11 +281,13 @@ namespace FSO.LotView.LMap
 
             if (floorLimit > RedrawFloor)
             {
+                FSO.Common.Utils.GfxStats.Event("light-redraw-all");
                 RedrawAll(state, 6);
                 RedrawFloor = 6;
             }
 
             if (DirtyRooms.Count == 0) return false;
+            double parseStart = BudgetClock.Elapsed.TotalMilliseconds;
 
             //initialize lighteffect with default params
             sbyte floor = 0;
@@ -303,6 +313,11 @@ namespace FSO.LotView.LMap
                 {
                     continue;
                 }
+                bool unimportant = rm.Priority != int.MaxValue;
+                if (unimportant && BudgetClock.Elapsed.TotalMilliseconds - LastUnimportantMs < UnimportantSpacingMs)
+                {
+                    continue; // another map drew one this frame; this room stays queued
+                }
 
                 if (room.Floor != floor)
                 {
@@ -311,7 +326,12 @@ namespace FSO.LotView.LMap
                 }
                 if (rm.RoomID >= lightRooms.Length) break;
                 var light = lightRooms[rm.RoomID];
+                double roomStart = BudgetClock.Elapsed.TotalMilliseconds;
                 DrawRoom(room, light, true);
+                double roomEnd = BudgetClock.Elapsed.TotalMilliseconds;
+                if (unimportant) LastUnimportantMs = roomEnd;
+                if (FSO.Common.Utils.GfxStats.Enabled)
+                    FSO.Common.Utils.GfxStats.Event("room " + rm.RoomID + (unimportant ? "" : "!") + " " + (roomEnd - roomStart).ToString("0.0") + "ms");
                 DirtyRooms.RemoveAll(x => x.RoomID == rm.RoomID);
 
                 if (rm.Priority != int.MaxValue)
@@ -322,6 +342,9 @@ namespace FSO.LotView.LMap
 
             GD.SetRenderTarget(null);
 
+            double parseMs = BudgetClock.Elapsed.TotalMilliseconds - parseStart;
+            if (parseMs > 1.0 && FSO.Common.Utils.GfxStats.Enabled)
+                FSO.Common.Utils.GfxStats.Event("light-parse " + DirtyRooms.Count + " left " + parseMs.ToString("0.0") + "ms");
             return DirtyRooms.Count > 0;
         }
 

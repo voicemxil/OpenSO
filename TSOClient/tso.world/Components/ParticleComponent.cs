@@ -371,6 +371,7 @@ namespace FSO.LotView.Components
             if (useVelocity)
             {
                 device.SetRenderTargets(FSO.Common.Utils.PPXDepthEngine.GetBackbuffer(), velocityRT);
+                FSO.Common.Utils.PPXDepthEngine.ApplyRenderViewport(device);
             }
             device.BlendState = (Mode == ParticleType.RAIN)
                 ? (useVelocity ? AdditiveVelClear() : BlendState.Additive)
@@ -413,6 +414,7 @@ namespace FSO.LotView.Components
             if (useVelocity)
             {
                 device.SetRenderTarget(FSO.Common.Utils.PPXDepthEngine.GetBackbuffer());
+                FSO.Common.Utils.PPXDepthEngine.ApplyRenderViewport(device);
             }
         }
 

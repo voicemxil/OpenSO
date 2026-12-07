@@ -69,9 +69,42 @@ namespace FSO.Files.RC
         public List<DGRP3DVert> SVerts; //simplified vertices
         public List<int> SIndices; //simplified indices
 
+        /// <summary>
+        /// Coarser levels of detail (LodVerts[0] is level 1). Freed with SVerts once uploaded.
+        /// </summary>
+        public List<List<DGRP3DVert>> LodVerts;
+        public List<List<int>> LodIndices;
+
         public VertexBuffer Verts;
         public IndexBuffer Indices;
+        /// <summary>Triangles in level 0.</summary>
         public int PrimCount;
+
+        // Every level lives in the same buffers: level L is LodPrims[L] triangles from index LodStart[L].
+        private int[] LodStart;
+        private int[] LodPrims;
+        public int LodCount => LodPrims?.Length ?? 1;
+
+        // a level that reuses the previous level's lists (see GenerateLods)
+        private bool IsRepeat(int level)
+        {
+            var prev = (level == 1) ? SIndices : LodIndices[level - 2];
+            return ReferenceEquals(LodIndices[level - 1], prev);
+        }
+
+        /// <summary>Index range of a level of detail, clamped to the levels this geometry has.</summary>
+        public void GetLod(int level, out int startIndex, out int primCount)
+        {
+            if (LodPrims == null || level <= 0)
+            {
+                startIndex = 0;
+                primCount = PrimCount;
+                return;
+            }
+            level = Math.Min(level, LodPrims.Length - 1);
+            startIndex = LodStart[level];
+            primCount = LodPrims[level];
+        }
 
         // Lightweight positions-only copy of the simplified mesh, kept resident after the render buffers
         // are uploaded (unlike SVerts/SIndices, which are freed via DecrementDataRef) so mouse picking can
@@ -88,12 +121,58 @@ namespace FSO.Files.RC
             Indices?.Dispose();
 
             PrimCount = SIndices.Count / 3;
+            LodStart = null;
+            LodPrims = null;
             if (PrimCount > 0)
             {
-                Verts = new VertexBuffer(gd, typeof(DGRP3DVert), SVerts.Count, BufferUsage.None);
-                Verts.SetData(SVerts.ToArray());
-                Indices = new IndexBuffer(gd, IndexElementSize.ThirtyTwoBits, SIndices.Count, BufferUsage.None);
-                Indices.SetData(SIndices.ToArray());
+                var levels = 1 + (LodVerts?.Count ?? 0);
+                int vertTotal = SVerts.Count, indTotal = SIndices.Count;
+                for (int l = 1; l < levels; l++)
+                {
+                    if (IsRepeat(l)) continue;
+                    vertTotal += LodVerts[l - 1].Count;
+                    indTotal += LodIndices[l - 1].Count;
+                }
+
+                var allVerts = new DGRP3DVert[vertTotal];
+                var allInds = new int[indTotal];
+                SVerts.CopyTo(allVerts, 0);
+                SIndices.CopyTo(allInds, 0);
+                if (levels > 1)
+                {
+                    LodStart = new int[levels];
+                    LodPrims = new int[levels];
+                    LodPrims[0] = PrimCount;
+                    int vBase = SVerts.Count, iBase = SIndices.Count;
+                    for (int l = 1; l < levels; l++)
+                    {
+                        if (IsRepeat(l))
+                        {
+                            LodStart[l] = LodStart[l - 1];
+                            LodPrims[l] = LodPrims[l - 1];
+                            continue;
+                        }
+                        var lv = LodVerts[l - 1];
+                        var li = LodIndices[l - 1];
+                        lv.CopyTo(allVerts, vBase);
+                        for (int i = 0; i < li.Count; i++) allInds[iBase + i] = li[i] + vBase;
+                        LodStart[l] = iBase;
+                        LodPrims[l] = li.Count / 3;
+                        if (LodPrims[l] == 0)
+                        {
+                            // too thin for this level's grid: keep drawing the finer one rather than nothing
+                            LodStart[l] = LodStart[l - 1];
+                            LodPrims[l] = LodPrims[l - 1];
+                        }
+                        vBase += lv.Count;
+                        iBase += li.Count;
+                    }
+                }
+
+                Verts = new VertexBuffer(gd, typeof(DGRP3DVert), vertTotal, BufferUsage.None);
+                Verts.SetData(allVerts);
+                Indices = new IndexBuffer(gd, IndexElementSize.ThirtyTwoBits, indTotal, BufferUsage.None);
+                Indices.SetData(allInds);
 
                 ColVerts = new Vector3[SVerts.Count];
                 for (int i = 0; i < SVerts.Count; i++) ColVerts[i] = SVerts[i].Position;
@@ -254,6 +333,23 @@ namespace FSO.Files.RC
             var indexCount = io.ReadInt32();
             SIndices = ToTArray<int>(io.ReadBytes(indexCount * 4)).ToList();
 
+            if (Version > 3)
+            {
+                var lodCount = io.ReadInt32();
+                if (lodCount > 0)
+                {
+                    LodVerts = new List<List<DGRP3DVert>>(lodCount);
+                    LodIndices = new List<List<int>>(lodCount);
+                    for (int l = 0; l < lodCount; l++)
+                    {
+                        var lvCount = io.ReadInt32();
+                        LodVerts.Add(ReadVerts(io, lvCount));
+                        var liCount = io.ReadInt32();
+                        LodIndices.Add(ToTArray<int>(io.ReadBytes(liCount * 4)).ToList());
+                    }
+                }
+            }
+
             // bottom up triangle ordering. useful for trees.
             /*
             var triBase = new int[SIndices.Count / 3][];
@@ -266,6 +362,16 @@ namespace FSO.Files.RC
 
 
             if (Version < 2) GenerateNormals(false);
+        }
+
+        private static List<DGRP3DVert> ReadVerts(IoBuffer io, int vertCount)
+        {
+            var bytes = io.ReadBytes(vertCount * Marshal.SizeOf(typeof(DGRP3DVert)));
+            var readVerts = new DGRP3DVert[vertCount];
+            var pinnedHandle = GCHandle.Alloc(readVerts, GCHandleType.Pinned);
+            Marshal.Copy(bytes, 0, pinnedHandle.AddrOfPinnedObject(), bytes.Length);
+            pinnedHandle.Free();
+            return readVerts.ToList();
         }
 
         private void GetPixelFromSource(GraphicsDevice gd)
@@ -369,19 +475,89 @@ namespace FSO.Files.RC
             io.WriteUInt16(PixelSPR);
             io.WriteUInt16(PixelDir);
             io.WriteInt32(SVerts.Count);
-            foreach (var vert in SVerts)
-            {
-                io.WriteFloat(vert.Position.X);
-                io.WriteFloat(vert.Position.Y);
-                io.WriteFloat(vert.Position.Z);
-                io.WriteFloat(vert.TextureCoordinate.X);
-                io.WriteFloat(vert.TextureCoordinate.Y);
-                io.WriteFloat(vert.Normal.X);
-                io.WriteFloat(vert.Normal.Y);
-                io.WriteFloat(vert.Normal.Z);
-            }
+            foreach (var vert in SVerts) WriteVert(io, vert);
             io.WriteInt32(SIndices.Count);
             io.WriteBytes(ToByteArray(SIndices.ToArray()));
+
+            // version 4: coarser levels of detail
+            var lodCount = LodVerts?.Count ?? 0;
+            io.WriteInt32(lodCount);
+            for (int l = 0; l < lodCount; l++)
+            {
+                io.WriteInt32(LodVerts[l].Count);
+                foreach (var vert in LodVerts[l]) WriteVert(io, vert);
+                io.WriteInt32(LodIndices[l].Count);
+                io.WriteBytes(ToByteArray(LodIndices[l].ToArray()));
+            }
+        }
+
+        private static void WriteVert(IoWriter io, DGRP3DVert vert)
+        {
+            io.WriteFloat(vert.Position.X);
+            io.WriteFloat(vert.Position.Y);
+            io.WriteFloat(vert.Position.Z);
+            io.WriteFloat(vert.TextureCoordinate.X);
+            io.WriteFloat(vert.TextureCoordinate.Y);
+            io.WriteFloat(vert.Normal.X);
+            io.WriteFloat(vert.Normal.Y);
+            io.WriteFloat(vert.Normal.Z);
+        }
+
+        /// <summary>
+        /// Levels of detail for a mesh that came without them (authored meshes: .fsom replacements,
+        /// FSOM chunks, remesh packages), by quadric simplification of level 0 to each level's error
+        /// bound. Texture seams are mesh borders, which the border planes keep in place. A level that
+        /// doesn't save at least a quarter of the previous one's triangles is not worth a switch, and
+        /// repeats it.
+        /// </summary>
+        public void GenerateLods(int levels, Func<int, float> levelError)
+        {
+            if (SVerts == null || SIndices == null || SIndices.Count < 3 || LodVerts != null) return;
+            LodVerts = new List<List<DGRP3DVert>>();
+            LodIndices = new List<List<int>>();
+            var prevVerts = SVerts;
+            var prevInds = SIndices;
+            for (int l = 1; l < levels; l++)
+            {
+                var tol = levelError(l);
+                var vertices = new global::FSO.Common.MeshSimplify.MSVertex[SVerts.Count];
+                for (int i = 0; i < SVerts.Count; i++)
+                    vertices[i] = new global::FSO.Common.MeshSimplify.MSVertex() { p = SVerts[i].Position, t = SVerts[i].TextureCoordinate, orig = i };
+                var tris = new global::FSO.Common.MeshSimplify.MSTriangle[SIndices.Count / 3];
+                for (int t = 0; t < tris.Length; t++)
+                    tris[t] = new global::FSO.Common.MeshSimplify.MSTriangle()
+                    { v = new global::FSO.Common.MeshSimplify.MSTriangleIndices(SIndices[t * 3], SIndices[t * 3 + 1], SIndices[t * 3 + 2]) };
+
+                var simple = new global::FSO.Common.MeshSimplify.Simplify(tris, vertices);
+                simple.BorderWeight = 2;
+                simple.simplify_mesh(0, agressiveness: 3.5, iterations: 150, maxError: tol * tol * 6);
+
+                if (simple.triangles.Length * 4 > (prevInds.Count / 3) * 3)
+                {
+                    // not worth it: repeat the previous level
+                    LodVerts.Add(prevVerts);
+                    LodIndices.Add(prevInds);
+                    continue;
+                }
+
+                var verts = new List<DGRP3DVert>(simple.vertices.Length);
+                foreach (var v in simple.vertices)
+                {
+                    // keep the authored normal of the vertex that survived (hard edges stay hard)
+                    verts.Add(new DGRP3DVert(v.p, SVerts[v.orig].Normal, v.t));
+                }
+                var inds = new List<int>(simple.triangles.Length * 3);
+                foreach (var t in simple.triangles)
+                {
+                    inds.Add(t.v.i0);
+                    inds.Add(t.v.i1);
+                    inds.Add(t.v.i2);
+                }
+                LodVerts.Add(verts);
+                LodIndices.Add(inds);
+                prevVerts = verts;
+                prevInds = inds;
+            }
         }
 
         private string GetOName(int dyn)
@@ -494,6 +670,8 @@ namespace FSO.Files.RC
             {
                 SVerts = null;
                 SIndices = null;
+                LodVerts = null;
+                LodIndices = null;
             }
         }
     }

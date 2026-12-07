@@ -1,22 +1,14 @@
-﻿using FSO.Client.UI.Archive;
-using FSO.Client.UI.Controls;
+﻿using FSO.Client.UI.Controls;
 using FSO.Client.UI.Framework;
 using FSO.Client.UI.Panels;
-using FSO.Common;
 using FSO.Common.Utils;
-using FSO.Files.FSO;
-using FSO.Server.Clients;
-using Newtonsoft.Json;
-using RestSharp;
 using System.Diagnostics;
-using System.Security.Cryptography;
 
 namespace FSO.Client.Controllers
 {
-    public class UpdateController : IDisposable
+    public class UpdateController
     {
         private UIDialog _UpdaterAlert;
-        public ApiClient Api;
         private Action<bool> Continue;
         // Target version_name requested by the server, kept so the update notice can name it.
         private string _PendingUpdateVersion = "";
@@ -39,13 +31,7 @@ namespace FSO.Client.Controllers
 
         public UpdateController(Action<bool> continueFunc)
         {
-            Api = new ApiClient(ApiClient.CDNUrl ?? GlobalSettings.Default.GameEntryUrl);
             Continue = continueFunc;
-        }
-
-        public void Dispose()
-        {
-
         }
 
         public void RejectUpdate()
