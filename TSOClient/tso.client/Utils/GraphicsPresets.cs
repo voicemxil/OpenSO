@@ -117,16 +117,11 @@ namespace FSO.Client.Utils
             return Math.Clamp(cap, CAP_FLOOR, 1f);
         }
 
-        /// <summary>A preset's values on this machine: the output capped, and High's temporal mode
-        /// dropping to Quality when it is (the capped output already costs it detail).</summary>
+        /// <summary>A preset's values on this machine: the output capped.</summary>
         private static Values Resolve(Preset preset)
         {
             var v = Table[(int)preset];
-            if (v.Output > OutputCap + 0.001f)
-            {
-                v.Output = OutputCap;
-                if (preset == Preset.High) v.Temporal = QUALITY;
-            }
+            if (v.Output > OutputCap + 0.001f) v.Output = OutputCap;
             return v;
         }
 
