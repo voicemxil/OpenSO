@@ -82,14 +82,24 @@ namespace FSO.Client.Utils
 
         /// <summary>
         /// Highest output resolution the presets use on this machine (fraction of the window; 1 = no
-        /// cap). Set once at startup by <see cref="DetectHardware"/> from the GPU and window size.
+        /// cap). Worked out from the GPU and the window's size in real pixels, and kept current as the
+        /// window resizes.
         /// </summary>
         public static float OutputCap { get; private set; } = 1f;
+
+        private static string _gpu;
 
         /// <summary>Work out <see cref="OutputCap"/> from the GPU name and the window's pixel count.</summary>
         public static void DetectHardware(string gpu, int windowPixels)
         {
+            _gpu = gpu;
             OutputCap = CapFor(gpu, windowPixels);
+        }
+
+        /// <summary>The window changed size: redo <see cref="OutputCap"/> for its new pixel count.</summary>
+        public static void SetWindowPixels(int windowPixels)
+        {
+            OutputCap = CapFor(_gpu, windowPixels);
         }
 
         public static float CapFor(string gpu, int windowPixels)
@@ -107,16 +117,11 @@ namespace FSO.Client.Utils
             return Math.Clamp(cap, CAP_FLOOR, 1f);
         }
 
-        /// <summary>A preset's values on this machine: the output capped, and High's temporal mode
-        /// dropping to Quality when it is (the capped output already costs it detail).</summary>
+        /// <summary>A preset's values on this machine: the output capped.</summary>
         private static Values Resolve(Preset preset)
         {
             var v = Table[(int)preset];
-            if (v.Output > OutputCap + 0.001f)
-            {
-                v.Output = OutputCap;
-                if (preset == Preset.High) v.Temporal = QUALITY;
-            }
+            if (v.Output > OutputCap + 0.001f) v.Output = OutputCap;
             return v;
         }
 
