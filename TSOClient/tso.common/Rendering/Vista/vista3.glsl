@@ -188,6 +188,9 @@ void main()
     float rawD = LoadInputDepth(q);
     float z = LinearDepth(rawD);
     vec2 vel = LoadInputMotion(q) * MotionPixels;
+    // OpenSO: snap FP32/FP16 jitter-subtraction rounding noise (~0.0005-0.002 px on static geometry)
+    // to exact zero while keeping subtle 300+ fps Sim breathing/turning motion (>= 0.003 px) live.
+    if (dot(vel, vel) < 0.003 * 0.003) vel = vec2(0.0);
 
     vec4 diff = vec4(0.0);
     float qPeak = 0.0;
@@ -283,7 +286,6 @@ void main()
         float nearMovingMass = 0.0;
         float speedMismatchMass = 0.0;
         float maxDiffSpd = 0.0;
-        float nearestBw = -1.0, nearestReveal = 0.0; // OpenSO still-surface rule, see below
         float compatSum = 0.0;
         float peakSum = 0.0;
 
@@ -310,17 +312,13 @@ void main()
             float moveDiff = SStep(0.42, 1.25, diffSpd);
             float movePan  = SStep(0.60 * maxScale, 1.80 * maxScale, 0.5 * max(curSpd, prevSpd));
             float moveFrac = max(moveDiff, movePan);
-            // OpenSO: on a still surface, any stored motion of the nearer previous surface counts
-            // (slow movers at high frame rates fall under the pixel-per-frame gates above).
-            // OpenSO still-surface rule: this pixel is still and the nearer surface it saw last frame moves
-            // now or moved then. A reveal is caught only on the frame it happens, so a real one (the previous
-            // sample NEAREST this pixel was the nearer surface) is a full disocclusion below; partial bilinear
-            // overlap at an edge only decays history (StillCap), keeping its anti-aliasing.
-            if (curSpd < 0.02)
+            // OpenSO still-surface rule: gentle partial decay on silhouette jitter overlap
+            // (preserving smooth temporal AA instead of flushing to 540p stairsteps), while
+            // wholeDisocc below fires full 1.0 when all 2x2 previous taps were foreground.
+            if (curSpd < 0.006)
             {
-                float stillW = SStep(0.015, 0.040, max(prevSpd, nearCurSpd));
-                moveFrac = max(moveFrac, StillCap * stillW);
-                if (bw > nearestBw) { nearestBw = bw; nearestReveal = nearFrac * stillW; }
+                float stillW = SStep(0.003, 0.009, max(prevSpd, nearCurSpd));
+                moveFrac = max(moveFrac, StillCap * 0.45 * stillW);
             }
             nearMovingMass += bw * nearFrac * moveFrac;
 
@@ -333,7 +331,7 @@ void main()
             }
 
             bool sameDepth = abs(prevZ - zSelf) < 1.5 * zTol;
-            bool stillRay = max(curSpd, prevSpd) < 0.15;
+            bool stillRay = max(curSpd, prevSpd) < 0.006;
             if (sameDepth || stillRay)
             {
                 peakSum += bw * DecodeObsPeak(poy);
@@ -369,10 +367,10 @@ void main()
         {
             float anyMove = max(SStep(0.35, 1.05, maxDiffSpd),
                                 SStep(0.45 * maxScale, 1.35 * maxScale, max(curSpd, maxPrevSpd)));
-            // OpenSO: same still-surface rule for the whole-footprint test (see nearMovingMass above)
-            if (curSpd < 0.02) anyMove = max(anyMove, StillCap * SStep(0.015, 0.040, max(maxPrevSpd, nearCurSpd)));
+            // OpenSO: full 1.0 disocclusion on genuine full-cell reveals (all 2x2 previous taps nearer)
+            if (curSpd < 0.006) anyMove = max(anyMove, SStep(0.003, 0.010, max(maxPrevSpd, nearCurSpd)));
             float wholeDisocc = anyMove * SStep(0.85 * zTol, 1.85 * zTol, zSelf - zPrevFar);
-            disocc = Sat(max(max(wholeDisocc, nearestReveal), max(nearMovingMass, speedMismatchMass)));
+            disocc = Sat(max(wholeDisocc, max(nearMovingMass, speedMismatchMass)));
         }
         if (compatSum > 0.20)
             prevPeak = peakSum / compatSum;
@@ -650,7 +648,7 @@ void main()
     float edgeFlash = max(max(globalFlash, matchChg), layerFlash) * ChangeStrength;
     // OpenSO (Vista designer's patch for this game): all nine taps stepping the same way is a lighting change (lamp, day/night) even on
     // high-contrast texture; static texture aliasing is bipolar (minHd9 < 0 < maxHd9) and never passes.
-    vec3 u3 = max(vec3(0.0), max(minHd3, -maxHd3));
+    vec3 u3 = minHd3.x <= maxHd3.x ? max(vec3(0.0), max(minHd3, -maxHd3)) : vec3(0.0);
     float sameSign3 = max(u3.x, 0.85 * max(u3.y, u3.z)); // luma, or either chroma channel (grey <-> red tiles)
     float uniformStep = SStep(0.030 * lumaScale, 0.095 * lumaScale, sameSign3) *
                         coplanarSupport * matchSpdGate * ChangeStrength;
@@ -973,11 +971,13 @@ void main()
     // 3) Verified stationary thin depth mixture (masts, wires, chain-link fences) with mixMem memory.
     float staticMix = 0.0;
     uint nextMixMem = 0u;
-    bool stillBaseOk = !Reset && lightChg < 0.05 && disocc < 0.15 && max(maxSpd3, maxPrevSpd) < 0.12;
+    // OpenSO (360Hz-safe): static geometry snaps to exact 0.0 via the 0.003 px deadzone; keep
+    // stillBaseOk tight (< 0.006) so slow moving wings/Sims at 300+ fps never arm skyThin/mixMem on the sky.
+    bool stillBaseOk = !Reset && lightChg < 0.05 && disocc < 0.15 && max(maxSpd3, maxPrevSpd) < 0.006;
     bool stillMixOk = stillBaseOk && translucent < 0.01;
     if (stillMixOk)
     {
-        float stillFade = 1.0 - SStep(0.02, 0.12, max(maxSpd3, maxPrevSpd));
+        float stillFade = 1.0 - SStep(0.003, 0.006, max(maxSpd3, maxPrevSpd));
         bool solidX = (abs(PrepZ(p + ivec2(-1, 0)) - zSelf) < zTol) || (abs(PrepZ(p + ivec2(1, 0)) - zSelf) < zTol);
         bool solidY = (abs(PrepZ(p + ivec2(0, -1)) - zSelf) < zTol) || (abs(PrepZ(p + ivec2(0, 1)) - zSelf) < zTol);
         bool solidForeground = (zSelf < 0.98 * LIN_FAR) && ((zSelf - zNear) < zTol) && solidX && solidY;
@@ -1111,7 +1111,8 @@ void main()
     // 4) Pack NextObs: raw depth + 6-bit scrollMem [0..5], 7-bit mixMem [6..12], 10-bit qPeak [13..22],
     //    1-bit valid [23], 7-bit qSpd [24..30]. HLSL round() on these non-negative values = floor(x + 0.5).
     uint qPeak = min(1023u, uint(floor(Sat(nextPeak) * 1023.0 + 0.5)));
-    uint qSpd  = min(127u, uint(floor(16.0 * log2(1.0 + curSpd) + 0.5)));
+    // Preserve any real motion above the 0.003 px static deadzone at high refresh rates.
+    uint qSpd  = curSpd > 0.003 ? max(1u, min(127u, uint(floor(16.0 * log2(1.0 + curSpd) + 0.5)))) : 0u;
     uint bits = (nextScroll & 63u) | ((nextMixMem & 127u) << 6) | (qPeak << 13) | (1u << 23) | (qSpd << 24);
 
     float auxW = translucent > 0.005 ? -translucent : (curSpd >= 0.25 ? motionNoise : staticMix);
@@ -1138,7 +1139,7 @@ float Pick3(vec3 v, int i) { return i == 0 ? v.x : (i == 1 ? v.y : v.z); }
 
 // Sharpened 5-tap Catmull-Rom (c = HistorySharpness) + zero-extra-tap 1-texel
 // fractional Laplacian blur compensation + 2x2 deringing clamp.
-vec4 FetchHistorySharpened(vec2 pos, float noiseDamp, out vec2 fracOffset)
+vec4 FetchHistorySharpened(vec2 pos, float noiseDamp, bool pureBilinear, out vec2 fracOffset)
 {
     vec2 base = floor(pos - 0.5) + 0.5;
     vec2 f = pos - base;
@@ -1153,6 +1154,13 @@ vec4 FetchHistorySharpened(vec2 pos, float noiseDamp, out vec2 fracOffset)
     float mass = mix(mix(c00.a, c10.a, f.x), mix(c01.a, c11.a, f.x), f.y);
     if (all(lessThan(f, vec2(1e-4))))
         return vec4(c00.rgb, mass);
+    // Pure bilinear on open sky domes skips 5-tap sharpening and prevents repeated
+    // sharpening/BlurComp feedback from amplifying sky dither into Turing ripples.
+    if (pureBilinear)
+    {
+        vec3 bil = mix(mix(c00.rgb, c10.rgb, f.x), mix(c01.rgb, c11.rgb, f.x), f.y);
+        return vec4(max(vec3(0.0), bil), mass);
+    }
 
     vec3 mn = min(min(c00.rgb, c10.rgb), min(c01.rgb, c11.rgb));
     vec3 mx = max(max(c00.rgb, c10.rgb), max(c01.rgb, c11.rgb));
@@ -1369,6 +1377,16 @@ void main()
     bool depthEdge2x2 = (zFar2 - zNear2) > DepthTol * zNear2 + 0.02;
     bool solidTrailingEdge = false;
     vec2 velocity = velBilinear;
+    // OpenSO (Vista designer, moving silhouettes): unify velocity, disocc, gapCorr, and signCoh on a single
+    // sub-cell foreground/background side decision across depthEdge2x2. Solid silhouettes (nNear2 >= 2) split
+    // cleanly at fgCov >= 0.50 (never dragging Sim velocity or disocc=0 into background pixels outside the
+    // silhouette, eliminating the outer fizzly fringe); 1-px thin features (nNear2 == 1) keep 0.72*maxScale.
+    float disocc  = max(evidBil.x, evCenter.x);
+    float gapCorr = evidBil.y;
+    float gapSumSigned = ev00.y + ev10.y + ev01.y + ev11.y;
+    float gapSumAbs = abs(ev00.y) + abs(ev10.y) + abs(ev01.y) + abs(ev11.y);
+    bool onFgEdge = false;
+    float movingEdgeGap = 0.0;
     if (depthEdge2x2)
     {
         vec2 velNear2 = v00;
@@ -1378,34 +1396,33 @@ void main()
         if (z01 < zN) { zN = z01; velNear2 = v01; qNear2 = base + ivec2(0, 1); }
         if (z11 < zN) { zN = z11; velNear2 = v11; qNear2 = base + ivec2(1, 1); }
 
-        velocity = velNear2;
+        vec2 velFar2 = v00;
+        float zF = z00;
+        if (z10 > zF) { zF = z10; velFar2 = v10; }
+        if (z01 > zF) { zF = z01; velFar2 = v01; }
+        if (z11 > zF) { zF = z11; velFar2 = v11; }
+
         vec2 velOwn = TileVel(cell);
-        vec2 relVel = velNear2 - velOwn;
+        vec2 relVel = velNear2 - velFar2;
         float ownGapPx = length(relVel);
         vec2 dFromNear = (grid - vec2(qNear2)) * scale;
         float nearDistPx = length(dFromNear);
-        int nNear2 = int(z00 < splitZ2) + int(z10 < splitZ2) + int(z01 < splitZ2) + int(z11 < splitZ2);
-        bool isBgCell = (zOwn - zN) > DepthTol * zN + 0.02;
-        bool solidTrailing = (nNear2 >= 2) && ownGapPx > 0.35 && (dot(dFromNear, relVel) > 0.0 || evCenter.x > 0.35);
-        solidTrailingEdge = isBgCell && solidTrailing;
-        if (solidTrailingEdge || (isBgCell && ownGapPx > 0.75 && nearDistPx > 0.72 * maxScale))
-        {
-            velocity = velOwn;
-        }
-    }
-    // OpenSO (Vista designer, moving silhouettes): across a depth edge, which side a display pixel is on comes
-    // from the bilinear foreground coverage (sub-cell), not from its render cell's single sample, and both
-    // disocclusion and the gap evidence are taken only from cells on that side. This stops revealed background
-    // stripping the foreground edge's history, in a strip that moved with the jitter (worst at 3x).
-    float disocc  = max(evidBil.x, evCenter.x);
-    float gapCorr = evidBil.y;
-    bool onFgEdge = false;
-    if (depthEdge2x2)
-    {
         float fg00 = float(z00 < splitZ2), fg10 = float(z10 < splitZ2);
         float fg01 = float(z01 < splitZ2), fg11 = float(z11 < splitZ2);
+        int nNear2 = int(fg00 + fg10 + fg01 + fg11);
         float fgCov = mix(mix(fg00, fg10, f2.x), mix(fg01, fg11, f2.x), f2.y);
-        onFgEdge = !solidTrailingEdge && (fgCov >= 0.45);
+
+        bool isBgCell = (zOwn - zN) > DepthTol * zN + 0.02;
+        bool trailingBg = ownGapPx > 0.003 && (dot(dFromNear, relVel) > 0.0 || evCenter.x > 0.35);
+        bool solidTrailing = (nNear2 >= 2) && trailingBg;
+        solidTrailingEdge = isBgCell && solidTrailing;
+
+        // Keep the 1-px anti-aliased silhouette edge attached to foreground velocity (prevents 540p
+        // stairsteps on moving Sims), while backing off cleanly on trailing wakes and beyond 0.72*maxScale.
+        onFgEdge = !(isBgCell && trailingBg) && !(isBgCell && ownGapPx > 0.003 && nearDistPx > 0.72 * maxScale);
+        velocity = onFgEdge ? velNear2 : (isBgCell ? velOwn : velFar2);
+        if (!onFgEdge) movingEdgeGap = ownGapPx;
+
         float zRef    = onFgEdge ? zNear2 : zFar2;
         float zTolRef = DepthTol * zRef + 0.03;
         float w00 = (1.0 - f2.x) * (1.0 - f2.y) * float(abs(z00 - zRef) <= zTolRef);
@@ -1418,6 +1435,8 @@ void main()
         float gBil = wSum > 1e-4 ? (w00 * ev00.y + w10 * ev10.y + w01 * ev01.y + w11 * ev11.y) / wSum : (centerMatchesRef ? evCenter.y : 0.0);
         disocc  = centerMatchesRef ? max(dBil, evCenter.x) : dBil;
         gapCorr = gBil;
+        gapSumSigned = w00 * ev00.y + w10 * ev10.y + w01 * ev01.y + w11 * ev11.y;
+        gapSumAbs    = w00 * abs(ev00.y) + w10 * abs(ev10.y) + w01 * abs(ev01.y) + w11 * abs(ev11.y);
     }
     float sdColor = max(sd.x, length(sd.yz) * 0.85);
     float contrastPeak = max(sdColor, max(evCenter.z, evidBil.z));
@@ -1432,8 +1451,6 @@ void main()
     float staticMix = translucentRaw > 0.005 ? 0.0 : Sat(max(evCenter.w, smBil));
 
     // 2x2 sign coherence of gapCorr.
-    float gapSumSigned = ev00.y + ev10.y + ev01.y + ev11.y;
-    float gapSumAbs = abs(ev00.y) + abs(ev10.y) + abs(ev01.y) + abs(ev11.y);
     float signCoh = SStep(0.20, 0.70, abs(gapSumSigned) / max(gapSumAbs, 1e-4));
 
     // Velocity selection: bilinear on smooth surfaces; tight 2x2 foreground dilation on depth edges.
@@ -1456,7 +1473,7 @@ void main()
     // -----------------------------------------------------------------------
     // 2) Separable narrow jittered splat.
     float sigmaBase = mix(SigmaMin, max(SigmaMin, SigmaUp), Sat(maxScale - 1.0));
-    float sigmaMove = max(sigmaBase, 0.32 * maxScale); // OpenSO (designer's patch): 0.24, wider for moving-edge AA
+    float sigmaMove = max(sigmaBase, 0.24 * maxScale);
     float sigmaSplat = mix(sigmaBase, sigmaMove, Sat(speedPx / 1.0));
     float inv2Sig2 = -0.5 / (sigmaSplat * sigmaSplat);
     vec3 sxD = mxD * scale.x;
@@ -1490,6 +1507,17 @@ void main()
     float maxSamples = FramesN0 * mix(1.0, 2.5, staticMix);
     vec3 dbgLoss = vec3(0.0); // OpenSO: VISTA_DEBUG == 2 (change, clip, blur history loss)
 
+    bool isSky = (zOwn >= 0.98 * LIN_FAR) || (depthEdge2x2 && !onFgEdge && zFar2 >= 0.98 * LIN_FAR);
+    if (isSky && disocc > 0.05) staticMix = 0.0;
+    // Pure open sky (no nearby foreground geometry or thin-foliage staticMix): use pure-bilinear
+    // reprojection and disable thin-feature lock here to stop sky Turing ripples and rotating star
+    // trails, while keeping sharp Catmull-Rom on slow foreground pans and full lock on tree gaps.
+    bool isPureSky = (zOwn >= 0.98 * LIN_FAR) && (zNear2 >= 0.98 * LIN_FAR) && (staticMix < 0.01);
+    // Pure bilinear only on ultra-slow open-sky drift (<0.08 px/frame, e.g. rotating sky dome
+    // at 240-360 Hz where blurTrust never decays and repeated sharpening grows Turing ripples);
+    // fast camera pans across starry/cloudy skies keep sharp Catmull-Rom + BlurComp.
+    bool skyDrift = isPureSky && speedPx < 0.08;
+
     if (valid && disocc < 0.98 && translucent < 0.98)
     {
         vec4 hRaw;
@@ -1502,7 +1530,7 @@ void main()
         }
         else
         {
-            hRaw = FetchHistorySharpened(prevPos, motionNoise, fracOff);
+            hRaw = FetchHistorySharpened(prevPos, motionNoise, skyDrift, fracOff);
             hStat = texture2D(HistStat, prevPos * InvDisplay);
         }
 
@@ -1534,44 +1562,44 @@ void main()
             }
             float changeScore = rawChange * ChangeStrength;
             float sustainedChg = rawSustained * ChangeStrength;
-            // OpenSO (Vista designer): on a moving foreground depth silhouette (already protected by geometric
-            // disocc), binary render samples against anti-aliased history leave a residual that activeBias cannot
-            // track in motion; damp the change score so it neither flushes the edge nor collapses the clip gamma.
-            if (onFgEdge && speedPx > 0.01)
-            {
-                float edgeDamp = SStep(0.01, 0.15, speedPx) * (1.0 - disocc);
-                changeScore  *= mix(1.0, 0.25, edgeDamp);
-                sustainedChg *= mix(1.0, 0.25, edgeDamp);
-            }
 
             float biasLearn = Sat(2.60 - changeScore) * (1.0 - disocc) * (1.0 - translucent) * Sat(storedM / 2.0);
             nextBias = clamp(mix(activeBias, gapCorr, min(0.15, BiasRate * 3.0) * biasLearn), -biasBound, biasBound);
+
+            // OpenSO (moving silhouettes): restrict background-only clipping strictly to trailing wakes
+            // (solidTrailingEdge or strong disocc) so smooth AA edges stay anti-aliased while trailing wakes flush cleanly.
+            bool bgNextToMover = solidTrailingEdge || (depthEdge2x2 && !onFgEdge && disocc > 0.25);
+            float moveEdgeMask = bgNextToMover ? (1.0 - max(SStep(0.003, 0.009, movingEdgeGap), SStep(0.25, 0.55, disocc))) : 1.0;
 
             float cutScore = max(0.0, changeScore - 0.24);
             float changeTrust = 1.0 / (1.0 + 1.25 * cutScore * cutScore);
             float steady = Sat(1.75 - changeScore) * (1.0 - disocc) * (1.0 - translucent);
             float clipSteady = Sat(1.35 - changeScore) * (1.0 - disocc) * (1.0 - translucent);
             float settled = Sat(storedM / 3.0);
-            float stillW = exp(-dot(velocity, velocity) / 0.16);
+            float stillW = exp(-dot(velocity, velocity) / 0.16) * moveEdgeMask;
 
             // Thin-feature lock with 2-hit temporal-gap confirmation + HDR-safe hold plateau.
+            // OpenSO: also reject orphaned 1x1 locks left on flat road/sky (sdColor < 0.008 & ridge < 0.05)
+            // after a moving character leaves, preventing floating 1x1 speckles in uniform backgrounds.
+            bool orphanLock = (sdColor < 0.008) && (ridge < 0.05) && (length(histToneYcc - mu) > 0.05);
+            float skyLockMask = ((isPureSky || orphanLock) ? 0.0 : 1.0) * moveEdgeMask;
             float lockContrast = SStep(0.005, 0.014, contrastPeak);
             float prevLockVal = hStat.y;
             bool wasConfirmed = prevLockVal >= 0.48;
-            bool calmConfirmed = wasConfirmed && speedPx < 0.35;
+            bool calmConfirmed = wasConfirmed && speedPx < 0.006;
             float lockChg = calmConfirmed ? sustainedChg : changeScore;
-            float prevLockGate = Sat(1.35 - lockChg) * (1.0 - disocc) * (1.0 - translucent) * lockContrast;
+            float prevLockGate = Sat(1.35 - lockChg) * (1.0 - disocc) * (1.0 - translucent) * lockContrast * skyLockMask;
             float prevCalmChg = (calmConfirmed ? sustainedChg : changeScore) * (1.0 - max(staticMix, float(wasConfirmed) * prevLockGate) * 0.85);
-            float lockCalm = (1.0 - SStep(0.15, 0.85, speedPx)) *
+            float lockCalm = (1.0 - SStep(0.003, 0.010, speedPx)) *
                              Sat(1.0 - max(0.0, prevCalmChg - 0.12) * 2.5) *
-                             (1.0 - disocc) * (1.0 - translucent) * settled;
+                             (1.0 - disocc) * (1.0 - translucent) * settled * skyLockMask;
             float obsWeight = mix(areaDecayExp, 1.0, Sat(dep / max(frameWeight, 0.05)));
             float confirmDecay = wasConfirmed ? pow(max(LockDecay, 0.990), obsWeight) : max(LockDecay, 0.92);
             float effLockDecay = mix(LockDecay, confirmDecay, lockCalm);
-            float lockSurvive = calmConfirmed ? (Sat(1.50 - sustainedChg) * (1.0 - disocc) * lockContrast)
-                                              : (steady * (1.0 - disocc));
+            float lockSurvive = (calmConfirmed ? (Sat(1.50 - sustainedChg) * (1.0 - disocc) * lockContrast)
+                                               : (steady * (1.0 - disocc))) * skyLockMask;
             float decayedLock = prevLockVal * effLockDecay * lockSurvive;
-            float ridgeHit = ridge * (1.0 - disocc) * (1.0 - translucent);
+            float ridgeHit = ridge * (1.0 - disocc) * (1.0 - translucent) * skyLockMask;
             float nextLock = decayedLock;
             if (ridgeHit > 0.15)
             {
@@ -1591,10 +1619,10 @@ void main()
             float lockHold = lockConf * lockGate;
             changeTrust = mix(changeTrust, 1.0, lockConf * 0.92 * lockGate);
 
-            float effCalmChg = ((lockHold > 0.5 && speedPx < 0.35) ? sustainedChg : changeScore) * (1.0 - max(staticMix, lockHold) * 0.85);
-            float stillSteady = (1.0 - SStep(0.002, 0.02, speedPx)) *
+            float effCalmChg = ((lockHold > 0.5 && speedPx < 0.006) ? sustainedChg : changeScore) * (1.0 - max(staticMix, lockHold) * 0.85);
+            float stillSteady = (1.0 - SStep(0.003, 0.010, speedPx)) *
                                 Sat(1.0 - max(0.0, effCalmChg - 0.12) * 2.5) *
-                                (1.0 - disocc) * (1.0 - translucent) * settled;
+                                (1.0 - disocc) * (1.0 - translucent) * settled * moveEdgeMask;
             float deepHold = max(stillSteady, lockCalm * lockConf);
             float fineStillBoost = max(staticMix, stillSteady * lockConf);
             maxSamples = FramesN0 * mix(1.0, 2.2, deepHold) * mix(1.0, 1.8, fineStillBoost);
@@ -1616,16 +1644,48 @@ void main()
                 hi = mix(hi, min(hi, max9 + hullMargin), boundWeight);
             }
 
+            // Background-only 3x3 clip box on bgNextToMover (<1% of pixels): clips stale foreground
+            // Sim edge pixels left outside a moving silhouette straight onto the true background color.
+            vec3 bgMinYcc = vec3(1e9), bgMaxYcc = vec3(-1e9);
+            bool hasBgBox = false;
+            if (bgNextToMover)
+            {
+                float zTolBg = DepthTol * zFar2 + 0.03;
+                for (int by = -1; by <= 1; ++by)
+                {
+                    for (int bx = -1; bx <= 1; ++bx)
+                    {
+                        vec4 azb = TileAccumZ(cell + ivec2(bx, by));
+                        if (abs(azb.w - zFar2) <= zTolBg)
+                        {
+                            vec3 yb = ToYCoCg(AccumToTone(azb.rgb));
+                            bgMinYcc = min(bgMinYcc, yb);
+                            bgMaxYcc = max(bgMaxYcc, yb);
+                            hasBgBox = true;
+                        }
+                    }
+                }
+                if (hasBgBox)
+                {
+                    float bgTight = 1.0 - moveEdgeMask;
+                    vec3 bgPad = (bgMaxYcc - bgMinYcc) * 0.10 + 0.008;
+                    lo = mix(lo, max(lo, bgMinYcc - bgPad), bgTight);
+                    hi = mix(hi, min(hi, bgMaxYcc + bgPad), bgTight);
+                }
+            }
+
             lo = min(lo, mix(lo, histToneYcc, lockHold));
             hi = max(hi, mix(hi, histToneYcc, lockHold));
 
             vec3 clipped = ClipToBox(histToneYcc, lo, hi);
 
-            if (staticMix > 0.01)
+            if (staticMix > 0.01 && !hasBgBox)
                 clipped = mix(clipped, histToneYcc, staticMix * Sat(1.5 - 1.5 * changeScore) * (1.0 - disocc) * (1.0 - translucent));
 
-            float clipDist = length((histToneYcc - clipped) / (sd + 0.012));
-            float clipTrust = 1.0 / (1.0 + ClipTrustK * (1.0 - 0.85 * steady) * clipDist * clipDist);
+            vec3 clipDenom = hasBgBox ? ((bgMaxYcc - bgMinYcc) * 0.5 + 0.012) : (sd + 0.012);
+            float clipSteadyW = hasBgBox ? (steady * moveEdgeMask) : steady;
+            float clipDist = length((histToneYcc - clipped) / clipDenom);
+            float clipTrust = 1.0 / (1.0 + ClipTrustK * (1.0 - 0.85 * clipSteadyW) * clipDist * clipDist);
 
             // OpenSO (Vista designer's patch for this game): 0.04..0.45, so rigid zoom / orbit velocity gradients keep their history
             // (moving silhouettes): no shear boost across a depth edge, where the velocity gap is two surfaces, not shear
@@ -1638,7 +1698,7 @@ void main()
             float geoTrust = 1.0 - disocc;
             effMass = min(storedM, maxSamples) * geoTrust * changeTrust * clipTrust * blurTrust;
 
-            float rejChg = (lockHold > 0.5 && speedPx < 0.35) ? sustainedChg : changeScore;
+            float rejChg = (lockHold > 0.5 && speedPx < 0.006) ? sustainedChg : changeScore;
             float changeRej = SStep(1.35, 3.0, rejChg) * (1.0 - lockHold * 0.85) * 0.90;
             float disoccRej = solidTrailingEdge ? SStep(0.22, 0.72, disocc) : SStep(0.45, 0.92, disocc);
             float instantRej = max(max(translucent, disoccRej), changeRej);
@@ -1707,7 +1767,7 @@ void main()
             vec3 edgeColor;
             if (TryTwoSurfaceEdgeSeed(grid, cell, scale, edgeColor))
             {
-                float seedW = depthEdge2x2 ? Sat(EdgeSeed * 1.15) : EdgeSeed;
+                float seedW = Sat(depthEdge2x2 ? EdgeSeed * 1.15 : EdgeSeed);
                 reconAccum = mix(reconAccum, edgeColor, seedW * (1.0 - maturity));
             }
         }
